@@ -1,22 +1,32 @@
-digraph finite_state_machine {
-	fontname="Helvetica,Arial,sans-serif"
-	node [fontname="Helvetica,Arial,sans-serif"]
-	edge [fontname="Helvetica,Arial,sans-serif"]
-	rankdir=LR;
-	node [shape = doublecircle]; 0 3 4 8;
-	node [shape = circle];
-	0 -> 2 [label = "SS(B)"];
-	0 -> 1 [label = "SS(S)"];
-	1 -> 3 [label = "S($end)"];
-	2 -> 6 [label = "SS(b)"];
-	2 -> 5 [label = "SS(a)"];
-	2 -> 4 [label = "S(A)"];
-	5 -> 7 [label = "S(b)"];
-	5 -> 5 [label = "S(a)"];
-	6 -> 6 [label = "S(b)"];
-	6 -> 5 [label = "S(a)"];
-	7 -> 8 [label = "S(b)"];
-	7 -> 5 [label = "S(a)"];
-	8 -> 6 [label = "S(b)"];
-	8 -> 5 [label = "S(a)"];
+digraph "APB4_DBG_Profile_diagram" {
+ graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.42, ranksep=0.65, fontname="DejaVu Sans", fontsize=19, labelloc=t, label="APB4 DBG | Profile diagram", compound=true];
+ node [shape=box, style="rounded,filled", fillcolor="#F0F5FA", color="#40566D", fontname="DejaVu Sans", fontsize=10, margin="0.13,0.09"];
+ edge [color="#506477", fontname="DejaVu Sans", fontsize=9, arrowsize=0.75];
+subgraph cluster_meta { label="UML metamodel"; color="#9CAFC2"; style="rounded"; component [label="«metaclass»\nComponent"];
+port [label="«metaclass»\nPort"];
+class [label="«metaclass»\nClass"];
+property [label="«metaclass»\nProperty"];
+sm [label="«metaclass»\nStateMachine"];
+}
+subgraph cluster_profile { label="«profile» DBG_Profile"; color="#9CAFC2"; style="rounded"; controller [label="«stereotype»\nDebugController\nharts=1; dataWidth=32"];
+target [label="«stereotype»\nConfigTarget\nprotocol=AMBA APB4; width=32"];
+initiator [label="«stereotype»\nMemoryInitiator\nprotocol=AHB-Lite; outstanding=1"];
+core [label="«stereotype»\nCoreDebugPort\nreq/rsp; haltedOnly"];
+register [label="«stereotype»\nMMIORegister\noffset; access; resetValue"];
+command [label="«stereotype»\nDebugCommand\nopcode; requiresHalted"];
+state [label="«stereotype»\nCommandFSM\nmaxOutstanding=1"];
+policy [label="«stereotype»\nTrustedGate\nimmutableUntilReset=true"];
+}
+controller -> component [label="«extension»", arrowhead="normal", penwidth="1.5"];
+target -> port [label="«extension»", arrowhead="normal", penwidth="1.5"];
+initiator -> port [label="«extension»", arrowhead="normal", penwidth="1.5"];
+core -> port [label="«extension»", arrowhead="normal", penwidth="1.5"];
+register -> property [label="«extension»", arrowhead="normal", penwidth="1.5"];
+command -> class [label="«extension»", arrowhead="normal", penwidth="1.5"];
+state -> sm [label="«extension»", arrowhead="normal", penwidth="1.5"];
+policy -> component [label="«extension»", arrowhead="normal", penwidth="1.5"];
+constraints [label="{authorized=false implies no debug side effects and zero read data}\n{BUSY implies at most one active command}\n{READ_REG, WRITE_REG, READ_MEM, WRITE_MEM require halted}\n{memory address aligned and in allowed RAM window}\n{breakpoint comparison before instruction execution}\n{events win over simultaneous W1C}\n{command executes only on accepted low-byte write}", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+controller -> constraints [label="", style="dashed", arrowhead="none"];
+n [label="Profile is a graphical UML representation, not a machine-readable UML/XMI profile.\nAligned word addresses; PSTRB selects write bytes; no read strobes. Independent memory\ninitiator.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+target -> n [label="", style="dashed", arrowhead="none"];
 }

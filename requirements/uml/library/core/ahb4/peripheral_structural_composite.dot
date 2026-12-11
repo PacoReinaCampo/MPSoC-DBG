@@ -1,22 +1,47 @@
-digraph finite_state_machine {
-	fontname="Helvetica,Arial,sans-serif"
-	node [fontname="Helvetica,Arial,sans-serif"]
-	edge [fontname="Helvetica,Arial,sans-serif"]
-	rankdir=LR;
-	node [shape = doublecircle]; 0 3 4 8;
-	node [shape = circle];
-	0 -> 2 [label = "SS(B)"];
-	0 -> 1 [label = "SS(S)"];
-	1 -> 3 [label = "S($end)"];
-	2 -> 6 [label = "SS(b)"];
-	2 -> 5 [label = "SS(a)"];
-	2 -> 4 [label = "S(A)"];
-	5 -> 7 [label = "S(b)"];
-	5 -> 5 [label = "S(a)"];
-	6 -> 6 [label = "S(b)"];
-	6 -> 5 [label = "S(a)"];
-	7 -> 8 [label = "S(b)"];
-	7 -> 5 [label = "S(a)"];
-	8 -> 6 [label = "S(b)"];
-	8 -> 5 [label = "S(a)"];
+digraph "AHB4_DBG_Composite_structure_diagram" {
+ graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.42, ranksep=0.65, fontname="DejaVu Sans", fontsize=19, labelloc=t, label="AHB4 DBG | Composite structure diagram", compound=true];
+ node [shape=box, style="rounded,filled", fillcolor="#F0F5FA", color="#40566D", fontname="DejaVu Sans", fontsize=10, margin="0.13,0.09"];
+ edge [color="#506477", fontname="DejaVu Sans", fontsize=9, arrowsize=0.75];
+host [label="host : DebugHost"];
+hart [label="hart : CPU\nGPR[32], PC, halted, halt_cause"];
+ram [label="ram : PhysicalRAM"];
+trust [label="debug_enable : trusted strap"];
+clk [label="clock / system reset"];
+subgraph cluster_dbg { label="dbg : DebugController (structured classifier)"; color="#9CAFC2"; style="rounded"; pbus [label="«port»\nconfig_target", shape="box"];
+pirq [label="«port» irq"];
+pcore [label="«port» core_dbg"];
+pmem [label="«port» mem_initiator"];
+pen [label="«port» debug_enable"];
+pclk [label="«port» clk / reset"];
+gate [label="gate : TrustedEnable"];
+t [label="target : AMBA AHB-Lite"];
+bank [label="regs : RegisterBank"];
+eng [label="engine : CommandEngine"];
+bp [label="bp : BreakpointComparator"];
+evt [label="events : EventController"];
+mi [label="initiator : AHB-Lite"];
+pbus -> t [label="HADDR, HSEL, HTRANS, HWRITE, HSIZE, HBURST, HWDATA\nHREADY, HREADYOUT, HRESP, HRDATA", dir="both"];
+pen -> gate [label=""];
+gate -> t [label="authorized"];
+t -> bank [label="offset, data, mask / result", dir="both"];
+bank -> eng [label="command / result", dir="both"];
+eng -> pcore [label="req/rsp ready/valid", dir="both"];
+bank -> bp [label="enable/address"];
+bp -> pcore [label="PC match / halt", dir="both"];
+pcore -> evt [label="break event"];
+eng -> evt [label="done/error"];
+t -> evt [label="access error"];
+bank -> evt [label="mask / W1C"];
+evt -> pirq [label=""];
+eng -> mi [label="mem req/rsp", dir="both"];
+mi -> pmem [label="AHB-Lite", dir="both"];
+pclk -> eng [label="shared by all parts", style="dashed"];
+}
+host -> pbus [label="AMBA AHB-Lite", dir="both"];
+pirq -> host [label="IRQ"];
+pcore -> hart [label="debug interface", dir="both"];
+pmem -> ram [label="AHB-Lite", dir="both"];
+trust -> pen [label=""];
+clk -> pclk [label=""];
+n [label="All links use a common clock.\nAligned 32-bit SINGLE / NONSEQ only; no pipelined overlap in this model. HREADY\nqualifies address capture.\nMemory allowlist excludes debugger MMIO and all peripheral MMIO.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
 }

@@ -1,78 +1,77 @@
-digraph behavioral_state_axi4 {
-  node [shape = circle, style=filled, fillcolor=lightblue];
-
-  // Estados
-  IDLE [label="IDLE"];
-  READ_ADDRESS_PHASE [label="READ ADDRESS\nPHASE"];
-  WRITE_ADDRESS_PHASE [label="WRITE ADDRESS\nPHASE"];
-  READ_DATA_PHASE [label="READ DATA\nPHASE"];
-  WRITE_DATA_PHASE [label="WRITE DATA\nPHASE"];
-  RESPONSE [label="RESPONSE"];
-  ERROR [label="ERROR"];
-
-  // Transiciones
-  IDLE -> READ_ADDRESS_PHASE [label="Read\nAddress\nRequest"];
-  IDLE -> WRITE_ADDRESS_PHASE [label="Write\nAddress\nRequest"];
-  READ_ADDRESS_PHASE -> READ_DATA_PHASE [label="Read\nAddress\nAcknowledge"];
-  READ_ADDRESS_PHASE -> ERROR [label="Read\nAddress\nError"];
-  WRITE_ADDRESS_PHASE -> WRITE_DATA_PHASE [label="Write\nAddress\nAcknowledge"];
-  WRITE_ADDRESS_PHASE -> ERROR [label="Write\nAddress\nError"];
-  READ_DATA_PHASE -> RESPONSE [label="Read\nAcknowledge"];
-  READ_DATA_PHASE -> ERROR [label="Read\nError"];
-  WRITE_DATA_PHASE -> RESPONSE [label="Write\nAcknowledge"];
-  WRITE_DATA_PHASE -> ERROR [label="Write\nError"];
-  RESPONSE -> IDLE [label="Reset"];
-  ERROR -> IDLE [label="Reset"];
-
-  // Subestados de la fase de dirección de lectura
-  subgraph cluster_read_address_phase {
-    label = "READ ADDRESS PHASE";
-    style = rounded;
-    color = lightgrey;
-    node [shape=ellipse, style=filled, fillcolor=lightgrey];
-    WAIT_READ_ADDRESS [label="WAIT"];
-    READ_ADDRESS_REQUEST [label="READ ADDRESS\nREQUEST"];
-    WAIT_READ_ADDRESS -> READ_ADDRESS_REQUEST [label="Start"];
-    READ_ADDRESS_REQUEST -> READ_ADDRESS_PHASE [label="Address\nRequest"];
-    READ_ADDRESS_PHASE -> WAIT_READ_ADDRESS [label="Reset"];
-  }
-
-  // Subestados de la fase de dirección de escritura
-  subgraph cluster_write_address_phase {
-    label = "WRITE ADDRESS PHASE";
-    style = rounded;
-    color = lightgrey;
-    node [shape=ellipse, style=filled, fillcolor=lightgrey];
-    WAIT_WRITE_ADDRESS [label="WAIT"];
-    WRITE_ADDRESS_REQUEST [label="WRITE ADDRESS\nREQUEST"];
-    WAIT_WRITE_ADDRESS -> WRITE_ADDRESS_REQUEST [label="Start"];
-    WRITE_ADDRESS_REQUEST -> WRITE_ADDRESS_PHASE [label="Address\nRequest"];
-    WRITE_ADDRESS_PHASE -> WAIT_WRITE_ADDRESS [label="Reset"];
-  }
-
-  // Subestados de la fase de datos de lectura
-  subgraph cluster_read_data_phase {
-    label = "READ DATA PHASE";
-    style = rounded;
-    color = lightgrey;
-    node [shape=ellipse, style=filled, fillcolor=lightgrey];
-    WAIT_READ_DATA [label="WAIT"];
-    DATA_REQUEST [label="READ DATA\nREQUEST"];
-    WAIT_READ_DATA -> DATA_REQUEST [label="Start"];
-    DATA_REQUEST -> READ_DATA_PHASE [label="Data\nRequest"];
-    READ_DATA_PHASE -> WAIT_READ_DATA [label="Reset"];
-  }
-
-  // Subestados de la fase de datos de escritura
-  subgraph cluster_write_data_phase {
-    label = "WRITE DATA PHASE";
-    style = rounded;
-    color = lightgrey;
-    node [shape=ellipse, style=filled, fillcolor=lightgrey];
-    WAIT_WRITE_DATA [label="WAIT"];
-    DATA_RESPONSE [label="WRITE DATA\nREQUEST"];
-    WAIT_WRITE_DATA -> DATA_RESPONSE [label="Start"];
-    DATA_RESPONSE -> WRITE_DATA_PHASE [label="Data\nRequest"];
-    WRITE_DATA_PHASE -> WAIT_WRITE_DATA [label="Reset"];
-  }
+digraph "AXI4_DBG_State_machine_diagram" {
+ graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.42, ranksep=0.65, fontname="DejaVu Sans", fontsize=19, labelloc=t, label="AXI4 DBG | State machine diagram", compound=true];
+ node [shape=box, style="rounded,filled", fillcolor="#F0F5FA", color="#40566D", fontname="DejaVu Sans", fontsize=10, margin="0.13,0.09"];
+ edge [color="#506477", fontname="DejaVu Sans", fontsize=9, arrowsize=0.75];
+subgraph cluster_c { label="Command FSM (BUSY outside IDLE)"; color="#9CAFC2"; style="rounded"; cinit [label="", shape="circle", width=".12", fillcolor="#40566D"];
+cIDLE [label="IDLE"];
+cVALIDATE [label="VALIDATE"];
+cCORE_REQ [label="CORE REQ"];
+cMEM_REQ [label="MEM REQ"];
+cERROR [label="ERROR"];
+cCORE_WAIT [label="CORE WAIT"];
+cDONE [label="DONE"];
+cMEM_WAIT [label="MEM WAIT"];
+cinit -> cIDLE [label=""];
+cIDLE -> cVALIDATE [label="accepted COMMAND"];
+cVALIDATE -> cCORE_REQ [label="valid run/reg command"];
+cVALIDATE -> cMEM_REQ [label="valid memory command"];
+cVALIDATE -> cERROR [label="invalid command / state"];
+cCORE_REQ -> cCORE_REQ [label="!req_ready"];
+cCORE_REQ -> cCORE_WAIT [label="req_valid & req_ready"];
+cCORE_WAIT -> cCORE_WAIT [label="no response"];
+cCORE_WAIT -> cDONE [label="response OK"];
+cCORE_WAIT -> cERROR [label="response error"];
+cMEM_REQ -> cMEM_REQ [label="initiator not ready"];
+cMEM_REQ -> cMEM_WAIT [label="initiator accepts"];
+cMEM_WAIT -> cMEM_WAIT [label="no response"];
+cMEM_WAIT -> cDONE [label="response OK"];
+cMEM_WAIT -> cERROR [label="bus error"];
+cDONE -> cIDLE [label="publish result; latch DONE; BUSY=0"];
+cERROR -> cIDLE [label="latch code + ERROR; BUSY=0"];
+}
+subgraph cluster_h { label="Hart run-control state (core-owned)"; color="#9CAFC2"; style="rounded"; hinit [label="", shape="circle", width=".12", fillcolor="#40566D"];
+hRUNNING [label="RUNNING"];
+hHALT_PENDING [label="HALT PENDING"];
+hHALTED [label="HALTED"];
+hSTEPPING [label="STEPPING"];
+hinit -> hRUNNING [label=""];
+hRUNNING -> hHALT_PENDING [label="HALT request"];
+hRUNNING -> hHALTED [label="pre-execute PC match / BREAK"];
+hHALT_PENDING -> hHALTED [label="safe boundary"];
+hHALTED -> hRUNNING [label="accepted RESUME"];
+hHALTED -> hSTEPPING [label="accepted STEP"];
+hSTEPPING -> hHALTED [label="one retirement or trap"];
+}
+subgraph cluster_b { label="AMBA AXI4 target control"; color="#9CAFC2"; style="rounded"; binit [label="", shape="circle", width=".12", fillcolor="#40566D"];
+bIDLE [label="IDLE"];
+bCOLLECT [label="COLLECT"];
+bB_RESP [label="B RESP"];
+bR_RESP [label="R RESP"];
+binit -> bIDLE [label=""];
+bIDLE -> bCOLLECT [label="AW or W accepted"];
+bCOLLECT -> bCOLLECT [label="capture missing channel / drain burst"];
+bCOLLECT -> bB_RESP [label="complete write / last beat"];
+bB_RESP -> bB_RESP [label="!BREADY / hold BID,BRESP"];
+bB_RESP -> bIDLE [label="BVALID & BREADY"];
+bIDLE -> bR_RESP [label="AR accepted / snapshot read"];
+bR_RESP -> bR_RESP [label="!RREADY or more error beats"];
+bR_RESP -> bIDLE [label="RVALID & RREADY & RLAST"];
+}
+subgraph cluster_m { label="AXI4 memory initiator (abstract)"; color="#9CAFC2"; style="rounded"; minit [label="", shape="circle", width=".12", fillcolor="#40566D"];
+mIDLE [label="IDLE"];
+mISSUE [label="ISSUE"];
+mWAIT_RESPONSE [label="WAIT RESPONSE"];
+minit -> mIDLE [label=""];
+mIDLE -> mISSUE [label="accepted memory request"];
+mISSUE -> mISSUE [label="bus wait / hold fields"];
+mISSUE -> mWAIT_RESPONSE [label="request accepted"];
+mWAIT_RESPONSE -> mWAIT_RESPONSE [label="response pending"];
+mWAIT_RESPONSE -> mIDLE [label="terminal response / return status"];
+}
+n [label="Orthogonal regions, common clock; not a single flattened FSM.\nSingle-beat aligned MMIO only (AxLEN=0, AxSIZE=2); reject exclusive/burst requests. One\nserialized transaction; AW/W may arrive independently. Hold response under backpressure.\nCore debug request valid/ready, then response valid/ready; hold request until accepted.\nHALT waits for a safe instruction boundary. STEP returns halted after at most one\nretirement or a trap.\nBreakpoint checks PC before execution; HALT_CAUSE=3 and BREAK event on hit.\nDisable matching breakpoint before RESUME/STEP (otherwise command BAD_STATE).\nGPR/PC access only halted; GPR0 read zero, writes ignored; core validates PC writes.\nMemory only halted: aligned 32-bit physical word entirely inside permitted RAM window;\nno MMIO or cache coherence.\nReject writes or reads with address outside allowlist before issuing a transaction.\nNo timeout; core/fabric progress required. Common synchronous reset resets controller\nand pending transactions with system.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+e [label="Command errors: 1 BAD_OPCODE; 2 BAD_STATE; 3 BAD_REGISTER; 4 BAD_ADDRESS; 5 CORE_ERROR;\n6 BUS_ERROR.\nRejected authorized MMIO accesses set ACCESS_ERROR, without changing the in-flight\ncommand.\nInvalid offset, access rights, byte lanes, or busy write are MMIO errors. Illegal\naccepted opcodes are command errors.\nAn accepted command clears ERROR_CODE, snapshots operands, sets BUSY; completion clears\nBUSY and latches DONE or ERROR.\nSticky events: IRQ_STATUS_next = (IRQ_STATUS & ~W1C_MASK) | EVENTS; IRQ = authorized &\nOR(IRQ_STATUS & IRQ_ENABLE).", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+cDONE -> binit [label="", style="invis"];
+hHALTED -> minit [label="", style="invis"];
+bIDLE -> n [label="", style="invis"];
+mWAIT_RESPONSE -> e [label="", style="invis"];
 }

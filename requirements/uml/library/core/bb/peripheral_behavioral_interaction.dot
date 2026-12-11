@@ -1,22 +1,36 @@
-digraph finite_state_machine {
-	fontname="Helvetica,Arial,sans-serif"
-	node [fontname="Helvetica,Arial,sans-serif"]
-	edge [fontname="Helvetica,Arial,sans-serif"]
-	rankdir=LR;
-	node [shape = doublecircle]; 0 3 4 8;
-	node [shape = circle];
-	0 -> 2 [label = "SS(B)"];
-	0 -> 1 [label = "SS(S)"];
-	1 -> 3 [label = "S($end)"];
-	2 -> 6 [label = "SS(b)"];
-	2 -> 5 [label = "SS(a)"];
-	2 -> 4 [label = "S(A)"];
-	5 -> 7 [label = "S(b)"];
-	5 -> 5 [label = "S(a)"];
-	6 -> 6 [label = "S(b)"];
-	6 -> 5 [label = "S(a)"];
-	7 -> 8 [label = "S(b)"];
-	7 -> 5 [label = "S(a)"];
-	8 -> 6 [label = "S(b)"];
-	8 -> 5 [label = "S(a)"];
+digraph "BB_DBG_Interaction_overview_diagram" {
+ graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.42, ranksep=0.65, fontname="DejaVu Sans", fontsize=19, labelloc=t, label="BB DBG | Interaction overview diagram", compound=true];
+ node [shape=box, style="rounded,filled", fillcolor="#F0F5FA", color="#40566D", fontname="DejaVu Sans", fontsize=10, margin="0.13,0.09"];
+ edge [color="#506477", fontname="DejaVu Sans", fontsize=9, arrowsize=0.75];
+init [label="Initial", shape="circle", width=".35"];
+auth [label="ref: Trusted debug enable"];
+allow [label="Authorized?", shape="diamond"];
+deny [label="ref: Locked access response"];
+fork [label="", shape="box", width="3", height=".08", fillcolor="#40566D"];
+cfg [label="«interaction» Configure via openMSP430 BackBone\nHALT; poll BUSY; inspect ERROR"];
+evt [label="«interaction» Monitor breakpoint / IRQ\nW1C and status polling"];
+halt [label="[halted, command idle]", shape="diamond"];
+op [label="«interaction» Register or memory access\nStage; COMMAND; wait; result"];
+resume [label="«interaction» STEP or RESUME\nDisable matching breakpoint first"];
+again [label="More debug commands?", shape="diamond"];
+join [label="", shape="box", width="3", height=".08", fillcolor="#40566D"];
+final [label="Final", shape="doublecircle", width=".35"];
+init -> auth [label=""];
+auth -> allow [label=""];
+allow -> deny [label="no"];
+allow -> fork [label="yes"];
+fork -> cfg [label=""];
+fork -> evt [label=""];
+cfg -> halt [label=""];
+halt -> op [label="yes"];
+halt -> cfg [label="no / inspect failure"];
+op -> resume [label="optional"];
+op -> again [label=""];
+resume -> again [label=""];
+again -> cfg [label="yes"];
+again -> join [label="no"];
+evt -> join [label="session ends"];
+join -> final [label=""];
+deny -> final [label=""];
+n [label="Run control and event monitoring are concurrent; only one command may be outstanding.\nMemory access uses AHB-Lite; no direct host access to the core debug port.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
 }

@@ -1,22 +1,16 @@
-digraph finite_state_machine {
-	fontname="Helvetica,Arial,sans-serif"
-	node [fontname="Helvetica,Arial,sans-serif"]
-	edge [fontname="Helvetica,Arial,sans-serif"]
-	rankdir=LR;
-	node [shape = doublecircle]; 0 3 4 8;
-	node [shape = circle];
-	0 -> 2 [label = "SS(B)"];
-	0 -> 1 [label = "SS(S)"];
-	1 -> 3 [label = "S($end)"];
-	2 -> 6 [label = "SS(b)"];
-	2 -> 5 [label = "SS(a)"];
-	2 -> 4 [label = "S(A)"];
-	5 -> 7 [label = "S(b)"];
-	5 -> 5 [label = "S(a)"];
-	6 -> 6 [label = "S(b)"];
-	6 -> 5 [label = "S(a)"];
-	7 -> 8 [label = "S(b)"];
-	7 -> 5 [label = "S(a)"];
-	8 -> 6 [label = "S(b)"];
-	8 -> 5 [label = "S(a)"];
+digraph "AXI4_DBG_Object_diagram" {
+ graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.42, ranksep=0.65, fontname="DejaVu Sans", fontsize=19, labelloc=t, label="AXI4 DBG | Object diagram", compound=true];
+ node [shape=box, style="rounded,filled", fillcolor="#F0F5FA", color="#40566D", fontname="DejaVu Sans", fontsize=10, margin="0.13,0.09"];
+ edge [color="#506477", fontname="DejaVu Sans", fontsize=9, arrowsize=0.75];
+inst [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6" COLOR="#9CAFC2"><TR><TD COLSPAN="2" BGCOLOR="#DCE8F3"><B>dbg0 : DebugController</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Property</B></TD><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Value</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">authorized</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">true</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">BUSY</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">HALTED</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">1</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">HALT_CAUSE</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">1 (request)</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">REG_INDEX</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">5</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">DATA</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x12345678</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">MEM_ADDR</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x20001000</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">BP_ADDR</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x00000100</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">BP_CTRL</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">IRQ_ENABLE</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x1</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">IRQ_STATUS</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x1 (DONE)</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">ERROR_CODE</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0</TD></TR></TABLE>>];
+cpu [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6" COLOR="#9CAFC2"><TR><TD COLSPAN="2" BGCOLOR="#DCE8F3"><B>hart0 : CoreDebugPort</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Slot</B></TD><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Value</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">PC</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x00000100</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">GPR[5]</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x12345678</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">state</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">HALTED</TD></TR></TABLE>>];
+bus [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6" COLOR="#9CAFC2"><TR><TD COLSPAN="2" BGCOLOR="#DCE8F3"><B>target0 : AMBA AXI4</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Slot</B></TD><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Value</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">base</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x40000000</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">width</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">32</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">state</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">IDLE / unselected</TD></TR></TABLE>>];
+mi [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6" COLOR="#9CAFC2"><TR><TD COLSPAN="2" BGCOLOR="#DCE8F3"><B>mem0 : AXI4 Initiator</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Slot</B></TD><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Value</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">pending</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">false</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">RAM window</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x20000000..0x2000FFFF</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">RAM[0x20001000]</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0x12345678</TD></TR></TABLE>>];
+evt [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6" COLOR="#9CAFC2"><TR><TD COLSPAN="2" BGCOLOR="#DCE8F3"><B>events0 : EventController</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Slot</B></TD><TD ALIGN="LEFT" BGCOLOR="#DCE8F3"><B>Value</B></TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">DONE</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">1</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">ERROR / BREAK / ACCESS_ERROR</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">0 / 0 / 0</TD></TR><TR><TD ALIGN="LEFT" BGCOLOR="#F0F5FA">IRQ</TD><TD ALIGN="LEFT" BGCOLOR="#FFFFFF">1</TD></TR></TABLE>>];
+inst -> cpu [label="core_dbg"];
+inst -> bus [label="configuration"];
+inst -> mi [label="memory"];
+inst -> evt [label="events"];
+n [label="Snapshot after successful READ_MEM of 0x20001000. Previous HALT completed.\nMatching breakpoint disabled. Example values are illustrative, not measured.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+inst -> n [label="", style="dashed", arrowhead="none"];
 }

@@ -1,22 +1,54 @@
-digraph finite_state_machine {
-	fontname="Helvetica,Arial,sans-serif"
-	node [fontname="Helvetica,Arial,sans-serif"]
-	edge [fontname="Helvetica,Arial,sans-serif"]
-	rankdir=LR;
-	node [shape = doublecircle]; 0 3 4 8;
-	node [shape = circle];
-	0 -> 2 [label = "SS(B)"];
-	0 -> 1 [label = "SS(S)"];
-	1 -> 3 [label = "S($end)"];
-	2 -> 6 [label = "SS(b)"];
-	2 -> 5 [label = "SS(a)"];
-	2 -> 4 [label = "S(A)"];
-	5 -> 7 [label = "S(b)"];
-	5 -> 5 [label = "S(a)"];
-	6 -> 6 [label = "S(b)"];
-	6 -> 5 [label = "S(a)"];
-	7 -> 8 [label = "S(b)"];
-	7 -> 5 [label = "S(a)"];
-	8 -> 6 [label = "S(b)"];
-	8 -> 5 [label = "S(a)"];
+digraph "BB_DBG_Activity_diagram" {
+ graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.42, ranksep=0.65, fontname="DejaVu Sans", fontsize=19, labelloc=t, label="BB DBG | Activity diagram", compound=true];
+ node [shape=box, style="rounded,filled", fillcolor="#F0F5FA", color="#40566D", fontname="DejaVu Sans", fontsize=10, margin="0.13,0.09"];
+ edge [color="#506477", fontname="DejaVu Sans", fontsize=9, arrowsize=0.75];
+start [label="", shape="circle", width=".16", fillcolor="#40566D"];
+auth [label="Authorized?", shape="diamond"];
+decode [label="Decode address, byte lanes and access rights"];
+valid [label="Legal access?", shape="diamond"];
+cmd [label="COMMAND write with low byte?", shape="diamond"];
+normal [label="Read snapshot or masked register write"];
+busy [label="BUSY?", shape="diamond"];
+snap [label="Snapshot operands; BUSY=1; clear ERROR_CODE"];
+validate [label="Opcode, hart state, index, address valid?", shape="diamond"];
+route [label="Command type?", shape="diamond"];
+run [label="HALT / RESUME / STEP\nCore request then wait for response"];
+reg [label="READ_REG / WRITE_REG\nCore request then wait for response"];
+mem [label="READ_MEM / WRITE_MEM\nAHB-Lite: request then wait for response"];
+success [label="Successful response?", shape="diamond"];
+done [label="Publish read result if applicable\nBUSY=0; latch DONE"];
+fail [label="BUSY=0; latch ERROR and ERROR_CODE"];
+reject [label="Latch ACCESS_ERROR; no command side effect"];
+locked [label="Reject / zero data; no events or state changes"];
+end [label="", shape="doublecircle", width=".18", fillcolor="#40566D"];
+n [label="per_en, per_addr=byte address / 2; per_we selects bytes\nWrite at rising mclk; read combinational; no ACK\nNo bus error wire; authorized rejected accesses latch ACCESS_ERROR; locked accesses\nignored\nA bus completion acknowledges MMIO, not debug command completion.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+start -> auth [label=""];
+auth -> decode [label="yes"];
+auth -> locked [label="no"];
+decode -> valid [label=""];
+valid -> cmd [label="yes"];
+valid -> reject [label="no"];
+cmd -> normal [label="no"];
+cmd -> busy [label="yes"];
+busy -> reject [label="yes"];
+busy -> snap [label="no"];
+snap -> validate [label=""];
+validate -> fail [label="no"];
+validate -> route [label="yes"];
+route -> run [label="run control"];
+route -> reg [label="register"];
+route -> mem [label="memory"];
+run -> success [label=""];
+reg -> success [label=""];
+mem -> success [label=""];
+success -> done [label="yes"];
+success -> fail [label="no"];
+normal -> end [label=""];
+done -> end [label=""];
+fail -> end [label=""];
+reject -> end [label=""];
+locked -> end [label=""];
+decode -> n [label="", style="dashed", arrowhead="none"];
+async [label="Concurrent: PC breakpoint event -> HALTED + BREAK; IRQ logic runs every cycle.\nWhile BUSY, reject staging/breakpoint writes, allow status reads and IRQ W1C.", shape="note", style="filled", fillcolor="#FFF7E5", fontsize="9"];
+end -> async [label="", style="dashed", arrowhead="none"];
 }
