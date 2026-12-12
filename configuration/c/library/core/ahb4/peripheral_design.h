@@ -1,21 +1,3 @@
-///////////////////////////////////////////////////////////////////////////////////
-//                                            __ _      _     _                  //
-//                                           / _(_)    | |   | |                 //
-//                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |                 //
-//               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |                 //
-//              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |                 //
-//               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|                 //
-//                  | |                                                          //
-//                  |_|                                                          //
-//                                                                               //
-//                                                                               //
-//              Peripheral-NTM for MPSoC                                         //
-//              Neural Turing Machine for MPSoC                                  //
-//                                                                               //
-///////////////////////////////////////////////////////////////////////////////////
-
-///////////////////////////////////////////////////////////////////////////////////
-//                                                                               //
 // Copyright (c) 2020-2024 by the author(s)                                      //
 //                                                                               //
 // Permission is hereby granted, free of charge, to any person obtaining a copy  //
@@ -42,16 +24,90 @@
 //                                                                               //
 ///////////////////////////////////////////////////////////////////////////////////
 
-#include <stdio.h>
-#include <stdlib.h>
+#ifndef MPSOC_DBG_AHB4_PERIPHERAL_DESIGN_H
+#define MPSOC_DBG_AHB4_PERIPHERAL_DESIGN_H
 
-#define SIZE_IN 3
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-#define SIZE_I_IN 3
-#define SIZE_J_IN 3
-#define SIZE_K_IN 3
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-double peripheral_scalar_adder(double, double);
-double peripheral_scalar_subtractor(double, double);
-double peripheral_scalar_multiplier(double, double);
-double peripheral_scalar_divider(double, double);
+typedef enum {
+    PERIPHERAL_OK = 0,
+    PERIPHERAL_ACCESS_ERROR = 2,
+    PERIPHERAL_DECODE_ERROR = 3,
+    PERIPHERAL_TIMEOUT = 4
+} peripheral_status;
+
+/* Options supplied when allocating an independent model instance. */
+typedef struct {
+    uint32_t base_addr;
+    unsigned wait_states, id_width, timeout;
+    bool word_addressed;
+
+} peripheral_config;
+
+typedef struct peripheral_design peripheral_design;
+
+/* Debug command, status, staged arguments and breakpoint registers. */
+enum peripheral_register {
+    DBG_COMMAND = 0,
+    DBG_STATUS = 4,
+    DBG_ADDR = 8,
+    DBG_WDATA = 12,
+    DBG_RDATA = 16,
+    DBG_IRQ_ENABLE = 20,
+    DBG_BREAK_ADDR = 24,
+    DBG_BREAK_CTRL = 28,
+    DBG_PC = 32
+};
+
+enum peripheral_debug_opcode {
+    DBG_HALT = 1,
+    DBG_RESUME = 2,
+    DBG_STEP = 3,
+    DBG_READ = 4,
+    DBG_WRITE = 5
+};
+
+/* HTRANS values 2 and 3 select an active address phase.
+ * Set hready_valid when HREADY is explicitly driven low or high. */
+typedef struct {
+    bool reset, hsel, hwrite, hready, hready_valid, hmastlock;
+    uint32_t haddr, hwdata;
+    unsigned htrans, hsize, hburst, hprot;
+    bool core_halted, core_pc_valid, dbg_req_ready, dbg_rsp_valid, dbg_rsp_error;
+    uint32_t core_pc, dbg_rsp_rdata;
+
+} peripheral_input;
+typedef struct {
+    bool hreadyout, hresp;
+    uint32_t hrdata;
+
+    bool irq, dbg_req_valid, dbg_rsp_ready;
+    uint32_t dbg_req_op, dbg_req_addr, dbg_req_wdata;
+} peripheral_output;
+
+/* Create a zero-initialized model from validated options. NULL selects defaults. */
+peripheral_config peripheral_defaults(void);
+peripheral_design *peripheral_create(const peripheral_config *config);
+void peripheral_destroy(peripheral_design *model);
+
+/* Return outputs sampled on this cycle and then advance model state. */
+peripheral_output peripheral_tick(peripheral_design *model, peripheral_input input);
+
+/* Perform a blocking 1-, 2- or 4-byte bus access with right-justified data. */
+peripheral_status peripheral_transfer(peripheral_design *model, bool write, uint32_t offset,
+                                      unsigned bytes, uint32_t *value);
+
+/* Inspect a full MMIO word without side effects or advancing the model. */
+peripheral_status peripheral_peek(peripheral_design *model, uint32_t address, uint32_t *value);
+uint64_t peripheral_cycle(const peripheral_design *model);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* MPSOC_DBG_AHB4_PERIPHERAL_DESIGN_H */
