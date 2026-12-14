@@ -38,147 +38,65 @@
 //   Philipp Wagner <philipp.wagner@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import soc_optimsoc_functions::*;
-
 module peripheral_dbg_soc_mam_adapter_bb #(
-  // address width
-  parameter AW = 32,
-
-  // data width
-  parameter DW = 32,
-
-  parameter USE_DEBUG = 1,
-
-  // byte select width
-  localparam SW = (DW == 32) ? 4 : (DW == 16) ? 2 : (DW == 8) ? 1 : 'hx,
-
-  // +--------------+--------------+
-  // | word address | byte in word |
-  // +--------------+--------------+
-  //     WORD_AW         BYTE_AW
-  //        +----- AW -----+
-
-  localparam BYTE_AW = SW >> 1,
-  localparam WORD_AW = AW - BYTE_AW
+  parameter AW        = 32,
+  parameter DW        = 32,
+  parameter USE_DEBUG = 1
 ) (
-  // BackBone SLAVE interface: input side (to the CPU etc.)
-  input [AW-1:0] bb_in_addr_i,
-  input [DW-1:0] bb_in_din_i,
-  input          bb_in_en_i,
-  input          bb_in_we_i,
-
+  input           bb_in_clk_i,
+  input           bb_in_rst_i,
+  input  [AW-1:0] bb_in_addr_i,
+  input  [DW-1:0] bb_in_din_i,
+  input           bb_in_en_i,
+  input           bb_in_we_i,
   output [DW-1:0] bb_in_dout_o,
 
-  input bb_in_clk_i,
-  input bb_in_rst_i,
-
-  // BackBone SLAVE interface: output side (to the memory)
+  output          bb_out_clk_i,
+  output          bb_out_rst_i,
   output [AW-1:0] bb_out_addr_i,
   output [DW-1:0] bb_out_din_i,
   output          bb_out_en_i,
   output          bb_out_we_i,
+  input  [DW-1:0] bb_out_dout_o,
 
-  input [DW-1:0] bb_out_dout_o,
-
-  output bb_out_clk_i,
-  output bb_out_rst_i,
-
-  // MAM BackBone MASTER interface (incoming)
-  input [AW-1:0] bb_mam_addr_o,
-  input [DW-1:0] bb_mam_din_o,
-  input          bb_mam_en_o,
-  input          bb_mam_we_o,
-
+  input  [AW-1:0] bb_mam_addr_o,
+  input  [DW-1:0] bb_mam_din_o,
+  input           bb_mam_en_o,
+  input           bb_mam_we_o,
   output [DW-1:0] bb_mam_dout_i
 );
 
-  // we use a common clock for all this module!
   assign bb_out_clk_i = bb_in_clk_i;
   assign bb_out_rst_i = bb_in_rst_i;
 
-  if (USE_DEBUG == 1) begin
+  generate
+    if (USE_DEBUG == 1) begin : gen_dbg
+      reg  data_is_cpu;
+      wire addr_is_cpu = !bb_mam_en_o;
 
-    localparam STATE_ARB_WIDTH = 2;
-    localparam STATE_ARB_IDLE = 0;
-    localparam STATE_ARB_ACCESS_MAM = 1;
-    localparam STATE_ARB_ACCESS_CPU = 2;
-
-    reg [STATE_ARB_WIDTH-1:0] fsm_arb_state;
-    reg [STATE_ARB_WIDTH-1:0] fsm_arb_state_next;
-
-    reg                       grant_access_cpu;
-    reg                       grant_access_mam;
-    reg                       access_cpu;
-
-    // arbiter FSM: MAM has higher priority than CPU
-    always @(posedge bb_in_clk_i) begin
-      if (bb_in_rst_i) begin
-        fsm_arb_state <= STATE_ARB_IDLE;
-      end else begin
-        fsm_arb_state <= fsm_arb_state_next;
-
-        if (grant_access_cpu) begin
-          access_cpu <= 1'b1;
-        end else if (grant_access_mam) begin
-          access_cpu <= 1'b0;
+      always @(posedge bb_in_clk_i) begin
+        if (bb_in_rst_i) begin
+          data_is_cpu <= 1'b1;
+        end else begin
+          data_is_cpu <= addr_is_cpu;
         end
       end
+
+      assign bb_out_addr_i = addr_is_cpu ? bb_in_addr_i : bb_mam_addr_o;
+      assign bb_out_din_i  = addr_is_cpu ? bb_in_din_i  : bb_mam_din_o;
+      assign bb_out_en_i   = addr_is_cpu ? bb_in_en_i   : bb_mam_en_o;
+      assign bb_out_we_i   = addr_is_cpu ? bb_in_we_i   : bb_mam_we_o;
+
+      assign bb_in_dout_o  = data_is_cpu  ? bb_out_dout_o : {DW{1'b0}};
+      assign bb_mam_dout_i = ~data_is_cpu ? bb_out_dout_o : {DW{1'b0}};
+    end else begin : gen_bypass
+      assign bb_out_addr_i = bb_in_addr_i;
+      assign bb_out_din_i  = bb_in_din_i;
+      assign bb_out_en_i   = bb_in_en_i;
+      assign bb_out_we_i   = bb_in_we_i;
+
+      assign bb_in_dout_o  = bb_out_dout_o;
+      assign bb_mam_dout_i = {DW{1'b0}};
     end
-
-    always @(*) begin
-      grant_access_cpu   = 1'b0;
-      grant_access_mam   = 1'b0;
-      fsm_arb_state_next = STATE_ARB_IDLE;
-
-      case (fsm_arb_state)
-        STATE_ARB_IDLE: begin
-          if (bb_mam_en_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else if (bb_in_en_i == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_CPU;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-
-        STATE_ARB_ACCESS_MAM: begin
-          grant_access_mam = 1'b1;
-
-          if (bb_mam_en_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-        // CPU may finish cycle before switching to MAM. May need changes if instant MAM access required
-        STATE_ARB_ACCESS_CPU: begin
-          grant_access_cpu = 1'b1;
-          if (bb_in_en_i == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_CPU;
-          end else if (bb_mam_en_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-      endcase
-    end
-
-    // MUX of signals TO the memory
-    assign bb_out_addr_i = access_cpu ? bb_in_addr_i : bb_mam_addr_o;
-    assign bb_out_din_i  = access_cpu ? bb_in_din_i : bb_mam_din_o;
-    assign bb_out_en_i   = access_cpu ? bb_in_en_i : bb_mam_en_o;
-    assign bb_out_we_i   = access_cpu ? bb_in_we_i : bb_mam_we_o;
-    // MUX of signals FROM the memory
-    assign bb_in_dout_o  = access_cpu ? bb_out_dout_o : {DW{1'b0}};
-
-    assign bb_mam_dout_i = ~access_cpu ? bb_out_dout_o : {DW{1'b0}};
-  end else begin
-    assign bb_out_addr_i = bb_in_addr_i;
-    assign bb_out_din_i  = bb_in_din_i;
-    assign bb_out_en_i   = bb_in_en_i;
-    assign bb_out_we_i   = bb_in_we_i;
-
-    assign bb_in_dout_o  = bb_out_dout_o;
-  end
+  endgenerate
 endmodule

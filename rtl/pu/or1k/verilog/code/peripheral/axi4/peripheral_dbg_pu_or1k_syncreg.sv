@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              AMBA4 AXI4 Bus Interface                        //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -48,10 +48,6 @@ module peripheral_dbg_pu_or1k_syncreg (
   output [3:0] DATA_OUT
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
   reg  [3:0] regA;
   reg  [3:0] regB;
   reg        strobe_toggle;
@@ -62,16 +58,10 @@ module peripheral_dbg_pu_or1k_syncreg (
   wire       strobe_sff_out;
   wire       ack_sff_out;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Combinatorial assignments
   assign A_enable    = A_not_equal & ack_sff_out;
   assign A_not_equal = !(DATA_IN == regA);
   assign DATA_OUT    = regB;
 
-  // register A (latches input any time it changes)
   always @(posedge CLKA or posedge RST) begin
     if (RST) begin
       regA <= 4'b0;
@@ -80,7 +70,6 @@ module peripheral_dbg_pu_or1k_syncreg (
     end
   end
 
-  // register B (latches data from regA when enabled by the strobe SFF)
   always @(posedge CLKB or posedge RST) begin
     if (RST) begin
       regB <= 4'b0;
@@ -89,7 +78,6 @@ module peripheral_dbg_pu_or1k_syncreg (
     end
   end
 
-  // 'strobe' toggle FF
   always @(posedge CLKA or posedge RST) begin
     if (RST) begin
       strobe_toggle <= 1'b0;
@@ -98,8 +86,6 @@ module peripheral_dbg_pu_or1k_syncreg (
     end
   end
 
-  // 'ack' toggle FF
-  // This is set to '1' at reset, to initialize the unit.
   always @(posedge CLKB or posedge RST) begin
     if (RST) begin
       ack_toggle <= 1'b1;
@@ -108,7 +94,6 @@ module peripheral_dbg_pu_or1k_syncreg (
     end
   end
 
-  // 'strobe' sync element
   peripheral_dbg_pu_or1k_syncflop strobe_sff (
     .DEST_CLK (CLKB),
     .D_SET    (1'b0),
@@ -118,7 +103,6 @@ module peripheral_dbg_pu_or1k_syncreg (
     .D_OUT    (strobe_sff_out)
   );
 
-  // 'ack' sync element
   peripheral_dbg_pu_or1k_syncflop ack_sff (
     .DEST_CLK (CLKA),
     .D_SET    (1'b0),

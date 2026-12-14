@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              BackBone Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -48,6 +48,7 @@
 
 // Chains
 `define DBG_TOP_WISHBONE_DEBUG_MODULE 2'h0
+`define DBG_TOP_BB_DEBUG_MODULE 2'h0
 `define DBG_TOP_CPU0_DEBUG_MODULE 2'h1
 `define DBG_TOP_CPU1_DEBUG_MODULE 2'h2
 `define DBG_TOP_JSP_DEBUG_MODULE 2'h3
@@ -67,17 +68,6 @@
 `define DBG_OR1K_STATUS_LEN 2
 
 // Valid commands/opcodes for the or1k debug module
-// 0000  NOP
-// 0001 - 0010 Reserved
-// 0011  Write burst, 32-bit access
-// 0100 - 0110  Reserved
-// 0111  Read burst, 32-bit access
-// 1000  Reserved
-// 1001  Internal register select/write
-// 1010 - 1100 Reserved
-// 1101  Internal register select
-// 1110 - 1111 Reserved
-
 `define DBG_OR1K_CMD_BWRITE32 4'h3
 `define DBG_OR1K_CMD_BREAD32 4'h7
 `define DBG_OR1K_CMD_IREG_WR 4'h9

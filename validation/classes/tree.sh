@@ -42,5 +42,5 @@
 ##                                                                               ##
 ###################################################################################
 
-tree -P '*.sv' application > TREE-CLASSES-APPLICATION.txt
-tree -P '*.sv' library > TREE-CLASSES-LIBRARY.txt
+tree -P '*.sv' pu > TREE-CLASSES-PU.txt
+tree -P '*.sv' soc > TREE-CLASSES-SOC.txt

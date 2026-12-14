@@ -41,7 +41,8 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
-  parameter XLEN = 32
+  parameter XLEN = 32,
+  localparam SW  = XLEN / 8
 ) (
   input clk,
   input rst,
@@ -64,6 +65,7 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
   input [     3:0] ahb4_hprot_i,
   input [     1:0] ahb4_htrans_i,
   input            ahb4_hmastlock_i,
+  input            ahb4_hready_i,
 
   output [XLEN-1:0] ahb4_hrdata_o,
   output            ahb4_hready_o,
@@ -86,6 +88,12 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
   logic       in_valid;
   logic [7:0] in_char;
   logic       in_ready;
+
+  // AHB4 address-phase latches for 2-phase pipelined protocol
+  logic       ahb_valid_q;
+  logic [2:0] ahb_addr_q;
+  logic       ahb_write_q;
+  logic [2:0] ahb_size_q;
 
   peripheral_dbg_soc_osd_dem_uart u_uart_emul (
     .clk(clk),
@@ -133,12 +141,37 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
     .irq(irq)
   );
 
-  assign bus_req       = ahb4_hmastlock_i & ahb4_hsel_i;
-  assign bus_addr      = {ahb4_haddr_i[2], (ahb4_hprot_i[0] ? 2'b11 : (ahb4_hprot_i[1] ? 2'b10 : (ahb4_hprot_i[2] ? 2'b01 : 2'b00)))};
-  assign bus_write     = ahb4_hwrite_i;
-  assign bus_wdata     = ahb4_hwdata_i[7:0];
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      ahb_valid_q <= 1'b0;
+      ahb_addr_q  <= 3'b000;
+      ahb_write_q <= 1'b0;
+      ahb_size_q  <= 3'b000;
+    end else if (ahb4_hready_i) begin
+      if (ahb4_hsel_i && ahb4_htrans_i[1]) begin
+        ahb_valid_q <= 1'b1;
+        ahb_addr_q  <= ahb4_haddr_i[2:0];
+        ahb_write_q <= ahb4_hwrite_i;
+        ahb_size_q  <= ahb4_hsize_i;
+      end else begin
+        ahb_valid_q <= 1'b0;
+      end
+    end
+  end
 
-  assign ahb4_hrdata_o = {4{bus_rdata}};
-  assign ahb4_hready_o = bus_ack;
+  assign bus_req   = ahb_valid_q;
+  assign bus_addr  = ahb_addr_q;
+  assign bus_write = ahb_write_q;
+
+  always_comb begin
+    if (ahb_size_q == 3'b000) begin
+      bus_wdata = ahb4_hwdata_i[ahb_addr_q[$clog2(SW)-1:0]*8+:8];
+    end else begin
+      bus_wdata = ahb4_hwdata_i[7:0];
+    end
+  end
+
+  assign ahb4_hrdata_o = {SW{bus_rdata}};
+  assign ahb4_hready_o = ahb_valid_q ? bus_ack : 1'b1;
   assign ahb4_hresp_o  = 1'b0;
 endmodule

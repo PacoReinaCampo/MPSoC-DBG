@@ -42,5 +42,5 @@
 ##                                                                               ##
 ###################################################################################
 
-tree -P '*.sv' application > TREE-UVM-APPLICATION.txt
-tree -P '*.sv' library > TREE-UVM-LIBRARY.txt
+tree -P '*.sv' pu > TREE-UVM-PU.txt
+tree -P '*.sv' soc > TREE-UVM-SOC.txt

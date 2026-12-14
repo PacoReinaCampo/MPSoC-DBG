@@ -41,7 +41,8 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_dem_uart_bb #(
-  parameter DW = 32
+  parameter DW  = 32,
+  localparam SW = DW / 8
 ) (
   input clk,
   input rst,
@@ -127,9 +128,9 @@ module peripheral_dbg_soc_osd_dem_uart_bb #(
   );
 
   assign bus_req   = bb_en_i;
-  assign bus_addr  = bb_addr_i;
+  assign bus_addr  = bb_addr_i[2:0];
   assign bus_write = bb_we_i;
   assign bus_wdata = bb_din_i[7:0];
 
-  assign bb_dout_o = {4{bus_rdata}};
+  assign bb_dout_o = {SW{bus_rdata}};
 endmodule

@@ -92,7 +92,10 @@ module peripheral_dbg_soc_ring_router_gateway #(
   logic    ring_ext1_ready;
   logic    ring_muxed_ready;
 
-  peripheral_dbg_soc_ring_router_gateway_demux u_demux0 (
+  peripheral_dbg_soc_ring_router_gateway_demux #(
+    .SUBNET_BITS (SUBNET_BITS),
+    .LOCAL_SUBNET(LOCAL_SUBNET)
+  ) u_demux0 (
     .*,
     .in_ring        (ring_in0),
     .in_ring_ready  (ring_in0_ready),
@@ -104,7 +107,10 @@ module peripheral_dbg_soc_ring_router_gateway #(
     .out_ext_ready  (ring_ext0_ready)
   );
 
-  peripheral_dbg_soc_ring_router_gateway_demux u_demux1 (
+  peripheral_dbg_soc_ring_router_gateway_demux #(
+    .SUBNET_BITS (SUBNET_BITS),
+    .LOCAL_SUBNET(LOCAL_SUBNET)
+  ) u_demux1 (
     .*,
     .in_ring        (ring_in1),
     .in_ring_ready  (ring_in1_ready),

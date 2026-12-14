@@ -43,7 +43,7 @@
 `define PLEN 64
 `define FLEN 64
 `define PC_INIT 'h8000_0000  // Start here after reset
-`define BASE PC_INIT      // offset where to load program in memory
+`define BASE `PC_INIT      // offset where to load program in memory
 `define INIT_FILE "test.hex"
 `define MEM_LATENCY 1
 `define HAS_USER 1
@@ -94,11 +94,11 @@
 `define TECHNOLOGY "GENERIC"
 `define AVOID_X 0
 
-`define MNMIVEC_DEFAULT PC_INIT - 'h004
-`define MTVEC_DEFAULT PC_INIT - 'h040
-`define HTVEC_DEFAULT PC_INIT - 'h080
-`define STVEC_DEFAULT PC_INIT - 'h0C0
-`define UTVEC_DEFAULT PC_INIT - 'h100
+`define MNMIVEC_DEFAULT `PC_INIT - 'h004
+`define MTVEC_DEFAULT `PC_INIT - 'h040
+`define HTVEC_DEFAULT `PC_INIT - 'h080
+`define STVEC_DEFAULT `PC_INIT - 'h0C0
+`define UTVEC_DEFAULT `PC_INIT - 'h100
 
 `define JEDEC_BANK 10
 `define JEDEC_MANUFACTURER_ID 'h6e
@@ -107,10 +107,10 @@
 
 `define PARCEL_SIZE 32
 
-`define HADDR_SIZE XLEN
-`define HDATA_SIZE PLEN
-`define PADDR_SIZE PLEN
-`define PDATA_SIZE XLEN
+`define HADDR_SIZE `XLEN
+`define HDATA_SIZE `PLEN
+`define PADDR_SIZE `PLEN
+`define PDATA_SIZE `XLEN
 
 `define SYNC_DEPTH 3
 
@@ -152,14 +152,14 @@
 `define TABLE_ENTRIES 4
 `define NOC_PACKET_SIZE 16
 
-`define TABLE_ENTRIES_PTRWIDTH $clog2(TABLE_ENTRIES)
+`define TABLE_ENTRIES_PTRWIDTH $clog2(`TABLE_ENTRIES)
 
 // debug parameters
 `define STDOUT_FILENAME "stdout"
 `define TRACEFILE_FILENAME "trace"
 
 `define ENABLE_TRACE 4
-`define TERM_CROSS_NUM NODES
+`define TERM_CROSS_NUM `NODES
 
 `define GLIP_PORT 23000
 `define GLIP_UART_LIKE 0

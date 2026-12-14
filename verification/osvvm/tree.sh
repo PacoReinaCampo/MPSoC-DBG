@@ -42,5 +42,5 @@
 ##                                                                               ##
 ###################################################################################
 
-tree -P '*.vhd' library > TREE-OSVVM-LIBRARY.txt
-tree -P '*.vhd' application > TREE-OSVVM-APPLICATION.txt
+tree -P '*.vhd' pu > TREE-OSVVM-PU.txt
+tree -P '*.vhd' soc > TREE-OSVVM-SOC.txt

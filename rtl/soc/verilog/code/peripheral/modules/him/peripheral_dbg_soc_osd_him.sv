@@ -46,8 +46,13 @@ module peripheral_dbg_soc_osd_him #(
   input clk,
   input rst,
 
-  soc_glip_channel.slave  glip_in,
-  soc_glip_channel.master glip_out,
+  input         [15:0] glip_in_data,
+  input                glip_in_valid,
+  output logic         glip_in_ready,
+
+  output logic  [15:0] glip_out_data,
+  output logic         glip_out_valid,
+  input                glip_out_ready,
 
   output dii_flit dii_out,
   input           dii_out_ready,
@@ -67,11 +72,11 @@ module peripheral_dbg_soc_osd_him #(
 
   logic    [15:0] ingress_data;
 
-  assign ingress_data      = glip_in.data;
+  assign ingress_data      = glip_in_data;
 
-  assign glip_in.ready     = !ingress_active | dii_ingress_ready;
+  assign glip_in_ready     = !ingress_active | dii_ingress_ready;
   assign dii_ingress.data  = ingress_data;
-  assign dii_ingress.valid = ingress_active & glip_in.valid;
+  assign dii_ingress.valid = ingress_active & glip_in_valid;
   assign dii_ingress.last  = ingress_active & (ingress_size == 0);
 
   always @(posedge clk) begin
@@ -79,12 +84,12 @@ module peripheral_dbg_soc_osd_him #(
       ingress_active <= 0;
     end else begin
       if (!ingress_active) begin
-        if (glip_in.valid & glip_in.ready) begin
+        if (glip_in_valid & glip_in_ready) begin
           ingress_size   <= ingress_data[4:0] - 1;
           ingress_active <= 1;
         end
       end else begin
-        if (glip_in.valid & glip_in.ready) begin
+        if (glip_in_valid & glip_in_ready) begin
           ingress_size <= ingress_size - 1;
           if (ingress_size == 0) begin
             ingress_active <= 0;
@@ -126,9 +131,9 @@ module peripheral_dbg_soc_osd_him #(
   end
 
   always @(*) begin
-    glip_out.data    = egress_data;
-    glip_out.valid   = dii_egress.valid;
-    dii_egress_ready = egress_active & glip_out.ready;
+    glip_out_data    = egress_data;
+    glip_out_valid   = dii_egress.valid;
+    dii_egress_ready = egress_active & glip_out_ready;
   end
 
   always @(posedge clk) begin
@@ -136,7 +141,7 @@ module peripheral_dbg_soc_osd_him #(
       egress_active <= 0;
     end else begin
       if (!egress_active) begin
-        if (dii_egress.valid & glip_out.ready) begin
+        if (dii_egress.valid & glip_out_ready) begin
           egress_active <= 1;
         end
       end else begin

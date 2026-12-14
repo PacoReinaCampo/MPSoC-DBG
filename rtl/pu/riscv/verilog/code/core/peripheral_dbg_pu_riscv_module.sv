@@ -203,8 +203,8 @@ module peripheral_dbg_pu_riscv_module #(
   assign intreg_write       = (operation_in == `DBG_OR1K_CMD_IREG_WR);
 
   // These are constant, the CPU module only does 32-bit accesses
-  assign word_size_bits     = 'd31;  // Bits is actually bits-1, to make the FSM easier
-  assign address_increment  = 'd1;  // This is only used to increment the address.  SPRs are word-addressed.
+  assign word_size_bits     = 6'd31;  // Bits is actually bits-1, to make the FSM easier
+  assign address_increment  = 3'd1;  // This is only used to increment the address.  SPRs are word-addressed.
 
   // This is the only thing that actually needs to be saved and 'decoded' from the latched opcode
   // It goes to the TILELINK each time a transaction is started.
@@ -269,7 +269,7 @@ module peripheral_dbg_pu_riscv_module #(
   );
 
   // Address counter
-  assign data_to_addr_counter = addr_sel ? address_counter + address_increment : address_data_in;
+  assign data_to_addr_counter = addr_sel ? address_counter + {29'd0, address_increment} : address_data_in;
 
   // Technically, since this data (sometimes) comes from the input shift reg, we should latch on
   // negedge, per the JTAG spec. But that makes things difficult when incrementing.
@@ -293,20 +293,20 @@ module peripheral_dbg_pu_riscv_module #(
   // Bit counter
   always @(posedge tck_i, posedge tlr_i) begin
     if (tlr_i) begin
-      bit_count <= 'h0;
+      bit_count <= 6'h0;
     end else if (bit_ct_rst) begin
-      bit_count <= 'h0;
+      bit_count <= 6'h0;
     end else if (bit_ct_en) begin
-      bit_count <= bit_count + 'h1;
+      bit_count <= bit_count + 6'h1;
     end
   end
 
   assign bit_count_max          = (bit_count == word_size_bits);
-  assign bit_count_32           = (bit_count == 'd32);
+  assign bit_count_32           = (bit_count == 6'd32);
 
   // Word counter
   assign data_to_word_counter   = word_ct_sel ? decremented_word_count : count_data_in;
-  assign decremented_word_count = word_count - 'h1;
+  assign decremented_word_count = word_count - 16'h1;
 
   // Technically, since this data (sometimes) comes from the input shift reg, we should latch on
   // negedge, per the JTAG spec. But that makes things difficult when incrementing.

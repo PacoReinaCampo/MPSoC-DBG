@@ -42,5 +42,5 @@
 ##                                                                               ##
 ###################################################################################
 
-tree -P '*.vhd' library > TREE-TYPES-LIBRARY.txt
-tree -P '*.vhd' application > TREE-TYPES-APPLICATION.txt
+tree -P '*.vhd' pu > TREE-TYPES-PU.txt
+tree -P '*.vhd' soc > TREE-TYPES-SOC.txt

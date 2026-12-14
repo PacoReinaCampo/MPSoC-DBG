@@ -1,0 +1,134 @@
+--------------------------------------------------------------------------------
+--                                            __ _      _     _               --
+--                                           / _(_)    | |   | |              --
+--                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |              --
+--               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |              --
+--              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |              --
+--               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|              --
+--                  | |                                                       --
+--                  |_|                                                       --
+--                                                                            --
+--                                                                            --
+--              MPSoC-RISCV CPU                                               --
+--              Debug Interface                                               --
+--              SoC OpenSoCDebug                                              --
+--              BackBone Bus Interface                                        --
+--                                                                            --
+--------------------------------------------------------------------------------
+-- Copyright (c) 2018-2025 by the author(s)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+--
+--------------------------------------------------------------------------------
+-- Author(s):
+--   Paco Reina Campo <pacoreinacampo@queenfield.tech>
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use std.env.all;
+use work.peripheral_dbg_soc_dii_channel.all;
+use work.peripheral_procedures_model_pkg.all;
+
+entity peripheral_procedures_testbench is
+end entity peripheral_procedures_testbench;
+
+architecture test of peripheral_procedures_testbench is
+  signal clk            : std_logic := '0';
+  signal rst            : std_logic := '1';
+  signal mam_in         : dii_flit := (valid => '0', last => '0', data => (others => '0'));
+  signal mam_out        : dii_flit;
+  signal mam_in_ready   : std_logic;
+  signal mam_out_ready  : std_logic := '0';
+  signal uart_in        : dii_flit := (valid => '0', last => '0', data => (others => '0'));
+  signal uart_out       : dii_flit;
+  signal uart_in_ready  : std_logic;
+  signal uart_out_ready : std_logic := '0';
+  signal mam_addr, mam_din, mam_dout, out_addr, out_din, out_dout : std_logic_vector(31 downto 0);
+  signal mam_en, mam_we, out_clk, out_rst, out_en, out_we : std_logic;
+begin
+  clk <= not clk after 5 ns;
+
+  u_mam : entity work.peripheral_dbg_soc_osd_mam_bb
+    generic map (DATA_WIDTH => 32, ADDR_WIDTH => 32, REGIONS => 1, BASE_ADDR0 => 0, MEM_SIZE0 => 1024)
+    port map (
+      clk_i => clk, rst_i => rst,
+      debug_in => mam_in, debug_out => mam_out,
+      debug_in_ready => mam_in_ready, debug_out_ready => mam_out_ready,
+      id => X"0001",
+      addr_o => mam_addr, din_o => mam_din, en_o => mam_en, we_o => mam_we, dout_i => mam_dout
+    );
+
+  u_adapter : entity work.peripheral_dbg_soc_mam_adapter_bb
+    generic map (AW => 32, DW => 32, USE_DEBUG => 1)
+    port map (
+      bb_in_clk_i => clk, bb_in_rst_i => rst,
+      bb_in_addr_i => (others => '0'), bb_in_din_i => (others => '0'), bb_in_en_i => '0', bb_in_we_i => '0', bb_in_dout_o => open,
+      bb_out_clk_i => out_clk, bb_out_rst_i => out_rst,
+      bb_out_addr_i => out_addr, bb_out_din_i => out_din, bb_out_en_i => out_en, bb_out_we_i => out_we, bb_out_dout_o => out_dout,
+      bb_mam_addr_o => mam_addr, bb_mam_din_o => mam_din, bb_mam_en_o => mam_en, bb_mam_we_o => mam_we, bb_mam_dout_i => mam_dout
+    );
+
+  u_ram : entity work.peripheral_dbg_ram_b3_bb
+    port map (
+      bb_clk_i => out_clk, bb_rst_i => out_rst,
+      bb_addr_i => out_addr, bb_din_i => out_din, bb_en_i => out_en, bb_we_i => out_we, bb_dout_o => out_dout
+    );
+
+  u_uart : entity work.peripheral_dbg_soc_osd_dem_uart_bb
+    generic map (DW => 32)
+    port map (
+      clk => clk, rst => rst,
+      debug_in => uart_in, debug_out => uart_out,
+      debug_in_ready => uart_in_ready, debug_out_ready => uart_out_ready,
+      id => X"0002", irq => open,
+      bb_addr_i => "0000", bb_din_i => (others => '0'), bb_en_i => '0', bb_we_i => '0', bb_dout_o => open
+    );
+
+  stimulus : process
+    variable r16    : std_logic_vector(15 downto 0);
+    variable wr_buf : word2_t;
+    variable rd_buf : word2_t;
+  begin
+    rst <= '1';
+    wait for 50 ns;
+    rst <= '0';
+    wait for 20 ns;
+
+    dii_reg_read16(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"0001", X"0200", r16);
+    check_word("soc/bb MAM DATA_WIDTH", r16, X"0020");
+
+    wr_buf := (X"12345678", X"9ABCDEF0");
+    dii_mam_write(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000010", wr_buf, 2);
+    dii_mam_read(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000010", rd_buf, 2);
+    check_word("soc/bb burst0", rd_buf(0), wr_buf(0));
+    check_word("soc/bb burst1", rd_buf(1), wr_buf(1));
+
+    wr_buf(0) := X"CAFE1234";
+    dii_mam_write(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000040", wr_buf, 1);
+    dii_mam_read(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000040", rd_buf, 1);
+    check_word("soc/bb single", rd_buf(0), wr_buf(0));
+
+    dii_reg_read16(clk, uart_in, uart_in_ready, uart_out, uart_out_ready, X"0002", X"0001", r16);
+    check_word("soc/bb UART MOD_TYPE", r16, X"0002");
+
+    report "PASS [procedures/soc/bb]: OSD MAM + Adapter + RAM + DEM-UART verified";
+    stop;
+  end process;
+end architecture test;

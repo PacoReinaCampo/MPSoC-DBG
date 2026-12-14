@@ -1,0 +1,236 @@
+--------------------------------------------------------------------------------
+--                                            __ _      _     _               --
+--                                           / _(_)    | |   | |              --
+--                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |              --
+--               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |              --
+--              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |              --
+--               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|              --
+--                  | |                                                       --
+--                  |_|                                                       --
+--                                                                            --
+--                                                                            --
+--              MPSoC-RISCV CPU                                               --
+--              Debug on Chip Interface                                       --
+--                                                                            --
+--------------------------------------------------------------------------------
+-- Copyright (c) 2018-2019 by the author(s)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+--
+--------------------------------------------------------------------------------
+-- Author(s):
+--   Nico Gutmann <nicolai.gutmann@gmail.com>
+--   Paco Reina Campo <pacoreinacampo@queenfield.tech>
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.peripheral_dbg_pu_pkg.all;
+
+entity peripheral_dbg_soc_osd_mam_if_tl is
+  generic (
+    XLEN : integer := 32;
+    PLEN : integer := 32
+  );
+  port (
+    clk_i          : in  std_logic;
+    rst_i          : in  std_logic;
+
+    req_valid      : in  std_logic;
+    req_ready      : out std_logic;
+    req_we         : in  std_logic;
+    req_addr       : in  std_logic_vector(PLEN-1 downto 0);
+    req_burst      : in  std_logic;
+    req_beats      : in  std_logic_vector(12 downto 0);
+
+    write_valid    : in  std_logic;
+    write_data     : in  std_logic_vector(XLEN-1 downto 0);
+    write_strb     : in  std_logic_vector(XLEN/8-1 downto 0);
+    write_ready    : out std_logic;
+
+    read_valid     : out std_logic;
+    read_data      : out std_logic_vector(XLEN-1 downto 0);
+    read_ready     : in  std_logic;
+
+    tl_a_opcode_o  : out std_logic_vector(2 downto 0);
+    tl_a_param_o   : out std_logic_vector(2 downto 0);
+    tl_a_size_o    : out std_logic_vector(2 downto 0);
+    tl_a_source_o  : out std_logic_vector(3 downto 0);
+    tl_a_address_o : out std_logic_vector(PLEN-1 downto 0);
+    tl_a_mask_o    : out std_logic_vector(XLEN/8-1 downto 0);
+    tl_a_data_o    : out std_logic_vector(XLEN-1 downto 0);
+    tl_a_corrupt_o : out std_logic;
+    tl_a_valid_o   : out std_logic;
+    tl_a_ready_i   : in  std_logic;
+
+    tl_d_opcode_i  : in  std_logic_vector(2 downto 0);
+    tl_d_param_i   : in  std_logic_vector(1 downto 0);
+    tl_d_size_i    : in  std_logic_vector(2 downto 0);
+    tl_d_source_i  : in  std_logic_vector(3 downto 0);
+    tl_d_sink_i    : in  std_logic;
+    tl_d_denied_i  : in  std_logic;
+    tl_d_data_i    : in  std_logic_vector(XLEN-1 downto 0);
+    tl_d_corrupt_i : in  std_logic;
+    tl_d_valid_i   : in  std_logic;
+    tl_d_ready_o   : out std_logic
+  );
+end entity peripheral_dbg_soc_osd_mam_if_tl;
+
+architecture rtl of peripheral_dbg_soc_osd_mam_if_tl is
+
+  constant SW : integer := XLEN / 8;
+
+  type state_t is (
+    STATE_IDLE,
+    STATE_WWAIT,
+    STATE_REQ,
+    STATE_RESP,
+    STATE_RWAIT
+  );
+
+  signal state     : state_t;
+  signal we_reg    : std_logic;
+  signal burst_reg : std_logic;
+  signal addr_reg  : std_logic_vector(PLEN-1 downto 0);
+  signal wdata_reg : std_logic_vector(XLEN-1 downto 0);
+  signal wstrb_reg : std_logic_vector(SW-1 downto 0);
+  signal rdata_reg : std_logic_vector(XLEN-1 downto 0);
+  signal beats_reg : unsigned(12 downto 0);
+
+begin
+
+  p_seq : process (clk_i)
+  begin
+    if rising_edge(clk_i) then
+      if rst_i = '1' then
+        state     <= STATE_IDLE;
+        we_reg    <= '0';
+        burst_reg <= '0';
+        addr_reg  <= (others => '0');
+        wdata_reg <= (others => '0');
+        wstrb_reg <= (others => '1');
+        rdata_reg <= (others => '0');
+        beats_reg <= (others => '0');
+      else
+        case state is
+          when STATE_IDLE =>
+            if req_valid = '1' then
+              we_reg    <= req_we;
+              burst_reg <= req_burst;
+              addr_reg  <= req_addr;
+              if req_burst = '1' then
+                beats_reg <= unsigned(req_beats);
+              else
+                beats_reg <= to_unsigned(1, 13);
+              end if;
+              if req_we = '1' then
+                if write_valid = '1' then
+                  wdata_reg <= write_data;
+                  if req_burst = '1' then
+                    wstrb_reg <= (others => '1');
+                  else
+                    wstrb_reg <= write_strb;
+                  end if;
+                  state <= STATE_REQ;
+                else
+                  state <= STATE_WWAIT;
+                end if;
+              else
+                wstrb_reg <= (others => '1');
+                state     <= STATE_REQ;
+              end if;
+            end if;
+
+          when STATE_WWAIT =>
+            if write_valid = '1' then
+              wdata_reg <= write_data;
+              if burst_reg = '1' then
+                wstrb_reg <= (others => '1');
+              else
+                wstrb_reg <= write_strb;
+              end if;
+              state <= STATE_REQ;
+            end if;
+
+          when STATE_REQ =>
+            if tl_a_ready_i = '1' then
+              state <= STATE_RESP;
+            end if;
+
+          when STATE_RESP =>
+            if tl_d_valid_i = '1' then
+              if we_reg = '1' then
+                if beats_reg <= 1 then
+                  state <= STATE_IDLE;
+                else
+                  addr_reg  <= std_logic_vector(unsigned(addr_reg) + SW);
+                  beats_reg <= beats_reg - 1;
+                  if write_valid = '1' then
+                    wdata_reg <= write_data;
+                    wstrb_reg <= (others => '1');
+                    state     <= STATE_REQ;
+                  else
+                    state <= STATE_WWAIT;
+                  end if;
+                end if;
+              else
+                rdata_reg <= tl_d_data_i;
+                state     <= STATE_RWAIT;
+              end if;
+            end if;
+
+          when STATE_RWAIT =>
+            if read_ready = '1' then
+              if beats_reg <= 1 then
+                state <= STATE_IDLE;
+              else
+                addr_reg  <= std_logic_vector(unsigned(addr_reg) + SW);
+                beats_reg <= beats_reg - 1;
+                state     <= STATE_REQ;
+              end if;
+            end if;
+        end case;
+      end if;
+    end if;
+  end process p_seq;
+
+  req_ready      <= '1' when state = STATE_IDLE else '0';
+  write_ready    <= '1' when ((state = STATE_IDLE) and (req_valid = '1') and (req_we = '1')) or
+                             (state = STATE_WWAIT) or
+                             ((state = STATE_RESP) and (tl_d_valid_i = '1') and (we_reg = '1') and (beats_reg > 1)) else '0';
+  read_valid     <= '1' when state = STATE_RWAIT else '0';
+  read_data      <= rdata_reg;
+
+  tl_a_opcode_o  <= "000" when (we_reg = '1') and (reduce_and(wstrb_reg) = '1') else
+                    "001" when (we_reg = '1') else
+                    "100";
+  tl_a_param_o   <= "000";
+  tl_a_size_o    <= "011" when XLEN = 64 else
+                    "010" when XLEN = 32 else
+                    "001" when XLEN = 16 else
+                    "000";
+  tl_a_source_o  <= "0000";
+  tl_a_address_o <= addr_reg;
+  tl_a_mask_o    <= wstrb_reg;
+  tl_a_data_o    <= wdata_reg;
+  tl_a_corrupt_o <= '0';
+  tl_a_valid_o   <= '1' when state = STATE_REQ else '0';
+  tl_d_ready_o   <= '1' when state = STATE_RESP else '0';
+
+end architecture rtl;

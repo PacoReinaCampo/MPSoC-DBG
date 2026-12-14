@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,328 +35,185 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Philipp Wagner <philipp.wagner@tum.de>
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-
-use work.peripheral_dbg_pu_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_interface is
   generic (
-    XLEN : integer := 64;
-    PLEN : integer := 64;
-
-    MAX_REG_SIZE : integer := 64;
-
-    BUFFER_SIZE : integer := 4;
-
-    CHANNELS : integer := 2
-    );
+    SYSTEM_VENDOR_ID         : integer := 0;
+    SYSTEM_DEVICE_ID         : integer := 0;
+    NUM_MODULES              : integer := 0;
+    MAX_PKT_LEN              : integer := 12;
+    SUBNET_BITS              : integer := 6;
+    LOCAL_SUBNET             : integer := 0;
+    DEBUG_ROUTER_BUFFER_SIZE : integer := 4
+  );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    -- GLIP host connection
-    glip_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    glip_in_valid : in  std_logic;
-    glip_in_ready : out std_logic;
-
-    glip_out_data  : out std_logic_vector(XLEN-1 downto 0);
+    clk            : in  std_logic;
+    rst            : in  std_logic;
+    glip_in_data   : in  std_logic_vector(15 downto 0);
+    glip_in_valid  : in  std_logic;
+    glip_in_ready  : out std_logic;
+    glip_out_data  : out std_logic_vector(15 downto 0);
     glip_out_valid : out std_logic;
     glip_out_ready : in  std_logic;
-
-    -- ring connection
-    ring_out_data  : out std_logic_matrix(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-    ring_out_last  : out std_logic_vector(CHANNELS-1 downto 0);
-    ring_out_valid : out std_logic_vector(CHANNELS-1 downto 0);
-    ring_out_ready : in  std_logic_vector(CHANNELS-1 downto 0);
-
-    ring_in_data  : in  std_logic_matrix(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-    ring_in_last  : in  std_logic_vector(CHANNELS-1 downto 0);
-    ring_in_valid : in  std_logic_vector(CHANNELS-1 downto 0);
-    ring_in_ready : out std_logic_vector(CHANNELS-1 downto 0);
-
-    -- system reset request
-    sys_rst : out std_logic;
-
-    -- CPU reset request
-    cpu_rst : out std_logic
-    );
-end peripheral_dbg_soc_interface;
+    ring_out       : out dii_flit_vector(1 downto 0);
+    ring_in        : in  dii_flit_vector(1 downto 0);
+    ring_out_ready : in  std_logic_vector(1 downto 0);
+    ring_in_ready  : out std_logic_vector(1 downto 0);
+    sys_rst        : out std_logic;
+    cpu_rst        : out std_logic
+  );
+end entity peripheral_dbg_soc_interface;
 
 architecture rtl of peripheral_dbg_soc_interface is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_soc_ring_router_gateway
+  component peripheral_dbg_soc_ring_router_gateway is
     generic (
-      XLEN        : integer := 64;
-      BUFFER_SIZE : integer := 4
-      );
+      BUFFER_SIZE  : integer := 4;
+      SUBNET_BITS  : integer := 6;
+      LOCAL_SUBNET : integer := 0
+    );
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      id : in std_logic_vector(XLEN-1 downto 0);
-
-      ring_in0_data  : in  std_logic_vector(XLEN-1 downto 0);
-      ring_in0_last  : in  std_logic;
-      ring_in0_valid : in  std_logic;
-      ring_in0_ready : out std_logic;
-
-      ring_in1_data  : in  std_logic_vector(XLEN-1 downto 0);
-      ring_in1_last  : in  std_logic;
-      ring_in1_valid : in  std_logic;
-      ring_in1_ready : out std_logic;
-
-      ring_out0_data  : out std_logic_vector(XLEN-1 downto 0);
-      ring_out0_last  : out std_logic;
-      ring_out0_valid : out std_logic;
+      clk             : in  std_logic;
+      rst             : in  std_logic;
+      id              : in  std_logic_vector(15 downto 0);
+      ring_in0        : in  dii_flit;
+      ring_in0_ready  : out std_logic;
+      ring_in1        : in  dii_flit;
+      ring_in1_ready  : out std_logic;
+      ring_out0       : out dii_flit;
       ring_out0_ready : in  std_logic;
-
-      ring_out1_data  : out std_logic_vector(XLEN-1 downto 0);
-      ring_out1_last  : out std_logic;
-      ring_out1_valid : out std_logic;
+      ring_out1       : out dii_flit;
       ring_out1_ready : in  std_logic;
-
-      local_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      local_in_last  : in  std_logic;
-      local_in_valid : in  std_logic;
-      local_in_ready : out std_logic;
-
-      local_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      local_out_last  : out std_logic;
-      local_out_valid : out std_logic;
+      local_in        : in  dii_flit;
+      local_in_ready  : out std_logic;
+      local_out       : out dii_flit;
       local_out_ready : in  std_logic;
-
-      ext_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      ext_in_last  : in  std_logic;
-      ext_in_valid : in  std_logic;
-      ext_in_ready : out std_logic;
-
-      ext_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      ext_out_last  : out std_logic;
-      ext_out_valid : out std_logic;
-      ext_out_ready : in  std_logic
-      );
+      ext_in          : in  dii_flit;
+      ext_in_ready    : out std_logic;
+      ext_out         : out dii_flit;
+      ext_out_ready   : in  std_logic
+    );
   end component;
 
-  component peripheral_dbg_soc_osd_him
-    generic (
-      XLEN        : integer := 64;
-      BUFFER_SIZE : integer := 4
-      );
+  component peripheral_dbg_soc_osd_him is
+    generic (MAX_PKT_LEN : integer := 12);
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      -- GLIP host connection
-      glip_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      glip_in_valid : in  std_logic;
-      glip_in_ready : out std_logic;
-
-      glip_out_data  : out std_logic_vector(XLEN-1 downto 0);
+      clk            : in  std_logic;
+      rst            : in  std_logic;
+      glip_in_data   : in  std_logic_vector(15 downto 0);
+      glip_in_valid  : in  std_logic;
+      glip_in_ready  : out std_logic;
+      glip_out_data  : out std_logic_vector(15 downto 0);
       glip_out_valid : out std_logic;
       glip_out_ready : in  std_logic;
-
-      dii_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      dii_out_last  : out std_logic;
-      dii_out_valid : out std_logic;
-      dii_out_ready : in  std_logic;
-
-      dii_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      dii_in_last  : in  std_logic;
-      dii_in_valid : in  std_logic;
-      dii_in_ready : out std_logic
-      );
+      dii_out        : out dii_flit;
+      dii_out_ready  : in  std_logic;
+      dii_in         : in  dii_flit;
+      dii_in_ready   : out std_logic
+    );
   end component;
 
-  component peripheral_dbg_soc_osd_scm
+  component peripheral_dbg_soc_osd_scm is
     generic (
-      XLEN : integer := 64;
-      PLEN : integer := 64;
-
-      MAX_REG_SIZE : integer := 64
-      );
+      SYSTEM_VENDOR_ID : integer := 0;
+      SYSTEM_DEVICE_ID : integer := 0;
+      NUM_MOD          : integer := 0;
+      MAX_PKT_LEN      : integer := 12
+    );
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      id : in std_logic_vector(XLEN-1 downto 0);
-
-      debug_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      debug_in_last  : in  std_logic;
-      debug_in_valid : in  std_logic;
-      debug_in_ready : out std_logic;
-
-      debug_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      debug_out_last  : out std_logic;
-      debug_out_valid : out std_logic;
+      clk             : in  std_logic;
+      rst             : in  std_logic;
+      id              : in  std_logic_vector(15 downto 0);
+      debug_in        : in  dii_flit;
+      debug_in_ready  : out std_logic;
+      debug_out       : out dii_flit;
       debug_out_ready : in  std_logic;
-
-      sys_rst : out std_logic;
-      cpu_rst : out std_logic
-      );
+      sys_rst         : out std_logic;
+      cpu_rst         : out std_logic
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal ring_tie_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_tie_last  : std_logic;
-  signal ring_tie_valid : std_logic;
-  signal ring_tie_ready : std_logic;
-
-  signal dii_in_data  : std_logic_matrix(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-  signal dii_in_last  : std_logic_vector(CHANNELS-1 downto 0);
-  signal dii_in_valid : std_logic_vector(CHANNELS-1 downto 0);
-  signal dii_in_ready : std_logic_vector(CHANNELS-1 downto 0);
-
-  signal dii_out_data  : std_logic_matrix(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-  signal dii_out_last  : std_logic_vector(CHANNELS-1 downto 0);
-  signal dii_out_valid : std_logic_vector(CHANNELS-1 downto 0);
-  signal dii_out_ready : std_logic_vector(CHANNELS-1 downto 0);
-
-  signal him_debug_in_data  : std_logic_vector(XLEN-1 downto 0);
-  signal him_debug_in_last  : std_logic;
-  signal him_debug_in_valid : std_logic;
-  signal him_debug_in_ready : std_logic;
-
-  signal him_debug_out_data  : std_logic_vector(XLEN-1 downto 0);
-  signal him_debug_out_last  : std_logic;
-  signal him_debug_out_valid : std_logic;
+  signal him_debug_in        : dii_flit;
+  signal him_debug_out       : dii_flit;
+  signal him_debug_in_ready  : std_logic;
   signal him_debug_out_ready : std_logic;
 
-  signal scm_debug_in_data  : std_logic_vector(XLEN-1 downto 0);
-  signal scm_debug_in_last  : std_logic;
-  signal scm_debug_in_valid : std_logic;
-  signal scm_debug_in_ready : std_logic;
-
-  signal scm_debug_out_data  : std_logic_vector(XLEN-1 downto 0);
-  signal scm_debug_out_last  : std_logic;
-  signal scm_debug_out_valid : std_logic;
+  signal scm_debug_in        : dii_flit;
+  signal scm_debug_out       : dii_flit;
+  signal scm_debug_in_ready  : std_logic;
   signal scm_debug_out_ready : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  ring_tie_valid <= '0';
 
-  ring_router_gateway : peripheral_dbg_soc_ring_router_gateway
+  u_gateway : peripheral_dbg_soc_ring_router_gateway
     generic map (
-      XLEN        => XLEN,
-      BUFFER_SIZE => BUFFER_SIZE
-      )
+      BUFFER_SIZE  => DEBUG_ROUTER_BUFFER_SIZE,
+      SUBNET_BITS  => SUBNET_BITS,
+      LOCAL_SUBNET => LOCAL_SUBNET
+    )
     port map (
-      clk => clk,
-      rst => rst,
-
-      -- the gateway is always at local address 0
-      id => X"0000000000000000",
-
-      ring_in0_data  => ring_in_data(0),
-      ring_in0_last  => ring_in_last(0),
-      ring_in0_valid => ring_in_valid(0),
-      ring_in0_ready => ring_in_ready(0),
-
-      ring_in1_data  => ring_in_data(1),
-      ring_in1_last  => ring_in_last(1),
-      ring_in1_valid => ring_in_valid(1),
-      ring_in1_ready => ring_in_ready(1),
-
-      ring_out0_data  => ring_out_data(0),
-      ring_out0_last  => ring_out_last(0),
-      ring_out0_valid => ring_out_valid(0),
+      clk             => clk,
+      rst             => rst,
+      id              => X"0000",
+      ring_in0        => ring_in(0),
+      ring_in1        => ring_in(1),
+      ring_in0_ready  => ring_in_ready(0),
+      ring_in1_ready  => ring_in_ready(1),
+      ring_out0       => ring_out(0),
+      ring_out1       => ring_out(1),
       ring_out0_ready => ring_out_ready(0),
-
-      ring_out1_data  => ring_out_data(1),
-      ring_out1_last  => ring_out_last(1),
-      ring_out1_valid => ring_out_valid(1),
       ring_out1_ready => ring_out_ready(1),
-
-      -- local traffic for address 0: SCM
-      local_in_data  => scm_debug_out_data,
-      local_in_last  => scm_debug_out_last,
-      local_in_valid => scm_debug_out_valid,
-      local_in_ready => scm_debug_out_ready,
-
-      local_out_data  => scm_debug_in_data,
-      local_out_last  => scm_debug_in_last,
-      local_out_valid => scm_debug_in_valid,
+      local_in        => scm_debug_out,
+      local_out       => scm_debug_in,
+      local_in_ready  => scm_debug_out_ready,
       local_out_ready => scm_debug_in_ready,
+      ext_in          => him_debug_out,
+      ext_out         => him_debug_in,
+      ext_in_ready    => him_debug_out_ready,
+      ext_out_ready   => him_debug_in_ready
+    );
 
-      -- traffic not belonging to LOCAL_SUBNET (sent out to the host)
-      ext_in_data  => him_debug_out_data,
-      ext_in_last  => him_debug_out_last,
-      ext_in_valid => him_debug_out_valid,
-      ext_in_ready => him_debug_out_ready,
-
-      ext_out_data  => him_debug_in_data,
-      ext_out_last  => him_debug_in_last,
-      ext_out_valid => him_debug_in_valid,
-      ext_out_ready => him_debug_in_ready
-      );
-
-  -- Host Interface: all traffic to foreign subnets goes through this interface
-  osd_him : peripheral_dbg_soc_osd_him
-    generic map (
-      XLEN        => XLEN,
-      BUFFER_SIZE => BUFFER_SIZE
-      )
+  u_him : peripheral_dbg_soc_osd_him
+    generic map (MAX_PKT_LEN => MAX_PKT_LEN)
     port map (
-      clk => clk,
-      rst => rst,
-
-      glip_in_data  => glip_in_data,
-      glip_in_valid => glip_in_valid,
-      glip_in_ready => glip_in_ready,
-
+      clk            => clk,
+      rst            => rst,
+      glip_in_data   => glip_in_data,
+      glip_in_valid  => glip_in_valid,
+      glip_in_ready  => glip_in_ready,
       glip_out_data  => glip_out_data,
       glip_out_valid => glip_out_valid,
       glip_out_ready => glip_out_ready,
+      dii_out        => him_debug_out,
+      dii_out_ready  => him_debug_out_ready,
+      dii_in         => him_debug_in,
+      dii_in_ready   => him_debug_in_ready
+    );
 
-      dii_out_data  => him_debug_out_data,
-      dii_out_last  => him_debug_out_last,
-      dii_out_valid => him_debug_out_valid,
-      dii_out_ready => him_debug_out_ready,
-
-      dii_in_data  => him_debug_in_data,
-      dii_in_last  => him_debug_in_last,
-      dii_in_valid => him_debug_in_valid,
-      dii_in_ready => him_debug_in_ready
-      );
-
-  -- Subnet Control Module
-  -- Manages this subnet, i.e. the on-chip OSD part
-  osd_scm : peripheral_dbg_soc_osd_scm
+  u_scm : peripheral_dbg_soc_osd_scm
     generic map (
-      XLEN => XLEN,
-      PLEN => PLEN,
-
-      MAX_REG_SIZE => MAX_REG_SIZE
-      )
+      SYSTEM_VENDOR_ID => SYSTEM_VENDOR_ID,
+      SYSTEM_DEVICE_ID => SYSTEM_DEVICE_ID,
+      NUM_MOD          => NUM_MODULES,
+      MAX_PKT_LEN      => MAX_PKT_LEN
+    )
     port map (
-      clk => clk,
-      rst => rst,
-
-      id => (others => '0'),
-
-      debug_in_data  => scm_debug_in_data,
-      debug_in_last  => scm_debug_in_last,
-      debug_in_valid => scm_debug_in_valid,
-      debug_in_ready => scm_debug_in_ready,
-
-      debug_out_data  => scm_debug_out_data,
-      debug_out_last  => scm_debug_out_last,
-      debug_out_valid => scm_debug_out_valid,
+      clk             => clk,
+      rst             => rst,
+      id              => X"0000",
+      debug_in        => scm_debug_in,
+      debug_in_ready  => scm_debug_in_ready,
+      debug_out       => scm_debug_out,
       debug_out_ready => scm_debug_out_ready,
+      sys_rst         => sys_rst,
+      cpu_rst         => cpu_rst
+    );
 
-      sys_rst => sys_rst,
-      cpu_rst => cpu_rst
-      );
-end rtl;
+end architecture rtl;

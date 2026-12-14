@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,253 +35,163 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_osd_regaccess_layer is
   generic (
-    XLEN : integer := 64;
-    PLEN : integer := 64;
-
-    MAX_REG_SIZE : integer := 64
-    );
+    MOD_VENDOR             : std_logic_vector(15 downto 0) := X"0000";
+    MOD_TYPE               : std_logic_vector(15 downto 0) := X"0000";
+    MOD_VERSION            : std_logic_vector(15 downto 0) := X"0000";
+    MAX_REG_SIZE           : integer                       := 16;
+    CAN_STALL              : integer                       := 0;
+    MOD_EVENT_DEST_DEFAULT : std_logic_vector(15 downto 0) := X"0000"
+  );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    id : in std_logic_vector(XLEN-1 downto 0);
-
-    debug_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    debug_in_last  : in  std_logic;
-    debug_in_valid : in  std_logic;
-    debug_in_ready : out std_logic;
-
-    debug_out_data  : out std_logic_vector(XLEN-1 downto 0);
-    debug_out_last  : out std_logic;
-    debug_out_valid : out std_logic;
-    debug_out_ready : in  std_logic;
-
-    module_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    module_in_last  : in  std_logic;
-    module_in_valid : in  std_logic;
-    module_in_ready : out std_logic;
-
-    module_out_data  : out std_logic_vector(XLEN-1 downto 0);
-    module_out_last  : out std_logic;
-    module_out_valid : out std_logic;
+    clk              : in  std_logic;
+    rst              : in  std_logic;
+    id               : in  std_logic_vector(15 downto 0);
+    debug_in         : in  dii_flit;
+    debug_in_ready   : out std_logic;
+    debug_out        : out dii_flit;
+    debug_out_ready  : in  std_logic;
+    module_in        : in  dii_flit;
+    module_in_ready  : out std_logic;
+    module_out       : out dii_flit;
     module_out_ready : in  std_logic;
-
-    reg_request : out std_logic;
-    reg_write   : out std_logic;
-    reg_addr    : out std_logic_vector(PLEN-1 downto 0);
-    reg_size    : out std_logic_vector(1 downto 0);
-    reg_wdata   : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
-    reg_ack     : in  std_logic;
-    reg_err     : in  std_logic;
-    reg_rdata   : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
-
-    event_dest : out std_logic_vector(XLEN-1 downto 0);  -- DI address of the event destination
-    stall      : out std_logic
-    );
-end peripheral_dbg_soc_osd_regaccess_layer;
+    reg_request      : out std_logic;
+    reg_write        : out std_logic;
+    reg_addr         : out std_logic_vector(15 downto 0);
+    reg_size         : out std_logic_vector(1 downto 0);
+    reg_wdata        : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
+    reg_ack          : in  std_logic;
+    reg_err          : in  std_logic;
+    reg_rdata        : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
+    stall            : out std_logic;
+    event_dest       : out std_logic_vector(15 downto 0)
+  );
+end entity peripheral_dbg_soc_osd_regaccess_layer;
 
 architecture rtl of peripheral_dbg_soc_osd_regaccess_layer is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_soc_osd_regaccess
-    generic (
-      XLEN : integer := 64;
-      PLEN : integer := 64;
-
-      MAX_REG_SIZE : integer := 64
-      );
+  component peripheral_dbg_soc_osd_regaccess_demux is
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      id : in std_logic_vector(XLEN-1 downto 0);
-
-      debug_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      debug_in_last  : in  std_logic;
-      debug_in_valid : in  std_logic;
-      debug_in_ready : out std_logic;
-
-      debug_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      debug_out_last  : out std_logic;
-      debug_out_valid : out std_logic;
-      debug_out_ready : in  std_logic;
-
-      reg_request : out std_logic;
-      reg_write   : out std_logic;
-      reg_addr    : out std_logic_vector(PLEN-1 downto 0);
-      reg_size    : out std_logic_vector(1 downto 0);
-      reg_wdata   : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
-      reg_ack     : in  std_logic;
-      reg_err     : in  std_logic;
-      reg_rdata   : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
-
-      event_dest : out std_logic_vector(XLEN-1 downto 0);
-      stall      : out std_logic
-      );
-  end component;
-
-  component peripheral_dbg_soc_osd_regaccess_demux
-    generic (
-      XLEN : integer := 64
-      );
-    port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_last  : in  std_logic;
-      in_valid : in  std_logic;
-      in_ready : out std_logic;
-
-      out_reg_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_reg_last  : out std_logic;
-      out_reg_valid : out std_logic;
-      out_reg_ready : in  std_logic;
-
-      out_bypass_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_bypass_last  : out std_logic;
-      out_bypass_valid : out std_logic;
+      clk              : in  std_logic;
+      rst              : in  std_logic;
+      in_reg           : in  dii_flit;
+      in_reg_ready     : out std_logic;
+      out_reg          : out dii_flit;
+      out_reg_ready    : in  std_logic;
+      out_bypass       : out dii_flit;
       out_bypass_ready : in  std_logic
-      );
+    );
   end component;
 
-  component peripheral_dbg_soc_ring_router_mux
+  component peripheral_dbg_soc_osd_regaccess is
     generic (
-      XLEN : integer := 64
-      );
+      MOD_VENDOR             : std_logic_vector(15 downto 0) := X"0000";
+      MOD_TYPE               : std_logic_vector(15 downto 0) := X"0000";
+      MOD_VERSION            : std_logic_vector(15 downto 0) := X"0000";
+      MAX_REG_SIZE           : integer                       := 16;
+      CAN_STALL              : integer                       := 0;
+      MOD_EVENT_DEST_DEFAULT : std_logic_vector(15 downto 0) := X"0000"
+    );
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      in_ring_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_ring_last  : in  std_logic;
-      in_ring_valid : in  std_logic;
-      in_ring_ready : out std_logic;
-
-      in_local_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_local_last  : in  std_logic;
-      in_local_valid : in  std_logic;
-      in_local_ready : out std_logic;
-
-      out_mux_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_mux_last  : out std_logic;
-      out_mux_valid : out std_logic;
-      out_mux_ready : in  std_logic
-      );
+      clk             : in  std_logic;
+      rst             : in  std_logic;
+      id              : in  std_logic_vector(15 downto 0);
+      debug_in        : in  dii_flit;
+      debug_in_ready  : out std_logic;
+      debug_out       : out dii_flit;
+      debug_out_ready : in  std_logic;
+      reg_request     : out std_logic;
+      reg_write       : out std_logic;
+      reg_addr        : out std_logic_vector(15 downto 0);
+      reg_size        : out std_logic_vector(1 downto 0);
+      reg_wdata       : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
+      reg_ack         : in  std_logic;
+      reg_err         : in  std_logic;
+      reg_rdata       : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
+      stall           : out std_logic;
+      event_dest      : out std_logic_vector(15 downto 0)
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
+  component peripheral_dbg_soc_ring_router_mux is
+    port (
+      clk            : in  std_logic;
+      rst            : in  std_logic;
+      in_ring        : in  dii_flit;
+      in_ring_ready  : out std_logic;
+      in_local       : in  dii_flit;
+      in_local_ready : out std_logic;
+      out_mux        : out dii_flit;
+      out_mux_ready  : in  std_logic
+    );
+  end component;
 
-  signal regaccess_in_data  : std_logic_vector(XLEN-1 downto 0);
-  signal regaccess_in_last  : std_logic;
-  signal regaccess_in_valid : std_logic;
-  signal regaccess_in_ready : std_logic;
-
-  signal regaccess_out_data  : std_logic_vector(XLEN-1 downto 0);
-  signal regaccess_out_last  : std_logic;
-  signal regaccess_out_valid : std_logic;
-  signal regaccess_out_ready : std_logic;
+  signal reg_in        : dii_flit;
+  signal reg_in_ready  : std_logic;
+  signal reg_out       : dii_flit;
+  signal reg_out_ready : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  osd_regaccess : peripheral_dbg_soc_osd_regaccess
-    generic map (
-      XLEN => XLEN,
-      PLEN => PLEN,
 
-      MAX_REG_SIZE => MAX_REG_SIZE
-      )
+  u_demux : peripheral_dbg_soc_osd_regaccess_demux
     port map (
-      clk => clk,
-      rst => rst,
-
-      id => id,
-
-      debug_in_data  => regaccess_in_data,
-      debug_in_last  => regaccess_in_last,
-      debug_in_valid => regaccess_in_valid,
-      debug_in_ready => regaccess_in_ready,
-
-      debug_out_data  => regaccess_out_data,
-      debug_out_last  => regaccess_out_last,
-      debug_out_valid => regaccess_out_valid,
-      debug_out_ready => regaccess_out_ready,
-
-      reg_request => reg_request,
-      reg_write   => reg_write,
-      reg_addr    => reg_addr,
-      reg_size    => reg_size,
-      reg_wdata   => reg_wdata,
-      reg_ack     => reg_ack,
-      reg_err     => reg_err,
-      reg_rdata   => reg_rdata,
-
-      event_dest => event_dest,
-      stall      => stall
-      );
-
-  -- Ingress path demux
-  osd_regaccess_demux : peripheral_dbg_soc_osd_regaccess_demux
-    generic map (
-      XLEN => XLEN
-      )
-    port map (
-      clk => clk,
-      rst => rst,
-
-      in_data  => debug_in_data,
-      in_last  => debug_in_last,
-      in_valid => debug_in_valid,
-      in_ready => debug_in_ready,
-
-      out_reg_data  => regaccess_in_data,
-      out_reg_last  => regaccess_in_last,
-      out_reg_valid => regaccess_in_valid,
-      out_reg_ready => regaccess_in_ready,
-
-      out_bypass_data  => module_out_data,
-      out_bypass_last  => module_out_last,
-      out_bypass_valid => module_out_valid,
+      clk              => clk,
+      rst              => rst,
+      in_reg           => debug_in,
+      in_reg_ready     => debug_in_ready,
+      out_reg          => reg_in,
+      out_reg_ready    => reg_in_ready,
+      out_bypass       => module_out,
       out_bypass_ready => module_out_ready
-      );
+    );
 
-  -- Egress path mux
-  ring_router_mux : peripheral_dbg_soc_ring_router_mux
+  u_regaccess : peripheral_dbg_soc_osd_regaccess
     generic map (
-      XLEN => XLEN
-      )
+      MOD_VENDOR             => MOD_VENDOR,
+      MOD_TYPE               => MOD_TYPE,
+      MOD_VERSION            => MOD_VERSION,
+      MAX_REG_SIZE           => MAX_REG_SIZE,
+      CAN_STALL              => CAN_STALL,
+      MOD_EVENT_DEST_DEFAULT => MOD_EVENT_DEST_DEFAULT
+    )
     port map (
-      clk => clk,
-      rst => rst,
+      clk             => clk,
+      rst             => rst,
+      id              => id,
+      debug_in        => reg_in,
+      debug_in_ready  => reg_in_ready,
+      debug_out       => reg_out,
+      debug_out_ready => reg_out_ready,
+      reg_request     => reg_request,
+      reg_write       => reg_write,
+      reg_addr        => reg_addr,
+      reg_size        => reg_size,
+      reg_wdata       => reg_wdata,
+      reg_ack         => reg_ack,
+      reg_err         => reg_err,
+      reg_rdata       => reg_rdata,
+      stall           => stall,
+      event_dest      => event_dest
+    );
 
-      in_local_data  => module_in_data,
-      in_local_last  => module_in_last,
-      in_local_valid => module_in_valid,
-      in_local_ready => module_in_ready,
+  u_mux : peripheral_dbg_soc_ring_router_mux
+    port map (
+      clk            => clk,
+      rst            => rst,
+      in_ring        => module_in,
+      in_ring_ready  => module_in_ready,
+      in_local       => reg_out,
+      in_local_ready => reg_out_ready,
+      out_mux        => debug_out,
+      out_mux_ready  => debug_out_ready
+    );
 
-      in_ring_data  => regaccess_out_data,
-      in_ring_last  => regaccess_out_last,
-      in_ring_valid => regaccess_out_valid,
-      in_ring_ready => regaccess_out_ready,
-
-      out_mux_data  => debug_out_data,
-      out_mux_last  => debug_out_last,
-      out_mux_valid => debug_out_valid,
-      out_mux_ready => debug_out_ready
-      );
-end rtl;
+end architecture rtl;

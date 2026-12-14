@@ -1,5 +1,22 @@
 code
 └── tests
-    └── peripheral_dbg_testbench.sv
+    ├── ahb4
+    │   ├── peripheral_dbg_ram_b3_ahb4.sv
+    │   └── peripheral_dbg_testbench.sv
+    ├── apb4
+    │   ├── peripheral_dbg_ram_b3_apb4.sv
+    │   └── peripheral_dbg_testbench.sv
+    ├── axi4
+    │   ├── peripheral_dbg_ram_b3_axi4.sv
+    │   └── peripheral_dbg_testbench.sv
+    ├── bb
+    │   ├── peripheral_dbg_ram_b3_bb.sv
+    │   └── peripheral_dbg_testbench.sv
+    ├── tl
+    │   ├── peripheral_dbg_ram_b3_tl.sv
+    │   └── peripheral_dbg_testbench.sv
+    └── wb
+        ├── peripheral_dbg_ram_b3_wb.sv
+        └── peripheral_dbg_testbench.sv
 
-1 directory, 1 file
+7 directories, 12 files

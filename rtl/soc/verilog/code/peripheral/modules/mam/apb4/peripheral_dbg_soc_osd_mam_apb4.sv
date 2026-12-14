@@ -41,78 +41,71 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_mam_apb4 #(
-  parameter XLEN = 16,  // in bits, must be multiple of 16
-  parameter PLEN = 32,
-
-  parameter MAX_PKT_LEN = 'x,
-  parameter REGIONS     = 1,
-  parameter MEM_SIZE0   = 'x,
-  parameter BASE_ADDR0  = 'x,
-  parameter MEM_SIZE1   = 'x,
-  parameter BASE_ADDR1  = 'x,
-  parameter MEM_SIZE2   = 'x,
-  parameter BASE_ADDR2  = 'x,
-  parameter MEM_SIZE3   = 'x,
-  parameter BASE_ADDR3  = 'x,
-  parameter MEM_SIZE4   = 'x,
-  parameter BASE_ADDR4  = 'x,
-  parameter MEM_SIZE5   = 'x,
-  parameter BASE_ADDR5  = 'x,
-  parameter MEM_SIZE6   = 'x,
-  parameter BASE_ADDR6  = 'x,
-  parameter MEM_SIZE7   = 'x,
-  parameter BASE_ADDR7  = 'x,
-
-  // Byte select width
-  localparam SW = (XLEN == 32) ? 4 : (XLEN == 16) ? 2 : (XLEN == 8) ? 1 : 'hx
+  parameter  XLEN        = 32,
+  parameter  PLEN        = 32,
+  parameter  MAX_PKT_LEN = 12,
+  parameter  REGIONS     = 1,
+  parameter  MEM_SIZE0   = 0,
+  parameter  BASE_ADDR0  = 0,
+  parameter  MEM_SIZE1   = 0,
+  parameter  BASE_ADDR1  = 0,
+  parameter  MEM_SIZE2   = 0,
+  parameter  BASE_ADDR2  = 0,
+  parameter  MEM_SIZE3   = 0,
+  parameter  BASE_ADDR3  = 0,
+  parameter  MEM_SIZE4   = 0,
+  parameter  BASE_ADDR4  = 0,
+  parameter  MEM_SIZE5   = 0,
+  parameter  BASE_ADDR5  = 0,
+  parameter  MEM_SIZE6   = 0,
+  parameter  BASE_ADDR6  = 0,
+  parameter  MEM_SIZE7   = 0,
+  parameter  BASE_ADDR7  = 0,
+  localparam SW          = XLEN / 8
 ) (
-  input clk_i,
-  input rst_i,
+  input                   clk_i,
+  input                   rst_i,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  input  dii_flit         debug_in,
+  output dii_flit         debug_out,
+  output                  debug_in_ready,
+  input                   debug_out_ready,
 
-  input [15:0] id,
+  input  [          15:0] id,
 
-  output            apb4_hsel_o,
-  output [    15:0] apb4_haddr_o,
-  output [XLEN-1:0] apb4_hwdata_o,
-  output            apb4_hwrite_o,
-  output [     2:0] apb4_hsize_o,
-  output [     2:0] apb4_hburst_o,
-  output [     3:0] apb4_hprot_o,
-  output [     1:0] apb4_htrans_o,
-  output            apb4_hmastlock_o,
-
-  input [XLEN-1:0] apb4_hrdata_i,
-  input            apb4_hready_i,
-  input            apb4_hresp_i
+  output                  apb4_psel_o,
+  output                  apb4_penable_o,
+  output [PLEN      -1:0] apb4_paddr_o,
+  output                  apb4_pwrite_o,
+  output [XLEN      -1:0] apb4_pwdata_o,
+  output [SW        -1:0] apb4_pstrb_o,
+  output [           2:0] apb4_pprot_o,
+  input  [XLEN      -1:0] apb4_prdata_i,
+  input                   apb4_pready_i,
+  input                   apb4_pslverr_i
 );
 
-  logic              req_valid;
-  logic              req_ready;
-  logic              req_we;
-  logic [PLEN  -1:0] req_addr;
-  logic              req_burst;
-  logic [      12:0] req_beats;
-  logic              req_sync;
+  logic            req_valid;
+  logic            req_ready;
+  logic            req_we;
+  logic [PLEN-1:0] req_addr;
+  logic            req_burst;
+  logic [    12:0] req_beats;
+  logic            req_sync;
 
-  logic              write_valid;
-  logic [XLEN  -1:0] write_data;
-  logic [XLEN/8-1:0] write_strb;
-  logic              write_ready;
-  logic              write_complete;
+  logic            write_valid;
+  logic [XLEN-1:0] write_data;
+  logic [SW  -1:0] write_strb;
+  logic            write_ready;
+  logic            write_complete;
 
-  logic              read_valid;
-  logic [XLEN  -1:0] read_data;
-  logic              read_ready;
+  logic            read_valid;
+  logic [XLEN-1:0] read_data;
+  logic            read_ready;
 
   peripheral_dbg_soc_osd_mam #(
-    .ADDR_WIDTH(PLEN),
-    .DATA_WIDTH(XLEN),
-
+    .DATA_WIDTH (XLEN),
+    .ADDR_WIDTH (PLEN),
     .MAX_PKT_LEN(MAX_PKT_LEN),
     .REGIONS    (REGIONS),
     .BASE_ADDR0 (BASE_ADDR0),

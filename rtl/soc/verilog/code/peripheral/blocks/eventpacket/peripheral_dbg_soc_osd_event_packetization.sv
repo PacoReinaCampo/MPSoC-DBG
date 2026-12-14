@@ -47,7 +47,7 @@ module peripheral_dbg_soc_osd_event_packetization #(
 
   // The maximum number of payload words the packet could consist of.
   // The actual number of payload words is given by data_num_words.
-  parameter MAX_DATA_NUM_WORDS = 'hx
+  parameter MAX_DATA_NUM_WORDS = 4
 ) (
   input clk,
   input rst,

@@ -100,9 +100,9 @@ begin
             if (cpu_rstn_i = '0') then
               stall_bp(i, j, k)(t) <= '0';
             elsif (rising_edge(cpu_clk_i)) then
-              if (bp_i(i, j, k)(t) = '0') then
+              if (bp_i(i, j, k)(t) = '1') then
                 stall_bp(i, j, k)(t) <= '1';
-              elsif (stall_reg_cpu(i, j, k)(t) = '0') then
+              elsif (stall_reg_cpu(i, j, k)(t) = '1') then
                 stall_bp(i, j, k)(t) <= '0';
               end if;
             end if;
@@ -158,7 +158,7 @@ begin
             if (tlr_i = '1') then
               stall_reg(i, j, k)(t) <= '0';
             elsif (rising_edge(tck_i)) then
-              if (stall_bp_tck(i, j, k)(t) = '0') then
+              if (stall_bp_tck(i, j, k)(t) = '1') then
                 stall_reg(i, j, k)(t) <= '1';
               elsif (we_i = '1') then
                 stall_reg(i, j, k)(t) <= data_i(i, j, k)(t);

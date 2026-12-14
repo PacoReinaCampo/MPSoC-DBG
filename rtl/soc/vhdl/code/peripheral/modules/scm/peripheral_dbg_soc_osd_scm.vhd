@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,173 +35,160 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
-use work.peripheral_dbg_pu_pkg.all;
-use work.peripheral_dbg_soc_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_osd_scm is
   generic (
-    XLEN : integer := 64;
-    PLEN : integer := 64;
-
-    MAX_REG_SIZE : integer := 64
-    );
+    SYSTEM_VENDOR_ID : integer := 0;
+    SYSTEM_DEVICE_ID : integer := 0;
+    NUM_MOD          : integer := 0;
+    MAX_PKT_LEN      : integer := 12
+  );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    id : in std_logic_vector(XLEN-1 downto 0);
-
-    debug_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    debug_in_last  : in  std_logic;
-    debug_in_valid : in  std_logic;
-    debug_in_ready : out std_logic;
-
-    debug_out_data  : out std_logic_vector(XLEN-1 downto 0);
-    debug_out_last  : out std_logic;
-    debug_out_valid : out std_logic;
+    clk             : in  std_logic;
+    rst             : in  std_logic;
+    id              : in  std_logic_vector(15 downto 0);
+    debug_in        : in  dii_flit;
+    debug_in_ready  : out std_logic;
+    debug_out       : out dii_flit;
     debug_out_ready : in  std_logic;
-
-    sys_rst : out std_logic;
-    cpu_rst : out std_logic
-    );
-end peripheral_dbg_soc_osd_scm;
+    sys_rst         : out std_logic;
+    cpu_rst         : out std_logic
+  );
+end entity peripheral_dbg_soc_osd_scm;
 
 architecture rtl of peripheral_dbg_soc_osd_scm is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_soc_osd_regaccess
+  component peripheral_dbg_soc_osd_regaccess_layer is
     generic (
-      XLEN : integer := 64;
-      PLEN : integer := 64;
-
-      MAX_REG_SIZE : integer := 64
-      );
+      MOD_VENDOR             : std_logic_vector(15 downto 0) := X"0000";
+      MOD_TYPE               : std_logic_vector(15 downto 0) := X"0000";
+      MOD_VERSION            : std_logic_vector(15 downto 0) := X"0000";
+      MAX_REG_SIZE           : integer                       := 16;
+      CAN_STALL              : integer                       := 0;
+      MOD_EVENT_DEST_DEFAULT : std_logic_vector(15 downto 0) := X"0000"
+    );
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      id : in std_logic_vector(XLEN-1 downto 0);
-
-      debug_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      debug_in_last  : in  std_logic;
-      debug_in_valid : in  std_logic;
-      debug_in_ready : out std_logic;
-
-      debug_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      debug_out_last  : out std_logic;
-      debug_out_valid : out std_logic;
-      debug_out_ready : in  std_logic;
-
-      reg_request : out std_logic;
-      reg_write   : out std_logic;
-      reg_addr    : out std_logic_vector(PLEN-1 downto 0);
-      reg_size    : out std_logic_vector(1 downto 0);
-      reg_wdata   : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
-      reg_ack     : in  std_logic;
-      reg_err     : in  std_logic;
-      reg_rdata   : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
-
-      event_dest : out std_logic_vector(XLEN-1 downto 0);
-      stall      : out std_logic
-      );
+      clk              : in  std_logic;
+      rst              : in  std_logic;
+      id               : in  std_logic_vector(15 downto 0);
+      debug_in         : in  dii_flit;
+      debug_in_ready   : out std_logic;
+      debug_out        : out dii_flit;
+      debug_out_ready  : in  std_logic;
+      module_in        : in  dii_flit;
+      module_in_ready  : out std_logic;
+      module_out       : out dii_flit;
+      module_out_ready : in  std_logic;
+      reg_request      : out std_logic;
+      reg_write        : out std_logic;
+      reg_addr         : out std_logic_vector(15 downto 0);
+      reg_size         : out std_logic_vector(1 downto 0);
+      reg_wdata        : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
+      reg_ack          : in  std_logic;
+      reg_err          : in  std_logic;
+      reg_rdata        : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
+      stall            : out std_logic;
+      event_dest       : out std_logic_vector(15 downto 0)
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
   signal reg_request : std_logic;
   signal reg_write   : std_logic;
-  signal reg_addr    : std_logic_vector(63 downto 0);
+  signal reg_addr    : std_logic_vector(15 downto 0);
   signal reg_size    : std_logic_vector(1 downto 0);
-  signal reg_wdata   : std_logic_vector(MAX_REG_SIZE-1 downto 0);
+  signal reg_wdata   : std_logic_vector(15 downto 0);
   signal reg_ack     : std_logic;
   signal reg_err     : std_logic;
-  signal reg_rdata   : std_logic_vector(MAX_REG_SIZE-1 downto 0);
-
-  signal rst_vector : std_logic_vector(1 downto 0);
+  signal reg_rdata   : std_logic_vector(15 downto 0);
+  signal rst_vector  : std_logic_vector(1 downto 0);
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  sys_rst <= rst_vector(0) or rst;
-  cpu_rst <= rst_vector(1) or rst;
 
-  osd_regaccess : peripheral_dbg_soc_osd_regaccess
+  sys_rst <= rst_vector(0);
+  cpu_rst <= rst_vector(1);
+
+  u_regaccess : peripheral_dbg_soc_osd_regaccess_layer
     generic map (
-      XLEN => XLEN,
-      PLEN => PLEN,
-
-      MAX_REG_SIZE => MAX_REG_SIZE
-      )
+      MOD_VENDOR             => X"0001",
+      MOD_TYPE               => X"0001",
+      MOD_VERSION            => X"0000",
+      MAX_REG_SIZE           => 16,
+      CAN_STALL              => 0,
+      MOD_EVENT_DEST_DEFAULT => X"0000"
+    )
     port map (
-      clk => clk,
-      rst => rst,
+      clk              => clk,
+      rst              => rst,
+      id               => id,
+      debug_in         => debug_in,
+      debug_in_ready   => debug_in_ready,
+      debug_out        => debug_out,
+      debug_out_ready  => debug_out_ready,
+      module_in        => DII_FLIT_ZERO,
+      module_in_ready  => open,
+      module_out       => open,
+      module_out_ready => '1',
+      reg_request      => reg_request,
+      reg_write        => reg_write,
+      reg_addr         => reg_addr,
+      reg_size         => reg_size,
+      reg_wdata        => reg_wdata,
+      reg_ack          => reg_ack,
+      reg_err          => reg_err,
+      reg_rdata        => reg_rdata,
+      stall            => open,
+      event_dest       => open
+    );
 
-      id => id,
-
-      debug_in_data  => debug_in_data,
-      debug_in_last  => debug_in_last,
-      debug_in_valid => debug_in_valid,
-      debug_in_ready => debug_in_ready,
-
-      debug_out_data  => debug_out_data,
-      debug_out_last  => debug_out_last,
-      debug_out_valid => debug_out_valid,
-      debug_out_ready => debug_out_ready,
-
-      reg_request => reg_request,
-      reg_write   => reg_write,
-      reg_addr    => reg_addr,
-      reg_size    => reg_size,
-      reg_wdata   => reg_wdata,
-      reg_ack     => reg_ack,
-      reg_err     => reg_err,
-      reg_rdata   => reg_rdata,
-
-      event_dest => open,
-      stall      => open
-      );
-
-  processing_0 : process (reg_addr)
+  p_rst_reg : process (clk)
   begin
-    reg_ack   <= '1';
-    reg_rdata <= (others => 'X');
-    reg_err   <= '0';
-
-    case (reg_addr) is
-      when X"0000000000000200" =>
-        reg_rdata <= std_logic_vector(to_unsigned(SYSTEM_VENDOR_ID, MAX_REG_SIZE));
-      when X"0000000000000201" =>
-        reg_rdata <= std_logic_vector(to_unsigned(SYSTEM_DEVICE_ID, MAX_REG_SIZE));
-      when X"0000000000000202" =>
-        reg_rdata <= std_logic_vector(to_unsigned(NUM_MODULES, MAX_REG_SIZE));
-      when X"0000000000000203" =>
-        reg_rdata <= std_logic_vector(to_unsigned(MAX_PKT_LEN, MAX_REG_SIZE));
-      when X"0000000000000204" =>
-        reg_rdata <= (MAX_REG_SIZE-1 downto 2 => '0') & rst_vector;
-      when others =>
-        reg_err <= reg_request;
-    end case;
-  end process;
-
-  processing_1 : process (clk)
-  begin
-    if (rising_edge(clk)) then
+    if rising_edge(clk) then
       if (rst = '1') then
         rst_vector <= "00";
-      elsif (reg_request = '1' and reg_write = '1' and (reg_addr = X"0000000000000204")) then
+      elsif (reg_request = '1' and reg_write = '1' and reg_addr = X"0204") then
         rst_vector <= reg_wdata(1 downto 0);
       end if;
     end if;
   end process;
-end rtl;
+
+  p_reg_read : process (reg_request, reg_write, reg_addr, rst_vector)
+  begin
+    reg_ack   <= '0';
+    reg_err   <= '0';
+    reg_rdata <= (others => '0');
+
+    if (reg_request = '1') then
+      case reg_addr is
+        when X"0200" =>
+          reg_ack   <= not reg_write;
+          reg_err   <= reg_write;
+          reg_rdata <= std_logic_vector(to_unsigned(SYSTEM_VENDOR_ID, 16));
+        when X"0201" =>
+          reg_ack   <= not reg_write;
+          reg_err   <= reg_write;
+          reg_rdata <= std_logic_vector(to_unsigned(SYSTEM_DEVICE_ID, 16));
+        when X"0202" =>
+          reg_ack   <= not reg_write;
+          reg_err   <= reg_write;
+          reg_rdata <= std_logic_vector(to_unsigned(NUM_MOD, 16));
+        when X"0203" =>
+          reg_ack   <= not reg_write;
+          reg_err   <= reg_write;
+          reg_rdata <= std_logic_vector(to_unsigned(MAX_PKT_LEN, 16));
+        when X"0204" =>
+          reg_ack   <= '1';
+          reg_rdata <= (15 downto 2 => '0') & rst_vector;
+        when others =>
+          reg_err <= '1';
+      end case;
+    end if;
+  end process;
+
+end architecture rtl;

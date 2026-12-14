@@ -43,7 +43,7 @@ import peripheral_dbg_soc_dii_channel::dii_flit;
 module peripheral_dbg_soc_osd_ctm #(
   parameter ADDR_WIDTH  = 64,  // width of memory addresses
   parameter DATA_WIDTH  = 64,  // system word length
-  parameter MAX_PKT_LEN = 'hx  // maximum length of a DI packet in flits
+  parameter MAX_PKT_LEN = 12   // maximum length of a DI packet in flits
 ) (
   input clk,
   input rst,

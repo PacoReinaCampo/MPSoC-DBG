@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              WishBone Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -50,17 +50,9 @@ module peripheral_dbg_pu_or1k_crc32 (
   output        serial_out
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
   reg  [31:0] crc;
   wire [31:0] new_crc;
   wire        data_sim;
-
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
 
 `ifdef SIM
   assign data_sim = (data === 1'bx || data === 1'b0) ? 1'b0 : 1'b1;
@@ -68,9 +60,6 @@ module peripheral_dbg_pu_or1k_crc32 (
   assign data_sim = data;
 `endif
 
-  // You may notice that the 'poly' in this implementation is backwards.
-  // This is because the shift is also 'backwards', so that the data can
-  // be shifted out in the same direction, which saves on logic + routing.
   assign new_crc[0]  = crc[1];
   assign new_crc[1]  = crc[2];
   assign new_crc[2]  = crc[3];
@@ -106,17 +95,16 @@ module peripheral_dbg_pu_or1k_crc32 (
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      crc[31:0] <= 32'hffffffff;
+      crc <= 32'hffffffff;
     end else if (clr) begin
-      crc[31:0] <= 32'hffffffff;
+      crc <= 32'hffffffff;
     end else if (enable) begin
-      crc[31:0] <= new_crc;
+      crc <= new_crc;
     end else if (shift) begin
-      crc[31:0] <= {1'b0, crc[31:1]};
+      crc <= {1'b0, crc[31:1]};
     end
   end
 
-  // assign crc_match = (crc == 32'h0);
-  assign crc_out    = crc;  // [31];
+  assign crc_out    = crc;
   assign serial_out = crc[0];
 endmodule

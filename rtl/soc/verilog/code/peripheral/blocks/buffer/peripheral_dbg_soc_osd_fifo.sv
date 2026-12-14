@@ -40,8 +40,8 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_fifo #(
-  parameter WIDTH = 'x,
-  parameter DEPTH = 'x
+  parameter WIDTH = 16,
+  parameter DEPTH = 8
 ) (
   input clk,
   input rst,

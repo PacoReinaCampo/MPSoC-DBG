@@ -315,7 +315,7 @@ begin
   end process;
 
   -- Determination of next state; purely combinatorial
-  processing_7 : process (wr_module_state)
+  processing_7 : process (wr_module_state, module_select_i, capture_dr_i, update_dr_i, tdi_i, wr_bit_count_max)
   begin
     case (wr_module_state) is
       when STATE_WR_IDLE =>
@@ -353,7 +353,7 @@ begin
   end process;
 
   -- Outputs of state machine, pure combinatorial
-  processing_8 : process (wr_module_state)
+  processing_8 : process (wr_module_state, wr_module_next_state, shift_dr_i, wr_bit_count_max, in_word_count_zero, user_word_count_zero)
   begin
     -- Default everything to 0, keeps the case statement simple
     wr_bit_ct_en     <= '0';            -- enable bit counter
@@ -426,7 +426,7 @@ begin
   end process;
 
   -- Determination of next state; purely combinatorial
-  processing_10 : process (rd_module_state)
+  processing_10 : process (rd_module_state, module_select_i, capture_dr_i, update_dr_i, rd_bit_count_max)
   begin
     case (rd_module_state) is
       when STATE_RD_IDLE =>
@@ -464,7 +464,7 @@ begin
   end process;
 
   -- Outputs of state machine, pure combinatorial
-  processing_11 : process (rd_module_state)
+  processing_11 : process (rd_module_state, rd_module_next_state, shift_dr_i, rd_bit_count_max, out_word_count_zero)
   begin
     -- Default everything to 0, keeps the case statement simple
     rd_bit_ct_en     <= '0';            -- enable bit counter

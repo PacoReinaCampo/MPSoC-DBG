@@ -40,6 +40,9 @@
 //   Nathan Yawn <nathan.yawn@opencores.org>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+`ifndef PERIPHERAL_DBG_PU_RISCV_PKG_SV
+`define PERIPHERAL_DBG_PU_RISCV_PKG_SV
+
 `define DBG_TOP_DATAREG_LEN 64
 
 // How many modules can be supported by the module id length
@@ -206,3 +209,35 @@
 `define DBG_WB_CMD_BREAD64 'h8
 `define DBG_WB_CMD_IREG_WR 'h9
 `define DBG_WB_CMD_IREG_SEL 'hd
+
+// AMBA4 APB4 Interface
+`define DBG_APB_DATAREG_LEN 64
+`define DBG_APB_REGSELECT_SIZE 1
+`define DBG_APB_NUM_INTREG 1
+`define DBG_APB_INTREG_ERROR 'b0
+
+// AMBA4 AXI4 Interface
+`define DBG_AXI_DATAREG_LEN 64
+`define DBG_AXI_REGSELECT_SIZE 1
+`define DBG_AXI_NUM_INTREG 1
+`define DBG_AXI_INTREG_ERROR 'b0
+
+// Backbone Interface
+`define DBG_BB_DATAREG_LEN 64
+`define DBG_BB_REGSELECT_SIZE 1
+`define DBG_BB_NUM_INTREG 1
+`define DBG_BB_INTREG_ERROR 'b0
+
+// TileLink-UL Interface
+`define DBG_TL_DATAREG_LEN 64
+`define DBG_TL_REGSELECT_SIZE 1
+`define DBG_TL_NUM_INTREG 1
+`define DBG_TL_INTREG_ERROR 'b0
+
+`define TL_OP_PUT_FULL_DATA 3'h0
+`define TL_OP_PUT_PARTIAL_DATA 3'h1
+`define TL_OP_GET 3'h4
+`define TL_OP_ACCESS_ACK 3'h0
+`define TL_OP_ACCESS_ACK_DATA 3'h1
+
+`endif

@@ -41,7 +41,8 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_dem_uart_wb #(
-  parameter DW = 32
+  parameter DW = 32,
+  localparam SW = DW / 8
 ) (
   input clk,
   input rst,
@@ -58,7 +59,7 @@ module peripheral_dbg_soc_osd_dem_uart_wb #(
   input [   3:0] wb_adr_i,
   input          wb_cyc_i,
   input [DW-1:0] wb_dat_i,
-  input [   3:0] wb_sel_i,
+  input [SW-1:0] wb_sel_i,
   input          wb_stb_i,
   input          wb_we_i,
   input [   2:0] wb_cti_i,
@@ -134,12 +135,45 @@ module peripheral_dbg_soc_osd_dem_uart_wb #(
   );
 
   assign bus_req   = wb_cyc_i & wb_stb_i;
-  assign bus_addr  = {wb_adr_i[2], (wb_sel_i[0] ? 2'b11 : (wb_sel_i[1] ? 2'b10 : (wb_sel_i[2] ? 2'b01 : 2'b00)))};
   assign bus_write = wb_we_i;
-  assign bus_wdata = wb_dat_i[7:0];
 
-  assign wb_ack_o  = bus_ack;
-  assign wb_err_o  = 1'b0;
-  assign wb_rty_o  = 1'b0;
-  assign wb_dat_o  = {4{bus_rdata}};
+  always_comb begin
+    integer i;
+    bus_addr  = {wb_adr_i[2], 2'b00};
+    bus_wdata = wb_dat_i[7:0];
+    if (SW >= 4) begin
+      if (wb_sel_i[0]) begin
+        bus_addr  = {wb_adr_i[2], 2'b11};
+        bus_wdata = wb_dat_i[7:0];
+      end else if (wb_sel_i[1]) begin
+        bus_addr  = {wb_adr_i[2], 2'b10};
+        bus_wdata = wb_dat_i[15:8];
+      end else if (wb_sel_i[2]) begin
+        bus_addr  = {wb_adr_i[2], 2'b01};
+        bus_wdata = wb_dat_i[23:16];
+      end else if (wb_sel_i[3]) begin
+        bus_addr  = {wb_adr_i[2], 2'b00};
+        bus_wdata = wb_dat_i[31:24];
+      end else begin
+        for (i = 0; i < SW; i = i + 1) begin
+          if (wb_sel_i[i]) begin
+            bus_addr  = wb_adr_i[2:0];
+            bus_wdata = wb_dat_i[i*8+:8];
+          end
+        end
+      end
+    end else begin
+      bus_addr = wb_adr_i[2:0];
+      for (i = 0; i < SW; i = i + 1) begin
+        if (wb_sel_i[i]) begin
+          bus_wdata = wb_dat_i[i*8+:8];
+        end
+      end
+    end
+  end
+
+  assign wb_ack_o = bus_ack;
+  assign wb_err_o = 1'b0;
+  assign wb_rty_o = 1'b0;
+  assign wb_dat_o = {SW{bus_rdata}};
 endmodule

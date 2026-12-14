@@ -39,231 +39,150 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_apb4 #(
-  parameter XLEN = 16,  // in bits, must be multiple of 16
-  parameter PLEN = 32,
-
-  // Byte select width
-  localparam SW = (XLEN == 32) ? 4 : (XLEN == 16) ? 2 : (XLEN == 8) ? 1 : 'hx
+  parameter  XLEN = 32,
+  parameter  PLEN = 32,
+  localparam SW   = XLEN / 8
 ) (
-  input clk_i,
-  input rst_i,
+  input                   clk_i,
+  input                   rst_i,
 
-  input                   req_valid,  // Start a new memory access request
-  output reg              req_ready,  // Acknowledge the new memory access request
-  input                   req_we,     // 0: Read, 1: Write
-  input      [PLEN  -1:0] req_addr,   // Request base address
-  input                   req_burst,  // 0 for single beat access, 1 for incremental burst
-  input      [      12:0] req_beats,  // Burst length in number of words
+  input                   req_valid,
+  output reg              req_ready,
+  input                   req_we,
+  input      [PLEN  -1:0] req_addr,
+  input                   req_burst,
+  input      [      12:0] req_beats,
 
-  input                   write_valid,  // Next write data is valid
-  input      [XLEN  -1:0] write_data,   // Write data
-  input      [XLEN/8-1:0] write_strb,   // Byte strobe if req_burst==0
-  output reg              write_ready,  // Acknowledge this data item
+  input                   write_valid,
+  input      [XLEN  -1:0] write_data,
+  input      [SW    -1:0] write_strb,
+  output reg              write_ready,
 
-  output reg              read_valid,  // Next read data is valid
-  output reg [XLEN  -1:0] read_data,   // Read data
-  input                   read_ready,  // Acknowledge this data item
+  output reg              read_valid,
+  output reg [XLEN  -1:0] read_data,
+  input                   read_ready,
 
-  output reg            apb4_hsel_o,
-  output reg [PLEN-1:0] apb4_haddr_o,
-  output reg [XLEN-1:0] apb4_hwdata_o,
-  output reg            apb4_hwrite_o,
-  output     [     2:0] apb4_hsize_o,
-  output reg [     2:0] apb4_hburst_o,
-  output reg [     3:0] apb4_hprot_o,
-  output reg [     1:0] apb4_htrans_o,
-  output                apb4_hmastlock_o,
-
-  input [XLEN-1:0] apb4_hrdata_i,
-  input            apb4_hready_i,
-  input            apb4_hresp_i
+  output                  apb4_psel_o,
+  output                  apb4_penable_o,
+  output     [PLEN  -1:0] apb4_paddr_o,
+  output                  apb4_pwrite_o,
+  output     [XLEN  -1:0] apb4_pwdata_o,
+  output     [SW    -1:0] apb4_pstrb_o,
+  output     [       2:0] apb4_pprot_o,
+  input      [XLEN  -1:0] apb4_prdata_i,
+  input                   apb4_pready_i,
+  input                   apb4_pslverr_i
 );
 
-  enum {
+  typedef enum logic [2:0] {
     STATE_IDLE,
-    STATE_WRITE_LAST,
-    STATE_WRITE_LAST_WAIT,
-    STATE_WRITE,
-    STATE_WRITE_WAIT,
-    STATE_READ,
-    STATE_READ_WAIT
-  }
-    state, nxt_state;
+    STATE_WWAIT,
+    STATE_SETUP,
+    STATE_ACCESS,
+    STATE_RWAIT
+  } state_t;
 
-  logic            nxt_we_o;
-  logic [     2:0] nxt_cti_o;
-  logic [     1:0] nxt_bte_o;
+  state_t          state;
+  reg              we_reg;
+  reg              burst_reg;
+  reg [PLEN  -1:0] addr_reg;
+  reg [XLEN  -1:0] wdata_reg;
+  reg [SW    -1:0] wstrb_reg;
+  reg [XLEN  -1:0] rdata_reg;
+  reg [      12:0] beats_reg;
 
-  reg   [XLEN-1:0] read_data_reg;
-  logic [XLEN-1:0] nxt_read_data_reg;
-
-  reg   [XLEN-1:0] dat_o_reg;
-  logic [XLEN-1:0] nxt_dat_o_reg;
-
-  logic [PLEN-1:0] nxt_addr_o;
-
-  reg   [    12:0] beats;
-  logic [    12:0] nxt_beats;
-
-  // registers
   always_ff @(posedge clk_i) begin
     if (rst_i) begin
-      state <= STATE_IDLE;
+      state     <= STATE_IDLE;
+      we_reg    <= 1'b0;
+      burst_reg <= 1'b0;
+      addr_reg  <= {PLEN{1'b0}};
+      wdata_reg <= {XLEN{1'b0}};
+      wstrb_reg <= {SW{1'b1}};
+      rdata_reg <= {XLEN{1'b0}};
+      beats_reg <= 13'd0;
     end else begin
-      state <= nxt_state;
-    end
-
-    apb4_hwrite_o <= nxt_we_o;
-    apb4_hburst_o <= nxt_cti_o;
-    apb4_htrans_o <= nxt_bte_o;
-    read_data_reg <= nxt_read_data_reg;
-    dat_o_reg     <= nxt_dat_o_reg;
-    apb4_haddr_o  <= nxt_addr_o;
-    beats         <= nxt_beats;
-  end
-
-  assign apb4_hmastlock_o = apb4_hsel_o;
-
-  // state & output logic
-  always_comb begin
-    nxt_state         = state;
-    nxt_we_o          = apb4_hwrite_o;
-    nxt_cti_o         = apb4_hburst_o;
-    nxt_bte_o         = 2'b0;
-    nxt_read_data_reg = read_data_reg;
-    nxt_dat_o_reg     = dat_o_reg;
-    nxt_addr_o        = apb4_haddr_o;
-    nxt_beats         = beats;
-    apb4_hprot_o      = '{default: '1};
-
-    apb4_hsel_o       = 0;
-    req_ready         = 0;
-    write_ready       = 0;
-    read_valid        = 0;
-
-    apb4_hwdata_o     = dat_o_reg;
-    read_data         = read_data_reg;
-
-    case (state)
-      STATE_IDLE: begin
-        req_ready  = 1;
-        nxt_beats  = req_beats;
-        nxt_addr_o = req_addr;
-        if (req_valid) begin
-          if (req_we) begin
-            nxt_we_o = 1;
-            if (req_burst) begin
-              if (nxt_beats == 1) begin
-                nxt_cti_o = 3'b111;
-                if (write_valid) begin
-                  nxt_state     = STATE_WRITE_LAST;
-                  nxt_dat_o_reg = write_data;
-                end else begin
-                  nxt_state = STATE_WRITE_LAST_WAIT;
-                end
-              end else begin
-                nxt_cti_o = 3'b010;
-                nxt_bte_o = 2'b00;
-                if (write_valid) begin
-                  nxt_state     = STATE_WRITE;
-                  nxt_dat_o_reg = write_data;
-                end else begin
-                  nxt_state = STATE_WRITE_WAIT;
-                end
-              end
-            end else begin
-              nxt_cti_o = 3'b111;
+      case (state)
+        STATE_IDLE: begin
+          if (req_valid) begin
+            we_reg    <= req_we;
+            burst_reg <= req_burst;
+            addr_reg  <= req_addr;
+            beats_reg <= req_burst ? req_beats : 13'd1;
+            if (req_we) begin
               if (write_valid) begin
-                nxt_state     = STATE_WRITE_LAST;
-                nxt_dat_o_reg = write_data;
+                wdata_reg <= write_data;
+                wstrb_reg <= req_burst ? {SW{1'b1}} : write_strb;
+                state     <= STATE_SETUP;
               end else begin
-                nxt_state = STATE_WRITE_LAST_WAIT;
-              end
-            end
-          end else begin
-            nxt_we_o  = 0;
-            nxt_state = STATE_READ;
-            if (req_burst) begin
-              if (nxt_beats == 1) begin
-                nxt_cti_o = 3'b111;
-              end else begin
-                nxt_cti_o = 3'b010;
+                state <= STATE_WWAIT;
               end
             end else begin
-              nxt_cti_o = 3'b111;
+              wstrb_reg <= {SW{1'b0}};
+              state     <= STATE_SETUP;
             end
           end
         end
-      end  // STATE_IDLE
-      STATE_WRITE_LAST_WAIT: begin
-        write_ready = 1;
-        if (write_valid) begin
-          nxt_state     = STATE_WRITE_LAST;
-          nxt_dat_o_reg = write_data;
+        STATE_WWAIT: begin
+          if (write_valid) begin
+            wdata_reg <= write_data;
+            wstrb_reg <= burst_reg ? {SW{1'b1}} : write_strb;
+            state     <= STATE_SETUP;
+          end
         end
-      end  // STATE_WRITE_LAST_WAIT
-      STATE_WRITE_LAST: begin
-        apb4_hsel_o = 1;
-        if (apb4_hready_i) begin
-          nxt_state = STATE_IDLE;
-          nxt_cti_o = 3'b000;
+        STATE_SETUP: begin
+          state <= STATE_ACCESS;
         end
-      end  // STATE_WRITE_LAST
-      STATE_WRITE_WAIT: begin
-        write_ready = 1;
-        if (write_valid) begin
-          nxt_state     = STATE_WRITE;
-          nxt_dat_o_reg = write_data;
-          nxt_beats     = beats - 1;
-        end
-      end  // STATE_WRITE_WAIT
-      STATE_WRITE: begin
-        apb4_hsel_o = 1;
-        if (apb4_hready_i) begin
-          write_ready = 1;
-          nxt_addr_o  = apb4_haddr_o + XLEN / 8;
-          if (beats == 1) begin
-            nxt_cti_o = 3'b111;
-            if (write_valid) begin
-              nxt_state     = STATE_WRITE_LAST;
-              nxt_dat_o_reg = write_data;
+        STATE_ACCESS: begin
+          if (apb4_pready_i) begin
+            if (we_reg) begin
+              if (beats_reg <= 13'd1) begin
+                state <= STATE_IDLE;
+              end else begin
+                addr_reg  <= addr_reg + SW;
+                beats_reg <= beats_reg - 13'd1;
+                if (write_valid) begin
+                  wdata_reg <= write_data;
+                  wstrb_reg <= {SW{1'b1}};
+                  state     <= STATE_SETUP;
+                end else begin
+                  state <= STATE_WWAIT;
+                end
+              end
             end else begin
-              nxt_state = STATE_WRITE_LAST_WAIT;
+              rdata_reg <= apb4_prdata_i;
+              state     <= STATE_RWAIT;
             end
-          end else begin
-            if (write_valid) begin
-              nxt_state     = STATE_WRITE;
-              nxt_dat_o_reg = write_data;
-              nxt_beats     = beats - 1;
+          end
+        end
+        STATE_RWAIT: begin
+          if (read_ready) begin
+            if (beats_reg <= 13'd1) begin
+              state <= STATE_IDLE;
             end else begin
-              nxt_state = STATE_WRITE_WAIT;
+              addr_reg  <= addr_reg + SW;
+              beats_reg <= beats_reg - 13'd1;
+              state     <= STATE_SETUP;
             end
           end
         end
-      end
-      STATE_READ: begin
-        apb4_hsel_o = 1;
-        if (apb4_hready_i) begin
-          nxt_read_data_reg = apb4_hrdata_i;
-          nxt_beats         = beats - 1;
-          nxt_addr_o        = apb4_haddr_o + XLEN / 8;
-          nxt_state         = STATE_READ_WAIT;
-        end
-      end
-      STATE_READ_WAIT: begin
-        read_valid = 1;
-        if (read_ready) begin
-          if (beats == 1) begin
-            nxt_cti_o = 3'b111;
-          end
-
-          if (beats == 0) begin
-            nxt_state = STATE_IDLE;
-          end else begin
-            nxt_state = STATE_READ;
-          end
-        end
-      end
-    endcase
+        default: state <= STATE_IDLE;
+      endcase
+    end
   end
+
+  assign req_ready      = (state == STATE_IDLE);
+  assign write_ready    = ((state == STATE_IDLE) && req_valid && req_we) ||
+                          (state == STATE_WWAIT) ||
+                          ((state == STATE_ACCESS) && apb4_pready_i && we_reg && (beats_reg > 13'd1));
+  assign read_valid     = (state == STATE_RWAIT);
+  assign read_data      = rdata_reg;
+
+  assign apb4_psel_o    = (state == STATE_SETUP) || (state == STATE_ACCESS);
+  assign apb4_penable_o = (state == STATE_ACCESS);
+  assign apb4_paddr_o   = addr_reg;
+  assign apb4_pwrite_o  = we_reg;
+  assign apb4_pwdata_o  = wdata_reg;
+  assign apb4_pstrb_o   = we_reg ? wstrb_reg : {SW{1'b0}};
+  assign apb4_pprot_o   = 3'b000;
 endmodule

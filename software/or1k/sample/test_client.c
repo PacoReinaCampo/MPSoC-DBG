@@ -156,6 +156,7 @@ int jtag_ir_scan(uint8_t *bits, int nb_bits) {
   /* Move to IDLE */
   moves = 0x1;
   jtag_vpi_tms_seq(&moves, 2);
+  return 0;
 }
 
 /* Put a value in the DR register */
@@ -169,6 +170,7 @@ int jtag_dr_scan(uint8_t *bits, int nb_bits) {
   /* Move to IDLE */
   moves = 0x1;
   jtag_vpi_tms_seq(&moves, 2);
+  return 0;
 }
 
 static int adbg_select_module(int chain) {
@@ -254,7 +256,7 @@ void buffer_shr(void *_buf, unsigned buf_len, unsigned count) {
 static int adbg_wb_burst_write(const void *data, int word_count, unsigned long start_address) {
   uint8_t moves;
   uint8_t bits;
-  uint8_t *out_buffer = malloc((word_count + 4) * 4);
+  uint8_t *out_buffer = malloc((word_count + 1) * 4);
 
   adbg_burst_command(DBG_WB_CMD_BWRITE32, start_address, word_count);
 
@@ -277,12 +279,13 @@ static int adbg_wb_burst_write(const void *data, int word_count, unsigned long s
   memcpy(out_buffer, data, (word_count * 4));
   memcpy(&out_buffer[(word_count * 4)], &crc_calc, 4);
 
-  jtag_vpi_queue_tdi_xfer(out_buffer, (word_count + 4) * 32, TAP_SHIFT);
+  jtag_vpi_queue_tdi_xfer(out_buffer, (word_count + 1) * 32, TAP_SHIFT);
 
   /* Move to IDLE */
   moves = 0x1;
   jtag_vpi_tms_seq(&moves, 2);
 
+  free(out_buffer);
   return 0;
 }
 
@@ -384,5 +387,5 @@ int main(int argc, char *argv[]) {
 
   /* Stop the simulation */
   jtag_vpi_stop_simu();
-  return 0;
+  return error;
 }

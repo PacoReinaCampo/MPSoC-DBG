@@ -761,11 +761,10 @@ package peripheral_dbg_pu_pkg is
   type xyz_std_logic_9array is array (natural range <>, natural range <>, natural range <>) of std_logic_9array;
 
   function to_stdlogic (input          : boolean) return std_logic;
+  function reduce_or (reduce_or_in     : std_logic_vector) return std_logic;
   function reduce_and (reduce_and_in   : std_logic_vector) return std_logic;
   function reduce_nand (reduce_nand_in : std_logic_vector) return std_logic;
   function reduce_nor (reduce_nor_in   : std_logic_vector) return std_logic;
-  function reduce_or (reduce_or_in     : std_logic_vector) return std_logic;
-  function reduce_xor (reduce_xor_in   : std_logic_vector) return std_logic;
 
 end peripheral_dbg_pu_pkg;
 
@@ -782,40 +781,7 @@ package body peripheral_dbg_pu_pkg is
     else
       return('0');
     end if;
-  end function to_stdlogic;
-
-  function reduce_and (
-    reduce_and_in : std_logic_vector
-    ) return std_logic is
-    variable reduce_and_out : std_logic := '0';
-  begin
-    for i in reduce_and_in'range loop
-      reduce_and_out := reduce_and_out and reduce_and_in(i);
-    end loop;
-    return reduce_and_out;
-  end reduce_and;
-
-  function reduce_nand (
-    reduce_nand_in : std_logic_vector
-    ) return std_logic is
-    variable reduce_nand_out : std_logic := '0';
-  begin
-    for i in reduce_nand_in'range loop
-      reduce_nand_out := reduce_nand_out nand reduce_nand_in(i);
-    end loop;
-    return reduce_nand_out;
-  end reduce_nand;
-
-  function reduce_nor (
-    reduce_nor_in : std_logic_vector
-    ) return std_logic is
-    variable reduce_nor_out : std_logic := '0';
-  begin
-    for i in reduce_nor_in'range loop
-      reduce_nor_out := reduce_nor_out nor reduce_nor_in(i);
-    end loop;
-    return reduce_nor_out;
-  end reduce_nor;
+  end to_stdlogic;
 
   function reduce_or (
     reduce_or_in : std_logic_vector
@@ -828,15 +794,29 @@ package body peripheral_dbg_pu_pkg is
     return reduce_or_out;
   end reduce_or;
 
-  function reduce_xor (
-    reduce_xor_in : std_logic_vector
+  function reduce_and (
+    reduce_and_in : std_logic_vector
     ) return std_logic is
-    variable reduce_xor_out : std_logic := '0';
+    variable reduce_and_out : std_logic := '1';
   begin
-    for i in reduce_xor_in'range loop
-      reduce_xor_out := reduce_xor_out xor reduce_xor_in(i);
+    for i in reduce_and_in'range loop
+      reduce_and_out := reduce_and_out and reduce_and_in(i);
     end loop;
-    return reduce_xor_out;
-  end reduce_xor;
+    return reduce_and_out;
+  end reduce_and;
+
+  function reduce_nand (
+    reduce_nand_in : std_logic_vector
+    ) return std_logic is
+  begin
+    return not reduce_and(reduce_nand_in);
+  end reduce_nand;
+
+  function reduce_nor (
+    reduce_nor_in : std_logic_vector
+    ) return std_logic is
+  begin
+    return not reduce_or(reduce_nor_in);
+  end reduce_nor;
 
 end peripheral_dbg_pu_pkg;

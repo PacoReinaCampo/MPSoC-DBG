@@ -43,24 +43,24 @@ import peripheral_dbg_soc_dii_channel::dii_flit;
 module peripheral_dbg_soc_osd_mam #(
   parameter DATA_WIDTH  = 16,  // data width in bits, must be multiple of 16
   parameter ADDR_WIDTH  = 32,  // address width in bits
-  parameter MAX_PKT_LEN = 'x,
+  parameter MAX_PKT_LEN = 12,
   parameter REGIONS     = 1,
-  parameter MEM_SIZE0   = 'x,
-  parameter BASE_ADDR0  = 'x,
-  parameter MEM_SIZE1   = 'x,
-  parameter BASE_ADDR1  = 'x,
-  parameter MEM_SIZE2   = 'x,
-  parameter BASE_ADDR2  = 'x,
-  parameter MEM_SIZE3   = 'x,
-  parameter BASE_ADDR3  = 'x,
-  parameter MEM_SIZE4   = 'x,
-  parameter BASE_ADDR4  = 'x,
-  parameter MEM_SIZE5   = 'x,
-  parameter BASE_ADDR5  = 'x,
-  parameter MEM_SIZE6   = 'x,
-  parameter BASE_ADDR6  = 'x,
-  parameter MEM_SIZE7   = 'x,
-  parameter BASE_ADDR7  = 'x,
+  parameter MEM_SIZE0   = 0,
+  parameter BASE_ADDR0  = 0,
+  parameter MEM_SIZE1   = 0,
+  parameter BASE_ADDR1  = 0,
+  parameter MEM_SIZE2   = 0,
+  parameter BASE_ADDR2  = 0,
+  parameter MEM_SIZE3   = 0,
+  parameter BASE_ADDR3  = 0,
+  parameter MEM_SIZE4   = 0,
+  parameter BASE_ADDR4  = 0,
+  parameter MEM_SIZE5   = 0,
+  parameter BASE_ADDR5  = 0,
+  parameter MEM_SIZE6   = 0,
+  parameter BASE_ADDR6  = 0,
+  parameter MEM_SIZE7   = 0,
+  parameter BASE_ADDR7  = 0,
   parameter ENDIAN      = 1
 ) (
   input clk,
@@ -162,8 +162,9 @@ module peripheral_dbg_soc_osd_mam #(
   endfunction  // endian_conv
 
   initial begin
-    assert (DATA_WIDTH[2:0] == 0)
-    else $fatal(1, "datawidth of MAM read/write port must be times of bytes!");
+    if ((DATA_WIDTH % 8) != 0) begin
+      $fatal(1, "datawidth of MAM read/write port must be times of bytes!");
+    end
   end
 
   assign read_data_m = ENDIAN ? read_data : endian_conv(read_data);

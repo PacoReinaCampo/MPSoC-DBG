@@ -160,17 +160,17 @@ module peripheral_dbg_pu_riscv_bytefifo (
   end
 
   // Output decoder
-  always @(counter or reg0 or reg1 or reg2 or reg3 or reg4 or reg5 or reg6 or reg7) begin
+  always @(*) begin
     case (counter)
-      4'h1:    DATA_OUT <= reg0;
-      4'h2:    DATA_OUT <= reg1;
-      4'h3:    DATA_OUT <= reg2;
-      4'h4:    DATA_OUT <= reg3;
-      4'h5:    DATA_OUT <= reg4;
-      4'h6:    DATA_OUT <= reg5;
-      4'h7:    DATA_OUT <= reg6;
-      4'h8:    DATA_OUT <= reg7;
-      default: DATA_OUT <= 8'hXX;
+      4'h1:    DATA_OUT = reg0;
+      4'h2:    DATA_OUT = reg1;
+      4'h3:    DATA_OUT = reg2;
+      4'h4:    DATA_OUT = reg3;
+      4'h5:    DATA_OUT = reg4;
+      4'h6:    DATA_OUT = reg5;
+      4'h7:    DATA_OUT = reg6;
+      4'h8:    DATA_OUT = reg7;
+      default: DATA_OUT = 8'h00;
     endcase
   end
 endmodule

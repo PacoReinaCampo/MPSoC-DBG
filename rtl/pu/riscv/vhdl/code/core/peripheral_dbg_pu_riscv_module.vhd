@@ -129,9 +129,9 @@ architecture rtl of peripheral_dbg_pu_riscv_module is
       tck_i        : in  std_logic;
       tlr_i        : in  std_logic;
       cpu_select_i : in  std_logic_vector(3 downto 0);
-      data_i       : in  std_logic_vector(CPU_ADDR_WIDTH-1 downto 0);  -- Assume short words are in UPPER order bits!
+      data_i       : in  std_logic_vector(CPU_DATA_WIDTH-1 downto 0);  -- Assume short words are in UPPER order bits!
       data_o       : out std_logic_vector(CPU_DATA_WIDTH-1 downto 0);
-      addr_i       : in  std_logic_vector(CPU_DATA_WIDTH-1 downto 0);
+      addr_i       : in  std_logic_vector(CPU_ADDR_WIDTH-1 downto 0);
       strobe_i     : in  std_logic;
       rd_wrn_i     : in  std_logic;
       rdy_o        : out std_logic;
@@ -194,7 +194,7 @@ architecture rtl of peripheral_dbg_pu_riscv_module is
   signal word_count               : std_logic_vector(15 downto 0);  -- bytes remaining in current burst command
   signal operation                : std_logic_vector(3 downto 0);  -- holds the current command (rd/wr, word size)
   signal data_out_shift_reg       : std_logic_vector(31 downto 0);  -- parallel-load output shift register
-  signal internal_register_select : std_logic_vector(1 downto 0);  -- Holds index of currently selected register
+  signal internal_register_select : std_logic_vector(DBG_OR1K_REGSELECT_LEN-1 downto 0);  -- Holds index of currently selected register
 
   signal internal_reg_status : xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);  -- Holds CPU stall and reset status - signal is output of separate module
 
@@ -274,7 +274,7 @@ begin
   count_data_in   <= data_register_i(DBG_OR1K_DATAREG_LEN-42 downto DBG_OR1K_DATAREG_LEN-57);
 
   data_to_tl(31)          <= tdi_i;
-  data_to_tl(30 downto 1) <= data_register_i(DBG_OR1K_DATAREG_LEN-1 downto DBG_OR1K_DATAREG_LEN-30);
+  data_to_tl(30 downto 0) <= data_register_i(DBG_OR1K_DATAREG_LEN-1 downto DBG_OR1K_DATAREG_LEN-31);
 
   reg_select_data <= data_register_i(DBG_OR1K_DATAREG_LEN-6 downto DBG_OR1K_DATAREG_LEN-DBG_OR1K_REGSELECT_LEN-5);
 
@@ -283,7 +283,7 @@ begin
     generating_1 : for j in 0 to Y - 1 generate
       generating_2 : for k in 0 to Z - 1 generate
         generating_3 : for t in 0 to CORES_PER_TILE - 1 generate
-          status_reg_data(i, j, k)(t) <= data_register_i((i+1)*(j+1)*(k+1)*(t+1)-1);
+          status_reg_data(i, j, k)(t) <= data_register_i(DBG_OR1K_DATAREG_LEN - 10 - DBG_OR1K_REGSELECT_LEN - (X*Y*Z*CORES_PER_TILE) + 1 + (((i*Y + j)*Z + k)*CORES_PER_TILE + t));
         end generate;
       end generate;
     end generate;
@@ -331,15 +331,16 @@ begin
 
   -- This is completely unnecessary here, since the module has only 1 internal
   -- register.  However, to make the module expandable, it is included anyway.
-  processing_2 : process (internal_register_select)
+  processing_2 : process (internal_register_select, internal_reg_status)
   begin
+    data_from_internal_reg <= (others => '0');
     case (internal_register_select) is
-      when "00" =>
+      when DBG_OR1K_INTREG_STATUS =>
         for i in 0 to X - 1 loop
           for j in 0 to Y - 1 loop
             for k in 0 to Z - 1 loop
               for t in 0 to CORES_PER_TILE - 1 loop
-                data_from_internal_reg((i+1)*(j+1)*(k+1)*(t+1)-1) <= internal_reg_status(i, j, k)(t);
+                data_from_internal_reg((((i*Y + j)*Z + k)*CORES_PER_TILE + t)) <= internal_reg_status(i, j, k)(t);
               end loop;
             end loop;
           end loop;
@@ -349,7 +350,7 @@ begin
           for j in 0 to Y - 1 loop
             for k in 0 to Z - 1 loop
               for t in 0 to CORES_PER_TILE - 1 loop
-                data_from_internal_reg((i+1)*(j+1)*(k+1)*(t+1)-1) <= internal_reg_status(i, j, k)(t);
+                data_from_internal_reg((((i*Y + j)*Z + k)*CORES_PER_TILE + t)) <= internal_reg_status(i, j, k)(t);
               end loop;
             end loop;
           end loop;
@@ -466,7 +467,7 @@ begin
     end if;
   end process;
 
-  processing_8 : process (tdo_output_sel)
+  processing_8 : process (tdo_output_sel, biu_ready_s, data_out_shift_reg, crc_match_s, crc_serial_out)
   begin
     case (tdo_output_sel) is
       when BIU_READY =>
@@ -549,7 +550,7 @@ begin
   end process;
 
   -- Determination of next state; purely combinatorial
-  processing_10 : process (module_state)
+  processing_10 : process (module_state, module_cmd, module_select_i, update_dr_i, burst_instruction, operation_in, word_count_zero, capture_dr_i, biu_ready_s, bit_count_max, data_register_i, bit_count_32)
   begin
     case (module_state) is
       when STATE_IDLE =>
@@ -656,7 +657,7 @@ begin
   end process;
 
   -- Outputs of state machine, pure combinatorial
-  processing_11 : process (module_state)
+  processing_11 : process (module_state, module_select_i, shift_dr_i, capture_dr_i, module_cmd, update_dr_i, intreg_instruction, intreg_write, burst_instruction, module_next_state, word_count_zero, decremented_word_count, bit_count_max)
   begin
     -- Default everything to 0, keeps the case statement simple
     addr_sel         <= '1';  -- Selects data for address_counter. 0 = data_register_i, 1 = incremented address count

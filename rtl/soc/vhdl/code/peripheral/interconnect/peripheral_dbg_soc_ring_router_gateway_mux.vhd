@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,143 +35,83 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_ring_router_gateway_mux is
-  generic (
-    XLEN : integer := 64
-    );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    in_ring_data  : in  std_logic_vector(XLEN-1 downto 0);
-    in_ring_last  : in  std_logic;
-    in_ring_valid : in  std_logic;
-    in_ring_ready : out std_logic;
-
-    in_local_data  : in  std_logic_vector(XLEN-1 downto 0);
-    in_local_last  : in  std_logic;
-    in_local_valid : in  std_logic;
+    clk            : in  std_logic;
+    rst            : in  std_logic;
+    in_ring        : in  dii_flit;
+    in_ring_ready  : out std_logic;
+    in_local       : in  dii_flit;
     in_local_ready : out std_logic;
-
-    in_ext_data  : in  std_logic_vector(XLEN-1 downto 0);
-    in_ext_last  : in  std_logic;
-    in_ext_valid : in  std_logic;
-    in_ext_ready : out std_logic;
-
-    out_mux_data  : out std_logic_vector(XLEN-1 downto 0);
-    out_mux_last  : out std_logic;
-    out_mux_valid : out std_logic;
-    out_mux_ready : in  std_logic
-    );
-end peripheral_dbg_soc_ring_router_gateway_mux;
+    in_ext         : in  dii_flit;
+    in_ext_ready   : out std_logic;
+    out_mux        : out dii_flit;
+    out_mux_ready  : in  std_logic
+  );
+end entity peripheral_dbg_soc_ring_router_gateway_mux;
 
 architecture rtl of peripheral_dbg_soc_ring_router_gateway_mux is
-  ------------------------------------------------------------------------------
-  -- Constants
-  ------------------------------------------------------------------------------
-  constant NOWORM     : std_logic_vector(1 downto 0) := "00";
-  constant WORM_LOCAL : std_logic_vector(1 downto 0) := "01";
-  constant WORM_EXT   : std_logic_vector(1 downto 0) := "10";
-  constant WORM_RING  : std_logic_vector(1 downto 0) := "11";
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal state     : std_logic_vector(1 downto 0);
-  signal nxt_state : std_logic_vector(1 downto 0);
-
-  signal mux_last  : std_logic;
-  signal mux_valid : std_logic;
+  type state_t is (STATE_IDLE, STATE_RING, STATE_LOCAL, STATE_EXT);
+  signal state     : state_t;
+  signal nxt_state : state_t;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  processing_0 : process (clk)
+
+  p_seq : process (clk)
   begin
-    if (rising_edge(clk)) then
+    if rising_edge(clk) then
       if (rst = '1') then
-        state <= NOWORM;
+        state <= STATE_IDLE;
       else
         state <= nxt_state;
       end if;
     end if;
   end process;
 
-  processing_1 : process (state)
+  p_comb : process (state, in_ring, in_local, in_ext, out_mux_ready)
   begin
     nxt_state      <= state;
-    mux_valid      <= '0';
-    out_mux_data   <= (others => 'X');
-    mux_last       <= 'X';
+    out_mux        <= DII_FLIT_ZERO;
     in_ring_ready  <= '0';
     in_local_ready <= '0';
     in_ext_ready   <= '0';
 
-    case (state) is
-      when NOWORM =>
-        if (in_ring_valid = '1') then
-          out_mux_data  <= in_ring_data;
-          mux_last      <= in_ring_last;
-          mux_valid     <= '1';
+    case state is
+      when STATE_IDLE =>
+        if (in_ring.valid = '1') then
+          out_mux       <= in_ring;
           in_ring_ready <= out_mux_ready;
-          if (in_ring_last = '0') then
-            nxt_state <= WORM_RING;
-          end if;
-        elsif (in_local_valid = '1') then
-          out_mux_data   <= in_local_data;
-          mux_last       <= in_local_last;
-          mux_valid      <= '1';
+          if (out_mux_ready = '1' and in_ring.last = '0') then nxt_state <= STATE_RING; end if;
+        elsif (in_local.valid = '1') then
+          out_mux        <= in_local;
           in_local_ready <= out_mux_ready;
-          if (in_local_last = '0') then
-            nxt_state <= WORM_LOCAL;
-          end if;
-        elsif (in_ext_valid = '1') then
-          out_mux_data <= in_ext_data;
-          mux_last     <= in_ext_last;
-          mux_valid    <= '1';
+          if (out_mux_ready = '1' and in_local.last = '0') then nxt_state <= STATE_LOCAL; end if;
+        elsif (in_ext.valid = '1') then
+          out_mux      <= in_ext;
           in_ext_ready <= out_mux_ready;
-          if (in_ext_last = '0') then
-            nxt_state <= WORM_EXT;
-          end if;
+          if (out_mux_ready = '1' and in_ext.last = '0') then nxt_state <= STATE_EXT; end if;
         end if;
-      -- case: NOWORM
-      when WORM_RING =>
+      when STATE_RING =>
+        out_mux       <= in_ring;
         in_ring_ready <= out_mux_ready;
-        mux_valid     <= in_ring_valid;
-        mux_last      <= in_ring_last;
-        out_mux_data  <= in_ring_data;
-        if (mux_last = '1' and mux_valid = '1' and out_mux_ready = '1') then
-          nxt_state <= NOWORM;
-        end if;
-      when WORM_LOCAL =>
+        if (in_ring.valid = '1' and out_mux_ready = '1' and in_ring.last = '1') then nxt_state <= STATE_IDLE; end if;
+      when STATE_LOCAL =>
+        out_mux        <= in_local;
         in_local_ready <= out_mux_ready;
-        mux_valid      <= in_local_valid;
-        mux_last       <= in_local_last;
-        out_mux_data   <= in_local_data;
-
-        if (mux_last = '1' and mux_valid = '1' and out_mux_ready = '1') then
-          nxt_state <= NOWORM;
-        end if;
-      when WORM_EXT =>
+        if (in_local.valid = '1' and out_mux_ready = '1' and in_local.last = '1') then nxt_state <= STATE_IDLE; end if;
+      when STATE_EXT =>
+        out_mux      <= in_ext;
         in_ext_ready <= out_mux_ready;
-        mux_valid    <= in_ext_valid;
-        mux_last     <= in_ext_last;
-        out_mux_data <= in_ext_data;
-        if (mux_last = '1' and mux_valid = '1' and out_mux_ready = '1') then
-          nxt_state <= NOWORM;
-        end if;
-      when others =>
-        null;
+        if (in_ext.valid = '1' and out_mux_ready = '1' and in_ext.last = '1') then nxt_state <= STATE_IDLE; end if;
     end case;
-
-    out_mux_last  <= mux_last;
-    out_mux_valid <= mux_valid;
   end process;
-end rtl;
+
+end architecture rtl;

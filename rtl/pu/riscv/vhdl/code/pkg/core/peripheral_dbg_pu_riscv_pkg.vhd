@@ -44,9 +44,10 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use ieee.math_real.all;
 
 package peripheral_dbg_pu_riscv_pkg is
+
+  function clog2 (n : natural) return natural;
 
   constant DBG_TOP_DATAREG_LEN : integer := 64;
 
@@ -54,7 +55,7 @@ package peripheral_dbg_pu_riscv_pkg is
   constant DBG_TOP_MAX_MODULES : integer := 4;
 
   -- Length of the MODULE ID register
-  constant DBG_TOP_MODULE_ID_LENGTH : integer := integer(log2(real(DBG_TOP_MAX_MODULES)));
+  constant DBG_TOP_MODULE_ID_LENGTH : integer := clog2(DBG_TOP_MAX_MODULES);
 
   -- Chains
   constant DBG_TOP_BUSIF_DEBUG_MODULE  : integer := 0;
@@ -72,11 +73,11 @@ package peripheral_dbg_pu_riscv_pkg is
   constant DBG_OR1K_DATAREG_LEN : integer := 64;
 
   -- Size of the register-select register
-  constant DBG_OR1K_REGSELECT_LEN : integer := 2;
+  constant DBG_OR1K_REGSELECT_LEN : integer := 1;
 
   -- Register index definitions for module-internal registers
   -- Index 0 is the Status register, used for stall and reset
-  constant DBG_OR1K_INTREG_STATUS : std_logic_vector(DBG_OR1K_REGSELECT_LEN-1 downto 0) := (others => '0');
+  constant DBG_OR1K_INTREG_STATUS : std_logic_vector(DBG_OR1K_REGSELECT_LEN-1 downto 0) := "0";
 
   -- Valid commands/opcodes for the or1k debug module
   -- 0000        NOP
@@ -102,8 +103,8 @@ package peripheral_dbg_pu_riscv_pkg is
 
   -- These relate to the number of internal registers, and how
   -- many bits are required in the Reg. Select register
-  constant DBG_AHB_REGSELECT_SIZE : std_logic := '1';
-  constant DBG_AHB_NUM_INTREG     : std_logic := '1';
+  constant DBG_AHB_REGSELECT_SIZE : integer := 1;
+  constant DBG_AHB_NUM_INTREG     : integer := 1;
 
   -- Register index definitions for module-internal registers
   -- The AHB module has just 1, the error register
@@ -183,8 +184,8 @@ package peripheral_dbg_pu_riscv_pkg is
 
   -- These relate to the number of internal registers, and how
   -- many bits are required in the Reg. Select register
-  constant DBG_WB_REGSELECT_SIZE : std_logic := '1';
-  constant DBG_WB_NUM_INTREG     : std_logic := '1';
+  constant DBG_WB_REGSELECT_SIZE : integer := 1;
+  constant DBG_WB_NUM_INTREG     : integer := 1;
 
   -- Register index definitions for module-internal registers
   -- The WB module has just 1, the error register
@@ -214,6 +215,36 @@ package peripheral_dbg_pu_riscv_pkg is
   constant DBG_WB_CMD_BREAD64  : std_logic_vector(3 downto 0) := X"8";
   constant DBG_WB_CMD_IREG_WR  : std_logic_vector(3 downto 0) := X"9";
   constant DBG_WB_CMD_IREG_SEL : std_logic_vector(3 downto 0) := X"d";
+
+  -- AMBA4 APB4 Interface
+  constant DBG_APB_DATAREG_LEN    : integer   := 64;
+  constant DBG_APB_REGSELECT_SIZE : integer   := 1;
+  constant DBG_APB_NUM_INTREG     : integer   := 1;
+  constant DBG_APB_INTREG_ERROR   : std_logic := '0';
+
+  -- AMBA4 AXI4 Interface
+  constant DBG_AXI_DATAREG_LEN    : integer   := 64;
+  constant DBG_AXI_REGSELECT_SIZE : integer   := 1;
+  constant DBG_AXI_NUM_INTREG     : integer   := 1;
+  constant DBG_AXI_INTREG_ERROR   : std_logic := '0';
+
+  -- Backbone Interface
+  constant DBG_BB_DATAREG_LEN    : integer   := 64;
+  constant DBG_BB_REGSELECT_SIZE : integer   := 1;
+  constant DBG_BB_NUM_INTREG     : integer   := 1;
+  constant DBG_BB_INTREG_ERROR   : std_logic := '0';
+
+  -- TileLink-UL Interface
+  constant DBG_TL_DATAREG_LEN    : integer   := 64;
+  constant DBG_TL_REGSELECT_SIZE : integer   := 1;
+  constant DBG_TL_NUM_INTREG     : integer   := 1;
+  constant DBG_TL_INTREG_ERROR   : std_logic := '0';
+
+  constant TL_OP_PUT_FULL_DATA    : std_logic_vector(2 downto 0) := "000";
+  constant TL_OP_PUT_PARTIAL_DATA : std_logic_vector(2 downto 0) := "001";
+  constant TL_OP_GET              : std_logic_vector(2 downto 0) := "100";
+  constant TL_OP_ACCESS_ACK       : std_logic_vector(2 downto 0) := "000";
+  constant TL_OP_ACCESS_ACK_DATA  : std_logic_vector(2 downto 0) := "001";
 
   constant X : integer := 2;
   constant Y : integer := 2;
@@ -266,12 +297,29 @@ package peripheral_dbg_pu_riscv_pkg is
   function to_stdlogic (input        : boolean) return std_logic;
   function reduce_or (reduce_or_in   : std_logic_vector) return std_logic;
   function reduce_nor (reduce_nor_in : std_logic_vector) return std_logic;
+  function reduce_and (reduce_and_in : std_logic_vector) return std_logic;
+  function reduce_nand (reduce_nand_in : std_logic_vector) return std_logic;
 end peripheral_dbg_pu_riscv_pkg;
 
 package body peripheral_dbg_pu_riscv_pkg is
   ------------------------------------------------------------------------------
   -- Functions
   ------------------------------------------------------------------------------
+  function clog2 (n : natural) return natural is
+    variable res : natural := 0;
+    variable val : natural := n;
+  begin
+    if val <= 1 then
+      return 0;
+    end if;
+    val := val - 1;
+    while val > 0 loop
+      res := res + 1;
+      val := val / 2;
+    end loop;
+    return res;
+  end function clog2;
+
   function to_stdlogic (
     input : boolean
     ) return std_logic is
@@ -297,11 +345,25 @@ package body peripheral_dbg_pu_riscv_pkg is
   function reduce_nor (
     reduce_nor_in : std_logic_vector
     ) return std_logic is
-    variable reduce_nor_out : std_logic := '0';
   begin
-    for i in reduce_nor_in'range loop
-      reduce_nor_out := reduce_nor_out nor reduce_nor_in(i);
-    end loop;
-    return reduce_nor_out;
+    return not reduce_or(reduce_nor_in);
   end reduce_nor;
+
+  function reduce_and (
+    reduce_and_in : std_logic_vector
+    ) return std_logic is
+    variable reduce_and_out : std_logic := '1';
+  begin
+    for i in reduce_and_in'range loop
+      reduce_and_out := reduce_and_out and reduce_and_in(i);
+    end loop;
+    return reduce_and_out;
+  end reduce_and;
+
+  function reduce_nand (
+    reduce_nand_in : std_logic_vector
+    ) return std_logic is
+  begin
+    return not reduce_and(reduce_nand_in);
+  end reduce_nand;
 end peripheral_dbg_pu_riscv_pkg;

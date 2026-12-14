@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              AMBA4 AHB-Lite Bus Interface                    //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)

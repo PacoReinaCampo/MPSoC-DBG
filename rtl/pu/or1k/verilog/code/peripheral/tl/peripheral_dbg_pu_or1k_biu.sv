@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              TileLink Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -40,11 +40,11 @@
 //   Nathan Yawn <nathan.yawn@opencores.org>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-module peripheral_dbg_pu_or1k_tl (
+module peripheral_dbg_pu_or1k_biu (
   // Debug interface signals
   input             tck_i,
   input             rst_i,
-  input      [31:0] data_i,    // Assume short words are in UPPER order bits!
+  input      [31:0] data_i,
   output     [31:0] data_o,
   input      [31:0] addr_i,
   input             strobe_i,
@@ -61,52 +61,32 @@ module peripheral_dbg_pu_or1k_tl (
   input             cpu_ack_i
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Constants
-  //////////////////////////////////////////////////////////////////////////////
+  localparam STATE_IDLE     = 1'h0;
+  localparam STATE_TRANSFER = 1'h1;
 
-  `define STATE_IDLE 1'h0
-  `define STATE_TRANSFER 1'h1
-
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Registers
   reg  [31:0] addr_reg;
-  reg  [31:0] data_in_reg;  // dbg->WB
-  reg  [31:0] data_out_reg;  // WB->dbg
+  reg  [31:0] data_in_reg;
+  reg  [31:0] data_out_reg;
   reg         wr_reg;
-  reg         str_sync;  // This is 'active-toggle' rather than -high or -low.
-  reg         rdy_sync;  // ditto, active-toggle
+  reg         str_sync;
+  reg         rdy_sync;
 
-  // Sync registers.  TFF indicates TCK domain, WBFF indicates cpu_clk domain
   reg         rdy_sync_tff1;
   reg         rdy_sync_tff2;
-  reg         rdy_sync_tff2q;  // used to detect toggles
+  reg         rdy_sync_tff2q;
   reg         str_sync_wbff1;
   reg         str_sync_wbff2;
-  reg         str_sync_wbff2q;  // used to detect toggles
+  reg         str_sync_wbff2q;
 
-  // Control Signals
-  reg         data_o_en;  // latch wb_data_i
-  reg         rdy_sync_en;  // toggle the rdy_sync signal, indicate ready to TCK domain
+  reg         data_o_en;
+  reg         rdy_sync_en;
 
-  // Internal signals
-  wire        start_toggle;  // CPU domain, indicates a toggle on the start strobe
+  wire        start_toggle;
 
   reg         cpu_fsm_state;
   reg         next_fsm_state;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
-
   // TCK clock domain
-  // There is no FSM here, just signal latching and clock
-  // domain synchronization
-
-  // Latch input data on 'start' strobe, if ready.
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       addr_reg    <= 32'h0;
@@ -121,8 +101,6 @@ module peripheral_dbg_pu_or1k_tl (
     end
   end
 
-  // Create toggle-active strobe signal for clock sync.  This will start a transaction
-  // to the CPU once the toggle propagates to the FSM in the cpu_clk domain.
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       str_sync <= 1'b0;
@@ -131,7 +109,6 @@ module peripheral_dbg_pu_or1k_tl (
     end
   end
 
-  // Create rdy_o output.  Set on reset, clear on strobe (if set), set on input toggle
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       rdy_sync_tff1  <= 1'b0;
@@ -139,9 +116,9 @@ module peripheral_dbg_pu_or1k_tl (
       rdy_sync_tff2q <= 1'b0;
       rdy_o          <= 1'b1;
     end else begin
-      rdy_sync_tff1  <= rdy_sync;  // Synchronize the ready signal across clock domains
+      rdy_sync_tff1  <= rdy_sync;
       rdy_sync_tff2  <= rdy_sync_tff1;
-      rdy_sync_tff2q <= rdy_sync_tff2;  // used to detect toggles
+      rdy_sync_tff2q <= rdy_sync_tff2;
 
       if (strobe_i && rdy_o) begin
         rdy_o <= 1'b0;
@@ -151,16 +128,12 @@ module peripheral_dbg_pu_or1k_tl (
     end
   end
 
-  // Direct assignments, unsynchronized
   assign cpu_data_o = data_in_reg;
   assign cpu_we_o   = wr_reg;
   assign cpu_addr_o = addr_reg;
-
   assign data_o     = data_out_reg;
 
-  // Wishbone clock domain
-
-  // synchronize the start strobe
+  // CPU clock domain
   always @(posedge cpu_clk_i or posedge rst_i) begin
     if (rst_i) begin
       str_sync_wbff1  <= 1'b0;
@@ -169,13 +142,12 @@ module peripheral_dbg_pu_or1k_tl (
     end else begin
       str_sync_wbff1  <= str_sync;
       str_sync_wbff2  <= str_sync_wbff1;
-      str_sync_wbff2q <= str_sync_wbff2;  // used to detect toggles
+      str_sync_wbff2q <= str_sync_wbff2;
     end
   end
 
   assign start_toggle = (str_sync_wbff2 != str_sync_wbff2q);
 
-  // CPU->dbg data register
   always @(posedge cpu_clk_i or posedge rst_i) begin
     if (rst_i) begin
       data_out_reg <= 32'h0;
@@ -184,7 +156,6 @@ module peripheral_dbg_pu_or1k_tl (
     end
   end
 
-  // Create a toggle-active ready signal to send to the TCK domain
   always @(posedge cpu_clk_i or posedge rst_i) begin
     if (rst_i) begin
       rdy_sync <= 1'b0;
@@ -193,64 +164,61 @@ module peripheral_dbg_pu_or1k_tl (
     end
   end
 
-  // Small state machine to create OR1K SPR bus accesses
-  // Not much more that an 'in_progress' bit, but easier
-  // to read.  Deals with single-cycle and multi-cycle
-  // accesses.
-
-  // Sequential bit
   always @(posedge cpu_clk_i or posedge rst_i) begin
     if (rst_i) begin
-      cpu_fsm_state <= `STATE_IDLE;
+      cpu_fsm_state <= STATE_IDLE;
     end else begin
       cpu_fsm_state <= next_fsm_state;
     end
   end
 
-  // Determination of next state (combinatorial)
-  always @(cpu_fsm_state or start_toggle or cpu_ack_i) begin
+  always @(*) begin
     case (cpu_fsm_state)
-      `STATE_IDLE: begin
+      STATE_IDLE: begin
         if (start_toggle && !cpu_ack_i) begin
-          next_fsm_state <= `STATE_TRANSFER;  // Don't go to next state for 1-cycle transfer
+          next_fsm_state = STATE_TRANSFER;
         end else begin
-          next_fsm_state <= `STATE_IDLE;
+          next_fsm_state = STATE_IDLE;
         end
       end
-      `STATE_TRANSFER: begin
+      STATE_TRANSFER: begin
         if (cpu_ack_i) begin
-          next_fsm_state <= `STATE_IDLE;
+          next_fsm_state = STATE_IDLE;
         end else begin
-          next_fsm_state <= `STATE_TRANSFER;
+          next_fsm_state = STATE_TRANSFER;
         end
+      end
+      default: begin
+        next_fsm_state = STATE_IDLE;
       end
     endcase
   end
 
-  // Outputs of state machine (combinatorial)
-  always @(cpu_fsm_state or start_toggle or cpu_ack_i or wr_reg) begin
-    rdy_sync_en <= 1'b0;
-    data_o_en   <= 1'b0;
-    cpu_stb_o   <= 1'b0;
+  always @(*) begin
+    rdy_sync_en = 1'b0;
+    data_o_en   = 1'b0;
+    cpu_stb_o   = 1'b0;
 
     case (cpu_fsm_state)
-      `STATE_IDLE: begin
+      STATE_IDLE: begin
         if (start_toggle) begin
-          cpu_stb_o <= 1'b1;
+          cpu_stb_o = 1'b1;
           if (cpu_ack_i) begin
-            rdy_sync_en <= 1'b1;
+            rdy_sync_en = 1'b1;
           end
-          if (cpu_ack_i && !wr_reg) begin  // latch read data
-            data_o_en <= 1'b1;
+          if (cpu_ack_i && !wr_reg) begin
+            data_o_en = 1'b1;
           end
         end
       end
-      `STATE_TRANSFER: begin
-        cpu_stb_o <= 1'b1;  // OR1K behavioral model needs this.  OR1200 should be indifferent.
+      STATE_TRANSFER: begin
+        cpu_stb_o = 1'b1;
         if (cpu_ack_i) begin
-          data_o_en   <= 1'b1;
-          rdy_sync_en <= 1'b1;
+          data_o_en   = 1'b1;
+          rdy_sync_en = 1'b1;
         end
+      end
+      default: begin
       end
     endcase
   end

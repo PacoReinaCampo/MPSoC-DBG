@@ -1,0 +1,535 @@
+--------------------------------------------------------------------------------
+--                                            __ _      _     _               --
+--                                           / _(_)    | |   | |              --
+--                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |              --
+--               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |              --
+--              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |              --
+--               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|              --
+--                  | |                                                       --
+--                  |_|                                                       --
+--                                                                            --
+--                                                                            --
+--              MPSoC-RISCV CPU                                               --
+--              Debug Interface                                               --
+--              PU-OR1K                                                       --
+--              TileLink Bus Interface                          --
+--                                                                            --
+--------------------------------------------------------------------------------
+-- Copyright (c) 2018-2019 by the author(s)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+--
+--------------------------------------------------------------------------------
+-- Author(s):
+--   Nathan Yawn <nathan.yawn@opencores.org>
+--   Paco Reina Campo <pacoreinacampo@queenfield.tech>
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.peripheral_dbg_pu_or1k_defines.all;
+
+entity peripheral_dbg_pu_or1k_jsp_module is
+  generic (
+    ADBG_JSP_SUPPORT_MULTI : string := "ENABLED"
+  );
+  port (
+    -- JTAG signals
+    tck_i           : in  std_logic;
+    module_tdo_o    : out std_logic;
+    tdi_i           : in  std_logic;
+
+    -- TAP states
+    capture_dr_i    : in  std_logic;
+    shift_dr_i      : in  std_logic;
+    update_dr_i     : in  std_logic;
+
+    data_register_i : in  std_logic_vector(52 downto 0);
+    debug_select_i  : in  std_logic;
+    module_select_i : in  std_logic;
+    top_inhibit_o   : out std_logic;
+    rst_i           : in  std_logic;
+
+    -- TileLink Bus Interface slave
+    tl_clk_i           : in  std_logic;
+    tl_rst_i           : in  std_logic;
+    tl_a_opcode_i      : in  std_logic_vector(2 downto 0);
+    tl_a_param_i       : in  std_logic_vector(2 downto 0);
+    tl_a_size_i        : in  std_logic_vector(1 downto 0);
+    tl_a_source_i      : in  std_logic_vector(3 downto 0);
+    tl_a_address_i     : in  std_logic_vector(31 downto 0);
+    tl_a_mask_i        : in  std_logic_vector(3 downto 0);
+    tl_a_data_i        : in  std_logic_vector(31 downto 0);
+    tl_a_corrupt_i     : in  std_logic;
+    tl_a_valid_i       : in  std_logic;
+    tl_a_ready_o       : out std_logic;
+    tl_d_opcode_o      : out std_logic_vector(2 downto 0);
+    tl_d_param_o       : out std_logic_vector(1 downto 0);
+    tl_d_size_o        : out std_logic_vector(1 downto 0);
+    tl_d_source_o      : out std_logic_vector(3 downto 0);
+    tl_d_sink_o        : out std_logic;
+    tl_d_denied_o      : out std_logic;
+    tl_d_data_o        : out std_logic_vector(31 downto 0);
+    tl_d_corrupt_o     : out std_logic;
+    tl_d_valid_o       : out std_logic;
+    tl_d_ready_i       : in  std_logic;
+    int_o              : out std_logic
+  );
+end entity peripheral_dbg_pu_or1k_jsp_module;
+
+architecture rtl of peripheral_dbg_pu_or1k_jsp_module is
+
+  constant STATE_rd_idle   : std_logic_vector(2 downto 0) := "000";
+  constant STATE_rd_counts : std_logic_vector(2 downto 0) := "001";
+  constant STATE_rd_rdack  : std_logic_vector(2 downto 0) := "010";
+  constant STATE_rd_xfer   : std_logic_vector(2 downto 0) := "011";
+
+  constant STATE_wr_idle   : std_logic_vector(2 downto 0) := "000";
+  constant STATE_wr_wait   : std_logic_vector(2 downto 0) := "001";
+  constant STATE_wr_counts : std_logic_vector(2 downto 0) := "010";
+  constant STATE_wr_xfer   : std_logic_vector(2 downto 0) := "011";
+
+  component peripheral_dbg_pu_or1k_jsp_biu is
+    port (
+      tck_i             : in  std_logic;
+      rst_i             : in  std_logic;
+      data_i            : in  std_logic_vector(7 downto 0);
+      data_o            : out std_logic_vector(7 downto 0);
+      bytes_free_o      : out std_logic_vector(3 downto 0);
+      bytes_available_o : out std_logic_vector(3 downto 0);
+      rd_strobe_i       : in  std_logic;
+      wr_strobe_i       : in  std_logic;
+      debug_select_i    : in  std_logic;
+      tl_clk_i           : in  std_logic;
+      tl_rst_i           : in  std_logic;
+      tl_a_opcode_i      : in  std_logic_vector(2 downto 0);
+      tl_a_param_i       : in  std_logic_vector(2 downto 0);
+      tl_a_size_i        : in  std_logic_vector(1 downto 0);
+      tl_a_source_i      : in  std_logic_vector(3 downto 0);
+      tl_a_address_i     : in  std_logic_vector(31 downto 0);
+      tl_a_mask_i        : in  std_logic_vector(3 downto 0);
+      tl_a_data_i        : in  std_logic_vector(31 downto 0);
+      tl_a_corrupt_i     : in  std_logic;
+      tl_a_valid_i       : in  std_logic;
+      tl_a_ready_o       : out std_logic;
+      tl_d_opcode_o      : out std_logic_vector(2 downto 0);
+      tl_d_param_o       : out std_logic_vector(1 downto 0);
+      tl_d_size_o        : out std_logic_vector(1 downto 0);
+      tl_d_source_o      : out std_logic_vector(3 downto 0);
+      tl_d_sink_o        : out std_logic;
+      tl_d_denied_o      : out std_logic;
+      tl_d_data_o        : out std_logic_vector(31 downto 0);
+      tl_d_corrupt_o     : out std_logic;
+      tl_d_valid_o       : out std_logic;
+      tl_d_ready_i       : in  std_logic;
+      int_o              : out std_logic
+    );
+  end component;
+
+  signal read_bit_count              : unsigned(3 downto 0);
+  signal write_bit_count             : unsigned(3 downto 0);
+  signal input_word_count            : unsigned(3 downto 0);
+  signal output_word_count           : unsigned(3 downto 0);
+  signal user_word_count             : unsigned(3 downto 0);
+  signal data_out_shift_reg          : std_logic_vector(7 downto 0);
+
+  signal rd_bit_ct_en                : std_logic;
+  signal rd_bit_ct_rst               : std_logic;
+  signal wr_bit_ct_en                : std_logic;
+  signal wr_bit_ct_rst               : std_logic;
+  signal in_word_ct_sel              : std_logic;
+  signal out_word_ct_sel             : std_logic;
+  signal in_word_ct_en               : std_logic;
+  signal out_word_ct_en              : std_logic;
+  signal user_word_ct_en             : std_logic;
+  signal user_word_ct_sel            : std_logic;
+  signal out_reg_ld_en               : std_logic;
+  signal out_reg_shift_en            : std_logic;
+  signal out_reg_data_sel            : std_logic;
+  signal biu_rd_strobe               : std_logic;
+  signal biu_wr_strobe               : std_logic;
+
+  signal in_word_count_zero          : std_logic;
+  signal out_word_count_zero         : std_logic;
+  signal user_word_count_zero        : std_logic;
+  signal rd_bit_count_max            : std_logic;
+  signal wr_bit_count_max            : std_logic;
+
+  signal data_to_in_word_counter     : unsigned(3 downto 0);
+  signal data_to_out_word_counter    : unsigned(3 downto 0);
+  signal data_to_user_word_counter   : unsigned(3 downto 0);
+  signal decremented_in_word_count   : unsigned(3 downto 0);
+  signal decremented_out_word_count  : unsigned(3 downto 0);
+  signal decremented_user_word_count : unsigned(3 downto 0);
+  signal count_data_in               : unsigned(3 downto 0);
+  signal data_to_biu                 : std_logic_vector(7 downto 0);
+  signal data_from_biu               : std_logic_vector(7 downto 0);
+  signal biu_space_available         : std_logic_vector(3 downto 0);
+  signal biu_bytes_available         : std_logic_vector(3 downto 0);
+  signal count_data_from_biu         : std_logic_vector(7 downto 0);
+  signal out_reg_data                : std_logic_vector(7 downto 0);
+
+  signal wr_module_state             : std_logic_vector(2 downto 0);
+  signal wr_module_next_state        : std_logic_vector(2 downto 0);
+  signal rd_module_state             : std_logic_vector(2 downto 0);
+  signal rd_module_next_state        : std_logic_vector(2 downto 0);
+
+begin
+
+  count_data_from_biu <= biu_bytes_available & biu_space_available;
+  count_data_in       <= unsigned(tdi_i & data_register_i(52 downto 50));
+  data_to_biu         <= tdi_i & data_register_i(52 downto 46);
+  top_inhibit_o       <= '0';
+
+  p_wr_bit : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      write_bit_count <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (wr_bit_ct_rst = '1') then
+        write_bit_count <= (others => '0');
+      elsif (wr_bit_ct_en = '1') then
+        write_bit_count <= write_bit_count + 1;
+      end if;
+    end if;
+  end process;
+
+  wr_bit_count_max <= '1' when (write_bit_count = to_unsigned(7, 4)) else '0';
+
+  p_rd_bit : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      read_bit_count <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (rd_bit_ct_rst = '1') then
+        read_bit_count <= (others => '0');
+      elsif (rd_bit_ct_en = '1') then
+        read_bit_count <= read_bit_count + 1;
+      end if;
+    end if;
+  end process;
+
+  rd_bit_count_max          <= '1' when (read_bit_count = to_unsigned(7, 4)) else '0';
+
+  decremented_in_word_count <= input_word_count - 1;
+  data_to_in_word_counter   <= decremented_in_word_count when (in_word_ct_sel = '1') else unsigned(biu_space_available);
+
+  p_in_word : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      input_word_count <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (in_word_ct_en = '1') then
+        input_word_count <= data_to_in_word_counter;
+      end if;
+    end if;
+  end process;
+
+  in_word_count_zero         <= '1' when (input_word_count = to_unsigned(0, 4)) else '0';
+
+  decremented_out_word_count <= output_word_count - 1;
+  data_to_out_word_counter   <= decremented_out_word_count when (out_word_ct_sel = '1') else unsigned(biu_bytes_available);
+
+  p_out_word : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      output_word_count <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (out_word_ct_en = '1') then
+        output_word_count <= data_to_out_word_counter;
+      end if;
+    end if;
+  end process;
+
+  out_word_count_zero         <= '1' when (output_word_count = to_unsigned(0, 4)) else '0';
+
+  decremented_user_word_count <= user_word_count - 1;
+  data_to_user_word_counter   <= decremented_user_word_count when (user_word_ct_sel = '1') else count_data_in;
+
+  p_user_word : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      user_word_count <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (user_word_ct_en = '1') then
+        user_word_count <= data_to_user_word_counter;
+      end if;
+    end if;
+  end process;
+
+  user_word_count_zero <= '1' when (user_word_count = to_unsigned(0, 4)) else '0';
+  out_reg_data         <= count_data_from_biu when (out_reg_data_sel = '1') else data_from_biu;
+
+  p_out_shift : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      data_out_shift_reg <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (out_reg_ld_en = '1') then
+        data_out_shift_reg <= out_reg_data;
+      elsif (out_reg_shift_en = '1') then
+        data_out_shift_reg <= '0' & data_out_shift_reg(7 downto 1);
+      end if;
+    end if;
+  end process;
+
+  module_tdo_o <= data_out_shift_reg(0);
+
+  jsp_tl_i : peripheral_dbg_pu_or1k_jsp_biu
+    port map (
+      tck_i             => tck_i,
+      rst_i             => rst_i,
+      data_i            => data_to_biu,
+      data_o            => data_from_biu,
+      bytes_available_o => biu_bytes_available,
+      bytes_free_o      => biu_space_available,
+      rd_strobe_i       => biu_rd_strobe,
+      wr_strobe_i       => biu_wr_strobe,
+      debug_select_i    => debug_select_i,
+      tl_clk_i           => tl_clk_i,
+      tl_rst_i           => tl_rst_i,
+      tl_a_opcode_i      => tl_a_opcode_i,
+      tl_a_param_i       => tl_a_param_i,
+      tl_a_size_i        => tl_a_size_i,
+      tl_a_source_i      => tl_a_source_i,
+      tl_a_address_i     => tl_a_address_i,
+      tl_a_mask_i        => tl_a_mask_i,
+      tl_a_data_i        => tl_a_data_i,
+      tl_a_corrupt_i     => tl_a_corrupt_i,
+      tl_a_valid_i       => tl_a_valid_i,
+      tl_a_ready_o       => tl_a_ready_o,
+      tl_d_opcode_o      => tl_d_opcode_o,
+      tl_d_param_o       => tl_d_param_o,
+      tl_d_size_o        => tl_d_size_o,
+      tl_d_source_o      => tl_d_source_o,
+      tl_d_sink_o        => tl_d_sink_o,
+      tl_d_denied_o      => tl_d_denied_o,
+      tl_d_data_o        => tl_d_data_o,
+      tl_d_corrupt_o     => tl_d_corrupt_o,
+      tl_d_valid_o       => tl_d_valid_o,
+      tl_d_ready_i       => tl_d_ready_i,
+      int_o              => int_o
+    );
+
+  -- Input Control FSM
+  p_wr_seq : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      wr_module_state <= STATE_wr_idle;
+    elsif rising_edge(tck_i) then
+      wr_module_state <= wr_module_next_state;
+    end if;
+  end process;
+
+  p_wr_next : process (wr_module_state, module_select_i, update_dr_i, capture_dr_i, wr_bit_count_max, tdi_i)
+  begin
+    case wr_module_state is
+      when STATE_wr_idle =>
+        if (module_select_i = '1' and capture_dr_i = '1') then
+          if (ADBG_JSP_SUPPORT_MULTI /= "NONE") then
+            wr_module_next_state <= STATE_wr_wait;
+          else
+            wr_module_next_state <= STATE_wr_counts;
+          end if;
+        else
+          wr_module_next_state <= STATE_wr_idle;
+        end if;
+      when STATE_wr_wait =>
+        if (update_dr_i = '1') then
+          wr_module_next_state <= STATE_wr_idle;
+        elsif (module_select_i = '1' and tdi_i = '1') then
+          wr_module_next_state <= STATE_wr_counts;
+        else
+          wr_module_next_state <= STATE_wr_wait;
+        end if;
+      when STATE_wr_counts =>
+        if (update_dr_i = '1') then
+          wr_module_next_state <= STATE_wr_idle;
+        elsif (wr_bit_count_max = '1') then
+          wr_module_next_state <= STATE_wr_xfer;
+        else
+          wr_module_next_state <= STATE_wr_counts;
+        end if;
+      when STATE_wr_xfer =>
+        if (update_dr_i = '1') then
+          wr_module_next_state <= STATE_wr_idle;
+        else
+          wr_module_next_state <= STATE_wr_xfer;
+        end if;
+      when others =>
+        wr_module_next_state <= STATE_wr_idle;
+    end case;
+  end process;
+
+  p_wr_out : process (wr_module_state, wr_module_next_state, shift_dr_i, in_word_count_zero,
+                      wr_bit_count_max, user_word_count_zero)
+  begin
+    wr_bit_ct_en     <= '0';
+    wr_bit_ct_rst    <= '0';
+    in_word_ct_sel   <= '0';
+    user_word_ct_sel <= '0';
+    in_word_ct_en    <= '0';
+    user_word_ct_en  <= '0';
+    biu_wr_strobe    <= '0';
+
+    case wr_module_state is
+      when STATE_wr_idle =>
+        in_word_ct_sel <= '0';
+        if (wr_module_next_state /= STATE_wr_idle) then
+          wr_bit_ct_rst <= '1';
+          in_word_ct_en <= '1';
+        end if;
+      when STATE_wr_wait =>
+        wr_bit_ct_en <= '0';
+      when STATE_wr_counts =>
+        if (shift_dr_i = '1') then
+          wr_bit_ct_en     <= '1';
+          user_word_ct_sel <= '0';
+          if (wr_bit_count_max = '1') then
+            wr_bit_ct_rst   <= '1';
+            user_word_ct_en <= '1';
+          end if;
+        end if;
+      when STATE_wr_xfer =>
+        if (shift_dr_i = '1') then
+          wr_bit_ct_en     <= '1';
+          in_word_ct_sel   <= '1';
+          user_word_ct_sel <= '1';
+          if (wr_bit_count_max = '1') then
+            wr_bit_ct_rst <= '1';
+            if (in_word_count_zero = '0' and user_word_count_zero = '0') then
+              biu_wr_strobe   <= '1';
+              in_word_ct_en   <= '1';
+              user_word_ct_en <= '1';
+            end if;
+          end if;
+        end if;
+      when others =>
+        null;
+    end case;
+  end process;
+
+  -- Output Control FSM
+  p_rd_seq : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      rd_module_state <= STATE_rd_idle;
+    elsif rising_edge(tck_i) then
+      rd_module_state <= rd_module_next_state;
+    end if;
+  end process;
+
+  p_rd_next : process (rd_module_state, module_select_i, update_dr_i, capture_dr_i, rd_bit_count_max)
+  begin
+    case rd_module_state is
+      when STATE_rd_idle =>
+        if (module_select_i = '1' and capture_dr_i = '1') then
+          rd_module_next_state <= STATE_rd_counts;
+        else
+          rd_module_next_state <= STATE_rd_idle;
+        end if;
+      when STATE_rd_counts =>
+        if (update_dr_i = '1') then
+          rd_module_next_state <= STATE_rd_idle;
+        elsif (rd_bit_count_max = '1') then
+          rd_module_next_state <= STATE_rd_rdack;
+        else
+          rd_module_next_state <= STATE_rd_counts;
+        end if;
+      when STATE_rd_rdack =>
+        if (update_dr_i = '1') then
+          rd_module_next_state <= STATE_rd_idle;
+        else
+          rd_module_next_state <= STATE_rd_xfer;
+        end if;
+      when STATE_rd_xfer =>
+        if (update_dr_i = '1') then
+          rd_module_next_state <= STATE_rd_idle;
+        elsif (rd_bit_count_max = '1') then
+          rd_module_next_state <= STATE_rd_rdack;
+        else
+          rd_module_next_state <= STATE_rd_xfer;
+        end if;
+      when others =>
+        rd_module_next_state <= STATE_rd_idle;
+    end case;
+  end process;
+
+  p_rd_out : process (rd_module_state, rd_module_next_state, shift_dr_i, out_word_count_zero, rd_bit_count_max)
+  begin
+    rd_bit_ct_en     <= '0';
+    rd_bit_ct_rst    <= '0';
+    out_word_ct_sel  <= '0';
+    out_word_ct_en   <= '0';
+    out_reg_ld_en    <= '0';
+    out_reg_shift_en <= '0';
+    out_reg_data_sel <= '0';
+    biu_rd_strobe    <= '0';
+
+    case rd_module_state is
+      when STATE_rd_idle =>
+        out_reg_data_sel <= '1';
+        out_word_ct_sel  <= '0';
+        if (rd_module_next_state /= STATE_rd_idle) then
+          out_reg_ld_en  <= '1';
+          rd_bit_ct_rst  <= '1';
+          out_word_ct_en <= '1';
+        end if;
+      when STATE_rd_counts =>
+        if (shift_dr_i = '1') then
+          rd_bit_ct_en     <= '1';
+          out_reg_shift_en <= '1';
+          if (rd_bit_count_max = '1') then
+            rd_bit_ct_rst <= '1';
+            if (out_word_count_zero = '0') then
+              out_reg_ld_en    <= '1';
+              out_reg_shift_en <= '0';
+            end if;
+          end if;
+        end if;
+      when STATE_rd_rdack =>
+        if (shift_dr_i = '1') then
+          rd_bit_ct_en     <= '1';
+          out_reg_shift_en <= '1';
+          out_reg_data_sel <= '0';
+          if (out_word_count_zero = '0') then
+            biu_rd_strobe <= '1';
+          end if;
+        end if;
+      when STATE_rd_xfer =>
+        if (shift_dr_i = '1') then
+          rd_bit_ct_en     <= '1';
+          out_word_ct_sel  <= '1';
+          out_reg_shift_en <= '1';
+          out_reg_data_sel <= '0';
+          if (rd_bit_count_max = '1') then
+            rd_bit_ct_rst <= '1';
+            if (out_word_count_zero = '0') then
+              out_reg_ld_en    <= '1';
+              out_reg_shift_en <= '0';
+              out_word_ct_en   <= '1';
+            end if;
+          end if;
+        end if;
+      when others =>
+        null;
+    end case;
+  end process;
+
+end architecture rtl;

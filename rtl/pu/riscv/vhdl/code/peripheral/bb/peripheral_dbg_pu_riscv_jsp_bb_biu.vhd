@@ -10,11 +10,10 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug Interface                                               --
+--              BackBone Bus Interface                          --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -43,10 +42,9 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
 use work.peripheral_dbg_pu_riscv_pkg.all;
 
-entity peripheral_dbg_pu_riscv_jsp_bb_tl is
+entity peripheral_dbg_pu_riscv_jsp_bb_biu is
   port (
     -- Debug interface signals
     tck_i             : in  std_logic;
@@ -58,375 +56,280 @@ entity peripheral_dbg_pu_riscv_jsp_bb_tl is
     rd_strobe_i       : in  std_logic;
     wr_strobe_i       : in  std_logic;
 
-    -- APB signals
-    PRESETn : in std_logic;
-    PCLK    : in std_logic;
+    -- BackBone Bus Interface JSP slave signals
+    bb_clk_i         : in  std_logic;
+    bb_rst_i         : in  std_logic;
+    bb_addr_i        : in  std_logic_vector(2 downto 0);
+    bb_din_i         : in  std_logic_vector(7 downto 0);
+    bb_en_i          : in  std_logic;
+    bb_we_i          : in  std_logic;
+    bb_dout_o        : out std_logic_vector(7 downto 0);
+    int_o            : out std_logic
+  );
+end entity peripheral_dbg_pu_riscv_jsp_bb_biu;
 
-    PSEL    : in  std_logic;
-    PENABLE : in  std_logic;
-    PWRITE  : in  std_logic;
-    PADDR   : in  std_logic_vector(2 downto 0);
-    PWDATA  : in  std_logic_vector(7 downto 0);
-    PRDATA  : out std_logic_vector(7 downto 0);
-    PREADY  : out std_logic;
-    PSLVERR : out std_logic;
+architecture rtl of peripheral_dbg_pu_riscv_jsp_bb_biu is
 
-    int_o : out std_logic
-    );
-end peripheral_dbg_pu_riscv_jsp_bb_tl;
+  constant RD_IDLE  : std_logic_vector(1 downto 0) := "11";
+  constant RD_PUSH  : std_logic_vector(1 downto 0) := "10";
+  constant RD_POP   : std_logic_vector(1 downto 0) := "01";
+  constant RD_LATCH : std_logic_vector(1 downto 0) := "00";
 
-architecture rtl of peripheral_dbg_pu_riscv_jsp_bb_tl is
+  constant WR_IDLE  : std_logic_vector(1 downto 0) := "10";
+  constant WR_PUSH  : std_logic_vector(1 downto 0) := "01";
+  constant WR_POP   : std_logic_vector(1 downto 0) := "00";
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_pu_riscv_syncflop
+  component peripheral_dbg_pu_riscv_syncflop is
     port (
-      RESET : in std_logic;             -- asynchronous reset
-
-      DEST_CLK  : in  std_logic;        -- destination clock domain clock
-      D_SET     : in  std_logic;  -- synchronously set output to '1' (synchronous to dest.clock domain)
-      D_RST     : in  std_logic;  -- synchronously reset output to '0' (synch. to dest.clock domain)
-      TOGGLE_IN : in  std_logic;        -- toggle data from source clock domain
-      D_OUT     : out std_logic         -- output (synch. to dest.clock domain)
-      );
+      RESET     : in  std_logic;
+      DEST_CLK  : in  std_logic;
+      D_SET     : in  std_logic;
+      D_RST     : in  std_logic;
+      TOGGLE_IN : in  std_logic;
+      D_OUT     : out std_logic
+    );
   end component;
 
-  component peripheral_dbg_pu_riscv_syncreg
+  component peripheral_dbg_pu_riscv_syncreg is
     port (
+      RST      : in  std_logic;
       CLKA     : in  std_logic;
       CLKB     : in  std_logic;
-      RST      : in  std_logic;
       DATA_IN  : in  std_logic_vector(3 downto 0);
       DATA_OUT : out std_logic_vector(3 downto 0)
-      );
+    );
   end component;
 
-  component peripheral_dbg_pu_riscv_bytefifo
+  component peripheral_dbg_pu_riscv_bytefifo is
     port (
-      CLK         : in  std_logic;
       RST         : in  std_logic;
+      CLK         : in  std_logic;
       DATA_IN     : in  std_logic_vector(7 downto 0);
       DATA_OUT    : out std_logic_vector(7 downto 0);
       PUSH_POPn   : in  std_logic;
       EN          : in  std_logic;
       BYTES_AVAIL : out std_logic_vector(3 downto 0);
       BYTES_FREE  : out std_logic_vector(3 downto 0)
-      );
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Functions
-  ------------------------------------------------------------------------------
-  function reduce_or (
-    reduce_or_in : std_logic_vector
-    ) return std_logic is
-    variable reduce_or_out : std_logic := '0';
-  begin
-    for i in reduce_or_in'range loop
-      reduce_or_out := reduce_or_out or reduce_or_in(i);
-    end loop;
-    return reduce_or_out;
-  end reduce_or;
+  signal bus_clk                 : std_logic;
+  signal bus_rst                 : std_logic;
+  signal bus_req                 : std_logic;
+  signal bus_access              : std_logic;
+  signal bus_we                  : std_logic;
+  signal bus_addr                : std_logic_vector(2 downto 0);
+  signal bus_wdata               : std_logic_vector(7 downto 0);
+  signal bus_rdata               : std_logic_vector(7 downto 0);
 
-  function to_stdlogic (
-    input : boolean
-    ) return std_logic is
-  begin
-    if input then
-      return('1');
-    else
-      return('0');
-    end if;
-  end function to_stdlogic;
 
-  ------------------------------------------------------------------------------
-  -- Constants
-  ------------------------------------------------------------------------------
-  constant RD_IDLE  : std_logic_vector(1 downto 0) := "11";
-  constant RD_PUSH  : std_logic_vector(1 downto 0) := "10";
-  constant RD_POP   : std_logic_vector(1 downto 0) := "01";
-  constant RD_LATCH : std_logic_vector(1 downto 0) := "00";
+  signal data_in                 : std_logic_vector(7 downto 0);
+  signal jtag_rdata              : std_logic_vector(7 downto 0);
+  signal wen_tff                 : std_logic;
+  signal ren_tff                 : std_logic;
 
-  constant WR_IDLE : std_logic_vector(1 downto 0) := "10";
-  constant WR_PUSH : std_logic_vector(1 downto 0) := "01";
-  constant WR_POP  : std_logic_vector(1 downto 0) := "00";
-
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-
-  -- Registers
-  signal data_in : std_logic_vector(7 downto 0);
-  signal rdata   : std_logic_vector(7 downto 0);
-  signal wen_tff : std_logic;
-  signal ren_tff : std_logic;
-
-  -- Wires  
   signal fifo_ack                : std_logic;
   signal wr_bytes_free           : std_logic_vector(3 downto 0);
   signal rd_bytes_avail          : std_logic_vector(3 downto 0);
-  signal wr_bytes_avail          : std_logic_vector(3 downto 0);  -- used to generate wr_fifo_not_empty
+  signal wr_bytes_avail          : std_logic_vector(3 downto 0);
   signal rd_bytes_avail_not_zero : std_logic;
   signal ren_sff_out             : std_logic;
   signal rd_fifo_data_out        : std_logic_vector(7 downto 0);
   signal data_to_extbus          : std_logic_vector(7 downto 0);
   signal data_from_extbus        : std_logic_vector(7 downto 0);
-  signal wr_fifo_not_empty       : std_logic;  -- this is for the WishBone interface LSR register
-  signal rx_fifo_rst             : std_logic;  -- rcvr in the APB sense, opposite most of the rest of this file
-  signal tx_fifo_rst             : std_logic;  -- ditto
+  signal wr_fifo_not_empty       : std_logic;
+  signal rx_fifo_rst             : std_logic;
+  signal tx_fifo_rst             : std_logic;
+  signal wr_fifo_rst             : std_logic;
+  signal rd_fifo_rst             : std_logic;
 
-  -- Control Signals (FSM outputs)
-  signal wda_rst   : std_logic;         -- reset wdata_avail SFF
-  signal wpp       : std_logic;         -- Write FIFO PUSH (1) or POP (0)
-  signal w_fifo_en : std_logic;         -- Enable write FIFO
-  signal ren_rst   : std_logic;         -- reset 'pop' SFF
-  signal rdata_en  : std_logic;         -- enable 'rdata' register
-  signal rpp       : std_logic;         -- read FIFO PUSH (1) or POP (0)
-  signal r_fifo_en : std_logic;         -- enable read FIFO    
-  signal r_wb_ack  : std_logic;         -- read FSM acks APB transaction
-  signal w_wb_ack  : std_logic;         -- write FSM acks APB transaction
+  signal wda_rst                 : std_logic;
+  signal wpp                     : std_logic;
+  signal w_fifo_en               : std_logic;
+  signal ren_rst                 : std_logic;
+  signal rdata_en                : std_logic;
+  signal rpp                     : std_logic;
+  signal r_fifo_en               : std_logic;
+  signal r_bus_ack               : std_logic;
+  signal w_bus_ack               : std_logic;
 
-  -- Indicators to FSMs
-  signal wdata_avail : std_logic;       -- JTAG side has data available
-  signal fifo_rd     : std_logic;       -- ext.bus requests read
-  signal fifo_wr     : std_logic;       -- ext.bus requests write
-  signal pop         : std_logic;  -- JTAG side received a byte, pop and get next
-  signal rcz         : std_logic;       -- zero bytes available in read FIFO
+  signal wdata_avail             : std_logic;
+  signal fifo_rd                 : std_logic;
+  signal fifo_wr                 : std_logic;
+  signal pop                     : std_logic;
+  signal rcz                     : std_logic;
 
-  signal rd_fsm_state, next_rd_fsm_state : std_logic_vector(1 downto 0);
-  signal wr_fsm_state, next_wr_fsm_state : std_logic_vector(1 downto 0);
+  signal rd_fsm_state            : std_logic_vector(1 downto 0);
+  signal next_rd_fsm_state       : std_logic_vector(1 downto 0);
+  signal wr_fsm_state            : std_logic_vector(1 downto 0);
+  signal next_wr_fsm_state       : std_logic_vector(1 downto 0);
 
-  -- Interface hardware & 16550 registers
-  -- Interface signals to read and write fifos:
-  -- fifo_rd : read strobe
-  -- fifo_wr : write strobe
-  -- fifo_ack: fifo has completed operation
+  signal ier                     : std_logic_vector(3 downto 0);
+  signal iir                     : std_logic_vector(7 downto 0);
+  signal lcr                     : std_logic_vector(7 downto 0);
+  signal mcr                     : std_logic_vector(4 downto 0);
+  signal lsr                     : std_logic_vector(7 downto 0);
+  signal msr                     : std_logic_vector(7 downto 0);
+  signal scr                     : std_logic_vector(7 downto 0);
 
-  -- 16550 registers
-  signal ier : std_logic_vector(3 downto 0);
-  signal iir : std_logic_vector(7 downto 0);
-  -- logic [5:0] fcr;
-  signal lcr : std_logic_vector(7 downto 0);
-  signal mcr : std_logic_vector(7 downto 0);
-  signal lsr : std_logic_vector(7 downto 0);
-  signal msr : std_logic_vector(7 downto 0);
-  signal scr : std_logic_vector(7 downto 0);
-
-  signal reg_ack                : std_logic;
-  signal rd_fifo_not_full       : std_logic;  -- "rd fifo" is the one the APB writes to
-  signal rd_fifo_becoming_empty : std_logic;
-  signal thr_int_arm            : std_logic;  -- used so that an IIR read can clear a transmit interrupt
-  signal iir_read               : std_logic;
-
-  signal rst_rd : std_logic;
-  signal rst_wr : std_logic;
+  signal reg_ack                 : std_logic;
+  signal rd_fifo_not_full        : std_logic;
+  signal rd_fifo_becoming_empty  : std_logic;
+  signal thr_int_arm             : std_logic;
+  signal iir_read                : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
 
-  -- TCK clock domain
-  -- There is no FSM here, just signal latching and clock
-  -- domain synchronization
+  bus_clk    <= bb_clk_i;
+  bus_rst    <= bb_rst_i;
+  bus_req    <= bb_en_i;
+  bus_access <= bb_en_i;
+  bus_we     <= bb_we_i;
+  bus_addr   <= bb_addr_i;
+  bus_wdata  <= bb_din_i;
+  bb_dout_o  <= bus_rdata;
 
-  data_o <= rdata;
 
-  -- Write enable (WEN) toggle FF
-  processing_0 : process (tck_i, rst_i)
+  data_o <= jtag_rdata;
+
+  p_tck : process (tck_i, rst_i)
   begin
     if (rst_i = '1') then
       wen_tff <= '0';
-    elsif (rising_edge(tck_i)) then
+      ren_tff <= '0';
+      data_in <= (others => '0');
+    elsif rising_edge(tck_i) then
       if (wr_strobe_i = '1') then
         wen_tff <= not wen_tff;
+        data_in <= data_i;
       end if;
-    end if;
-  end process;
-
-  -- Read enable (REN) toggle FF
-  processing_1 : process (tck_i, rst_i)
-  begin
-    if (rst_i = '1') then
-      ren_tff <= '0';
-    elsif (rising_edge(tck_i)) then
       if (rd_strobe_i = '1') then
         ren_tff <= not ren_tff;
       end if;
     end if;
   end process;
 
-  -- Write data register
-  processing_2 : process (tck_i, rst_i)
-  begin
-    if (rst_i = '1') then
-      data_in <= X"00";
-    elsif (rising_edge(tck_i)) then
-      if (wr_strobe_i = '1') then
-        data_in <= data_i;
-      end if;
-    end if;
-  end process;
-
-  -- APB clock domain
-
-  -- Combinatorial assignments
   rd_bytes_avail_not_zero <= reduce_or(rd_bytes_avail);
   pop                     <= ren_sff_out and rd_bytes_avail_not_zero;
   rcz                     <= not rd_bytes_avail_not_zero;
-  fifo_ack                <= r_wb_ack or w_wb_ack;
+  fifo_ack                <= r_bus_ack or w_bus_ack;
   wr_fifo_not_empty       <= reduce_or(wr_bytes_avail);
+  wr_fifo_rst             <= rst_i or rx_fifo_rst;
+  rd_fifo_rst             <= rst_i or tx_fifo_rst;
 
-  -- rdata register
-  processing_3 : process (PCLK, PRESETn)
+  p_rdata : process (bus_clk, bus_rst)
   begin
-    if (PRESETn = '0') then
-      rdata <= X"00";
-    elsif (rising_edge(PCLK)) then
+    if (bus_rst = '1') then
+      jtag_rdata <= (others => '0');
+    elsif rising_edge(bus_clk) then
       if (rdata_en = '1') then
-        rdata <= rd_fifo_data_out;
+        jtag_rdata <= rd_fifo_data_out;
       end if;
     end if;
   end process;
 
-  -- WEN SFF
   wen_sff : peripheral_dbg_pu_riscv_syncflop
     port map (
       RESET     => rst_i,
-      DEST_CLK  => PCLK,
+      DEST_CLK  => bus_clk,
       D_SET     => '0',
       D_RST     => wda_rst,
       TOGGLE_IN => wen_tff,
       D_OUT     => wdata_avail
-      );
+    );
 
-  -- REN SFF
   ren_sff : peripheral_dbg_pu_riscv_syncflop
     port map (
       RESET     => rst_i,
-      DEST_CLK  => PCLK,
+      DEST_CLK  => bus_clk,
       D_SET     => '0',
       D_RST     => ren_rst,
       TOGGLE_IN => ren_tff,
       D_OUT     => ren_sff_out
-      );
+    );
 
-  -- TODO syncreg.RST should be synchronised to DFF clock domain
-  -- 'free space available' syncreg
   freespace_syncreg : peripheral_dbg_pu_riscv_syncreg
     port map (
       RST      => rst_i,
-      CLKA     => PCLK,
+      CLKA     => bus_clk,
       CLKB     => tck_i,
       DATA_IN  => wr_bytes_free,
       DATA_OUT => bytes_free_o
-      );
+    );
 
-  -- 'bytes available' syncreg
   bytesavail_syncreg : peripheral_dbg_pu_riscv_syncreg
     port map (
       RST      => rst_i,
-      CLKA     => PCLK,
+      CLKA     => bus_clk,
       CLKB     => tck_i,
       DATA_IN  => rd_bytes_avail,
       DATA_OUT => bytes_available_o
-      );
+    );
 
-  -- TODO synch. FIFO resets
-  -- write FIFO
   wr_fifo : peripheral_dbg_pu_riscv_bytefifo
     port map (
-      RST         => rst_wr,  -- rst_i from JTAG clk domain, rx_fifo_rst from APB, RST is async reset
-      CLK         => PCLK,
+      RST         => wr_fifo_rst,
+      CLK         => bus_clk,
       DATA_IN     => data_in,
       DATA_OUT    => data_to_extbus,
       PUSH_POPn   => wpp,
       EN          => w_fifo_en,
       BYTES_AVAIL => wr_bytes_avail,
       BYTES_FREE  => wr_bytes_free
-      );
+    );
 
-  rst_wr <= rst_i or rx_fifo_rst;
-
-  -- read FIFO
   rd_fifo : peripheral_dbg_pu_riscv_bytefifo
     port map (
-      RST         => rst_rd,  -- rst_i from JTAG clk domain, tx_fifo_rst from APB, RST is async reset
-      CLK         => PCLK,
+      RST         => rd_fifo_rst,
+      CLK         => bus_clk,
       DATA_IN     => data_from_extbus,
       DATA_OUT    => rd_fifo_data_out,
       PUSH_POPn   => rpp,
       EN          => r_fifo_en,
       BYTES_AVAIL => rd_bytes_avail,
       BYTES_FREE  => open
-      );
+    );
 
-  rst_rd <= rst_i or tx_fifo_rst;
-
-  -- State machine for the read FIFO
-
-  -- Sequential bit
-  processing_4 : process (PCLK, PRESETn)
+  p_rd_seq : process (bus_clk, bus_rst)
   begin
-    if (PRESETn = '0') then
-      rd_fsm_state <= RD_IDLE;
-    elsif (rising_edge(PCLK)) then
-      rd_fsm_state <= next_rd_fsm_state;
-    end if;
+    if (bus_rst = '1') then rd_fsm_state <= RD_IDLE;
+    elsif rising_edge(bus_clk) then rd_fsm_state <= next_rd_fsm_state; end if;
   end process;
 
-  -- Determination of next state (combinatorial)
-  processing_5 : process (rd_fsm_state)
+  p_rd_next : process (rd_fsm_state, fifo_wr, pop, rcz)
   begin
-    case (rd_fsm_state) is
+    case rd_fsm_state is
       when RD_IDLE =>
-        if (fifo_wr = '1') then
-          next_rd_fsm_state <= RD_PUSH;
-        elsif (pop = '1') then
-          next_rd_fsm_state <= RD_POP;
-        else
-          next_rd_fsm_state <= RD_IDLE;
-        end if;
+        if (fifo_wr = '1') then next_rd_fsm_state <= RD_PUSH;
+        elsif (pop = '1')  then next_rd_fsm_state <= RD_POP;
+        else                    next_rd_fsm_state <= RD_IDLE; end if;
       when RD_PUSH =>
-        -- putting first item in fifo, move to rdata in state LATCH
-        if (rcz = '1') then
-          next_rd_fsm_state <= RD_LATCH;
-        elsif (pop = '1') then
-          next_rd_fsm_state <= RD_POP;
-        else
-          next_rd_fsm_state <= RD_IDLE;
-        end if;
+        if (rcz = '1')     then next_rd_fsm_state <= RD_LATCH;
+        elsif (pop = '1')  then next_rd_fsm_state <= RD_POP;
+        else                    next_rd_fsm_state <= RD_IDLE; end if;
       when RD_POP =>
-        -- new data at FIFO head, move to rdata in state LATCH
         next_rd_fsm_state <= RD_LATCH;
       when RD_LATCH =>
-        if (fifo_wr = '1') then
-          next_rd_fsm_state <= RD_PUSH;
-        elsif (pop = '1') then
-          next_rd_fsm_state <= RD_POP;
-        else
-          next_rd_fsm_state <= RD_IDLE;
-        end if;
+        if (fifo_wr = '1') then next_rd_fsm_state <= RD_PUSH;
+        elsif (pop = '1')  then next_rd_fsm_state <= RD_POP;
+        else                    next_rd_fsm_state <= RD_IDLE; end if;
       when others =>
         next_rd_fsm_state <= RD_IDLE;
     end case;
   end process;
 
-  -- Outputs of state machine (combinatorial)
-  processing_6 : process (rd_fsm_state)
+  p_rd_out : process (rd_fsm_state)
   begin
     ren_rst   <= '0';
     rpp       <= '0';
     r_fifo_en <= '0';
     rdata_en  <= '0';
-    r_wb_ack  <= '0';
-    case (rd_fsm_state) is
+    r_bus_ack <= '0';
+    case rd_fsm_state is
       when RD_PUSH =>
         rpp       <= '1';
         r_fifo_en <= '1';
-        r_wb_ack  <= '1';
+        r_bus_ack <= '1';
       when RD_POP =>
         ren_rst   <= '1';
         r_fifo_en <= '1';
@@ -437,134 +340,91 @@ begin
     end case;
   end process;
 
-  -- State machine for the write FIFO
-
-  -- Sequential bit
-  processing_7 : process (PCLK, PRESETn)
+  p_wr_seq : process (bus_clk, bus_rst)
   begin
-    if (PRESETn = '0') then
-      wr_fsm_state <= WR_IDLE;
-    elsif (rising_edge(PCLK)) then
-      wr_fsm_state <= next_wr_fsm_state;
-    end if;
+    if (bus_rst = '1') then wr_fsm_state <= WR_IDLE;
+    elsif rising_edge(bus_clk) then wr_fsm_state <= next_wr_fsm_state; end if;
   end process;
 
-  -- Determination of next state (combinatorial)
-  processing_8 : process (wr_fsm_state)
+  p_wr_next : process (wr_fsm_state, fifo_rd, wdata_avail)
   begin
-    case (wr_fsm_state) is
+    case wr_fsm_state is
       when WR_IDLE =>
-        if (fifo_rd = '1') then
-          next_wr_fsm_state <= WR_POP;
-        elsif (wdata_avail = '1') then
-          next_wr_fsm_state <= WR_PUSH;
-        else
-          next_wr_fsm_state <= WR_IDLE;
-        end if;
+        if (fifo_rd = '1')        then next_wr_fsm_state <= WR_POP;
+        elsif (wdata_avail = '1') then next_wr_fsm_state <= WR_PUSH;
+        else                           next_wr_fsm_state <= WR_IDLE; end if;
       when WR_PUSH =>
-        if (fifo_rd = '1') then
-          next_wr_fsm_state <= WR_POP;
-        else
-          next_wr_fsm_state <= WR_IDLE;
-        end if;
+        if (fifo_rd = '1')        then next_wr_fsm_state <= WR_POP;
+        else                           next_wr_fsm_state <= WR_IDLE; end if;
       when WR_POP =>
-        if (wdata_avail = '1') then
-          next_wr_fsm_state <= WR_PUSH;
-        else
-          next_wr_fsm_state <= WR_IDLE;
-        end if;
+        if (wdata_avail = '1')    then next_wr_fsm_state <= WR_PUSH;
+        else                           next_wr_fsm_state <= WR_IDLE; end if;
       when others =>
         next_wr_fsm_state <= WR_IDLE;
     end case;
   end process;
 
-  -- Outputs of state machine (combinatorial)
-  processing_9 : process (wr_fsm_state)
+  p_wr_out : process (wr_fsm_state)
   begin
     wda_rst   <= '0';
     wpp       <= '0';
     w_fifo_en <= '0';
-    w_wb_ack  <= '0';
-
-    case (wr_fsm_state) is
+    w_bus_ack <= '0';
+    case wr_fsm_state is
       when WR_PUSH =>
         wda_rst   <= '1';
         wpp       <= '1';
         w_fifo_en <= '1';
       when WR_POP =>
-        w_wb_ack  <= '1';
+        w_bus_ack <= '1';
         w_fifo_en <= '1';
       when others =>
         null;
     end case;
   end process;
 
-  -- These 16550 registers are not implemented
-  mcr <= X"00";
-  msr <= X"0b";
+  mcr              <= (others => '0');
+  msr              <= X"0b";
+  rd_fifo_not_full <= '1' when (rd_bytes_avail /= X"8") else '0';
+  lsr              <= '0' & rd_fifo_not_full & rd_fifo_not_full & "0000" & wr_fifo_not_empty;
 
-  -- Create the simple / combinatorial registers
-  rd_fifo_not_full <= not to_stdlogic(rd_bytes_avail = X"8");
-  lsr              <= ('0' & rd_fifo_not_full & rd_fifo_not_full & X"0" & wr_fifo_not_empty);
-
-  -- Create writeable registers
-  processing_10 : process (PCLK, PRESETn)
+  p_regs : process (bus_clk, bus_rst)
   begin
-    if (PRESETn = '0') then
-      ier <= X"0";
-      lcr <= X"00";
-      scr <= X"00";
-    elsif (rising_edge(PCLK)) then
-      if (PSEL = '1' and PWRITE = '1' and PENABLE = '1') then
-        case (PADDR) is
-          when "001" =>
-            if (lcr(7) = '0') then
-              ier <= PWDATA(3 downto 0);
-            end if;
-          when "011" =>
-            lcr <= PWDATA;
-          when "111" =>
-            scr <= PWDATA;
-          when others =>
-            null;
+    if (bus_rst = '1') then
+      ier     <= (others => '0');
+      lcr     <= (others => '0');
+      scr     <= (others => '0');
+      reg_ack <= '0';
+    elsif rising_edge(bus_clk) then
+      if (bus_req = '1' and (lcr(7) = '1' or bus_addr /= "000")) then
+        reg_ack <= '1';
+      else
+        reg_ack <= '0';
+      end if;
+      if (bus_access = '1' and bus_we = '1') then
+        case bus_addr is
+          when "001" => if (lcr(7) = '0') then ier <= bus_wdata(3 downto 0); end if;
+          when "011" => lcr <= bus_wdata;
+          when "111" => scr <= bus_wdata;
+          when others => null;
         end case;
       end if;
     end if;
   end process;
 
-  -- Create handshake signals to/from the FIFOs
-  -- Access FIFO during APB-Setup Phase, so we acknowledge during APB-Access phase
-  fifo_rd <= PSEL and not PENABLE and not PWRITE and to_stdlogic(PADDR = "000") and not lcr(7);
-  fifo_wr <= PSEL and not PENABLE and PWRITE and to_stdlogic(PADDR = "000") and not lcr(7);
+  fifo_rd                <= '1' when (bus_req = '1' and bus_we = '0' and bus_addr = "000" and lcr(7) = '0') else '0';
+  fifo_wr                <= '1' when (bus_req = '1' and bus_we = '1' and bus_addr = "000" and lcr(7) = '0') else '0';
+  rx_fifo_rst            <= '1' when (bus_access = '1' and bus_we = '1' and bus_addr = "010" and bus_wdata(1) = '1') else '0';
+  tx_fifo_rst            <= '1' when (bus_access = '1' and bus_we = '1' and bus_addr = "010" and bus_wdata(2) = '1') else '0';
+  rd_fifo_becoming_empty <= '1' when (r_fifo_en = '1' and rpp = '0' and rd_bytes_avail = X"1") else '0';
+  iir_read               <= '1' when (bus_access = '1' and bus_we = '0' and bus_addr = "010") else '0';
 
-  -- APB responses
-  PREADY  <= fifo_ack or reg_ack;
-  PSLVERR <= '0';
-
-  -- acknowledge all accesses, except to FIFOs
-  processing_11 : process (PCLK)
+  p_thr_arm : process (bus_clk, bus_rst)
   begin
-    if (rising_edge(PCLK)) then
-      reg_ack <= PSEL and not PENABLE and (lcr(7) or to_stdlogic(PADDR /= "000"));
-    end if;
-  end process;
-
-  -- Create FIFO reset signals
-  rx_fifo_rst <= PSEL and PENABLE and PWRITE and to_stdlogic(PADDR = "010") and PWDATA(1);
-  tx_fifo_rst <= PSEL and PENABLE and PWRITE and to_stdlogic(PADDR = "010") and PWDATA(2);
-
-  -- Create IIR (and THR INT arm bit)
-  -- "rd fifo" is the ext.bus write FIFO...
-  rd_fifo_becoming_empty <= r_fifo_en and (not rpp) and to_stdlogic(rd_bytes_avail = X"1");
-
-  iir_read <= PSEL and PENABLE and not PWRITE and to_stdlogic(PADDR = "010");
-
-  processing_12 : process (PCLK, PRESETn)
-  begin
-    if (PRESETn = '0') then
+    if (bus_rst = '1') then
       thr_int_arm <= '0';
-    elsif (rising_edge(PCLK)) then
-      if (fifo_wr = '1' or rd_fifo_becoming_empty = '1') then  -- Set when APB write fifo becomes empty, or on a write to it
+    elsif rising_edge(bus_clk) then
+      if (fifo_wr = '1' or rd_fifo_becoming_empty = '1') then
         thr_int_arm <= '1';
       elsif (iir_read = '1' and wr_fifo_not_empty = '0') then
         thr_int_arm <= '0';
@@ -572,45 +432,33 @@ begin
     end if;
   end process;
 
-  processing_13 : process (wr_fifo_not_empty)
+  p_iir : process (wr_fifo_not_empty, thr_int_arm, rd_fifo_not_full)
   begin
     if (wr_fifo_not_empty = '1') then
-      iir <= "00000100";
+      iir <= X"04";
     elsif (thr_int_arm = '1' and rd_fifo_not_full = '1') then
-      iir <= "00000010";
+      iir <= X"02";
     else
-      iir <= "00000001";
+      iir <= X"01";
     end if;
   end process;
 
-  -- Create ext.bus Data Out
-  processing_14 : process (PADDR)
+  p_rdata_mux : process (bus_addr, data_to_extbus, ier, iir, lcr, mcr, lsr, msr, scr)
   begin
-    case (PADDR) is
-      when "000" =>
-        PRDATA <= data_to_extbus;
-      when "001" =>
-        PRDATA <= (X"0" & ier);
-      when "010" =>
-        PRDATA <= iir;
-      when "011" =>
-        PRDATA <= lcr;
-      when "100" =>
-        PRDATA <= mcr;
-      when "101" =>
-        PRDATA <= lsr;
-      when "110" =>
-        PRDATA <= msr;
-      when "111" =>
-        PRDATA <= scr;
-      when others =>
-        PRDATA <= X"00";
+    case bus_addr is
+      when "000"  => bus_rdata <= data_to_extbus;
+      when "001"  => bus_rdata <= X"0" & ier;
+      when "010"  => bus_rdata <= iir;
+      when "011"  => bus_rdata <= lcr;
+      when "100"  => bus_rdata <= "000" & mcr;
+      when "101"  => bus_rdata <= lsr;
+      when "110"  => bus_rdata <= msr;
+      when "111"  => bus_rdata <= scr;
+      when others => bus_rdata <= (others => '0');
     end case;
   end process;
 
-  -- Data to the FIFO
-  data_from_extbus <= PWDATA;
+  data_from_extbus <= bus_wdata;
+  int_o            <= (rd_fifo_not_full and thr_int_arm and ier(1)) or (wr_fifo_not_empty and ier(0));
 
-  -- Generate interrupt output
-  int_o <= (rd_fifo_not_full and thr_int_arm and ier(1)) or (wr_fifo_not_empty and ier(0));
-end rtl;
+end architecture rtl;

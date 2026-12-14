@@ -1,0 +1,159 @@
+--------------------------------------------------------------------------------
+--                                            __ _      _     _               --
+--                                           / _(_)    | |   | |              --
+--                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |              --
+--               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |              --
+--              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |              --
+--               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|              --
+--                  | |                                                       --
+--                  |_|                                                       --
+--                                                                            --
+--                                                                            --
+--              MPSoC-RISCV CPU                                               --
+--              Debug Interface                                               --
+--              SoC OpenSoCDebug                                              --
+--              WishBone Bus Interface                                        --
+--                                                                            --
+--------------------------------------------------------------------------------
+-- Copyright (c) 2018-2025 by the author(s)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+--
+--------------------------------------------------------------------------------
+-- Author(s):
+--   Paco Reina Campo <pacoreinacampo@queenfield.tech>
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use std.env.all;
+use work.peripheral_dbg_soc_dii_channel.all;
+use work.peripheral_procedures_model_pkg.all;
+
+entity peripheral_procedures_testbench is
+end entity peripheral_procedures_testbench;
+
+architecture test of peripheral_procedures_testbench is
+  signal clk            : std_logic := '0';
+  signal rst            : std_logic := '1';
+  signal mam_in         : dii_flit := (valid => '0', last => '0', data => (others => '0'));
+  signal mam_out        : dii_flit;
+  signal mam_in_ready   : std_logic;
+  signal mam_out_ready  : std_logic := '0';
+  signal uart_in        : dii_flit := (valid => '0', last => '0', data => (others => '0'));
+  signal uart_out       : dii_flit;
+  signal uart_in_ready  : std_logic;
+  signal uart_out_ready : std_logic := '0';
+  signal mam_stb, mam_cyc, mam_ack, mam_we, mam_err, mam_rty : std_logic;
+  signal mam_addr, mam_dat_o, mam_dat_i : std_logic_vector(31 downto 0);
+  signal mam_cti : std_logic_vector(2 downto 0);
+  signal mam_bte : std_logic_vector(1 downto 0);
+  signal mam_sel : std_logic_vector(3 downto 0);
+
+  signal out_clk, out_rst, out_stb, out_cyc, out_ack, out_we, out_err, out_rty : std_logic;
+  signal out_addr, out_dat_o, out_dat_i : std_logic_vector(31 downto 0);
+  signal out_cti : std_logic_vector(2 downto 0);
+  signal out_bte : std_logic_vector(1 downto 0);
+  signal out_sel : std_logic_vector(3 downto 0);
+begin
+  clk <= not clk after 5 ns;
+
+  u_mam : entity work.peripheral_dbg_soc_osd_mam_wb
+    generic map (DATA_WIDTH => 32, ADDR_WIDTH => 32, REGIONS => 1, BASE_ADDR0 => 0, MEM_SIZE0 => 1024)
+    port map (
+      clk_i => clk, rst_i => rst,
+      debug_in => mam_in, debug_out => mam_out,
+      debug_in_ready => mam_in_ready, debug_out_ready => mam_out_ready,
+      id => X"0001",
+      stb_o => mam_stb, cyc_o => mam_cyc, ack_i => mam_ack, we_o => mam_we,
+      addr_o => mam_addr, dat_o => mam_dat_o, dat_i => mam_dat_i,
+      cti_o => mam_cti, bte_o => mam_bte, sel_o => mam_sel
+    );
+
+  u_adapter : entity work.peripheral_dbg_soc_mam_adapter_wb
+    generic map (AW => 32, DW => 32, USE_DEBUG => 1)
+    port map (
+      wb_in_clk_i => clk, wb_in_rst_i => rst,
+      wb_in_adr_i => (others => '0'), wb_in_bte_i => "00", wb_in_cti_i => "000",
+      wb_in_cyc_i => '0', wb_in_dat_i => (others => '0'), wb_in_sel_i => "0000",
+      wb_in_stb_i => '0', wb_in_we_i => '0',
+      wb_in_ack_o => open, wb_in_err_o => open, wb_in_rty_o => open, wb_in_dat_o => open,
+      wb_out_clk_i => out_clk, wb_out_rst_i => out_rst,
+      wb_out_adr_i => out_addr, wb_out_bte_i => out_bte, wb_out_cti_i => out_cti,
+      wb_out_cyc_i => out_cyc, wb_out_dat_i => out_dat_o, wb_out_sel_i => out_sel,
+      wb_out_stb_i => out_stb, wb_out_we_i => out_we,
+      wb_out_ack_o => out_ack, wb_out_err_o => out_err, wb_out_rty_o => out_rty, wb_out_dat_o => out_dat_i,
+      wb_mam_adr_o => mam_addr, wb_mam_cyc_o => mam_cyc, wb_mam_dat_o => mam_dat_o,
+      wb_mam_sel_o => mam_sel, wb_mam_stb_o => mam_stb, wb_mam_we_o => mam_we,
+      wb_mam_cab_o => '0', wb_mam_cti_o => mam_cti, wb_mam_bte_o => mam_bte,
+      wb_mam_ack_i => mam_ack, wb_mam_rty_i => mam_rty, wb_mam_err_i => mam_err, wb_mam_dat_i => mam_dat_i
+    );
+
+  u_ram : entity work.peripheral_dbg_ram_b3_wb
+    port map (
+      wb_clk_i => out_clk, wb_rst_i => out_rst,
+      wb_adr_i => out_addr, wb_dat_i => out_dat_o, wb_sel_i => out_sel,
+      wb_we_i => out_we, wb_bte_i => out_bte, wb_cti_i => out_cti,
+      wb_cyc_i => out_cyc, wb_stb_i => out_stb,
+      wb_ack_o => out_ack, wb_err_o => out_err, wb_rty_o => out_rty, wb_dat_o => out_dat_i
+    );
+
+  u_uart : entity work.peripheral_dbg_soc_osd_dem_uart_wb
+    generic map (DW => 32)
+    port map (
+      clk => clk, rst => rst,
+      debug_in => uart_in, debug_out => uart_out,
+      debug_in_ready => uart_in_ready, debug_out_ready => uart_out_ready,
+      id => X"0002", irq => open,
+      wb_adr_i => "0000", wb_cyc_i => '0', wb_dat_i => (others => '0'), wb_sel_i => "0000",
+      wb_stb_i => '0', wb_we_i => '0', wb_cti_i => "000", wb_bte_i => "00",
+      wb_ack_o => open, wb_rty_o => open, wb_err_o => open, wb_dat_o => open
+    );
+
+  stimulus : process
+    variable r16    : std_logic_vector(15 downto 0);
+    variable wr_buf : word2_t;
+    variable rd_buf : word2_t;
+  begin
+    rst <= '1';
+    wait for 50 ns;
+    rst <= '0';
+    wait for 20 ns;
+
+    dii_reg_read16(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"0001", X"0200", r16);
+    check_word("soc/wb MAM DATA_WIDTH", r16, X"0020");
+
+    wr_buf := (X"12345678", X"9ABCDEF0");
+    dii_mam_write(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000010", wr_buf, 2);
+    dii_mam_read(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000010", rd_buf, 2);
+    check_word("soc/wb burst0", rd_buf(0), wr_buf(0));
+    check_word("soc/wb burst1", rd_buf(1), wr_buf(1));
+
+    wr_buf(0) := X"CAFE1234";
+    dii_mam_write(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000040", wr_buf, 1);
+    dii_mam_read(clk, mam_in, mam_in_ready, mam_out, mam_out_ready, X"00000040", rd_buf, 1);
+    check_word("soc/wb single", rd_buf(0), wr_buf(0));
+
+    dii_reg_read16(clk, uart_in, uart_in_ready, uart_out, uart_out_ready, X"0002", X"0001", r16);
+    check_word("soc/wb UART MOD_TYPE", r16, X"0002");
+
+    report "PASS [procedures/soc/wb]: OSD MAM + Adapter + RAM + DEM-UART verified";
+    stop;
+  end process;
+end architecture test;

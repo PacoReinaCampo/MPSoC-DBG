@@ -390,9 +390,9 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   // sequential part of the FSM
   always @(posedge tck_i, posedge rst_i) begin
     if (rst_i) begin
-      rd_module_state = STATE_RD_IDLE;
+      rd_module_state <= STATE_RD_IDLE;
     end else begin
-      rd_module_state = rd_module_next_state;
+      rd_module_state <= rd_module_next_state;
     end
   end
 

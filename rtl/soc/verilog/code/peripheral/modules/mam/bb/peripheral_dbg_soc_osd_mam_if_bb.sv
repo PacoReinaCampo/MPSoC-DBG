@@ -39,166 +39,128 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_bb #(
-  parameter DATA_WIDTH = 16,  // in bits, must be multiple of 16
-  parameter ADDR_WIDTH = 32,
-
-  // Byte select width
-  localparam SW = (DATA_WIDTH == 32) ? 4 : (DATA_WIDTH == 16) ? 2 : (DATA_WIDTH == 8) ? 1 : 'hx
+  parameter  DATA_WIDTH = 32,
+  parameter  ADDR_WIDTH = 32,
+  localparam SW         = DATA_WIDTH / 8
 ) (
-  input clk_i,
-  input rst_i,
+  input                         clk_i,
+  input                         rst_i,
 
-  input                         req_valid,  // Start a new memory access request
-  output reg                    req_ready,  // Acknowledge the new memory access request
-  input                         req_we,     // 0: Read, 1: Write
-  input      [ADDR_WIDTH  -1:0] req_addr,   // Request base address
-  input                         req_burst,  // 0 for single beat access, 1 for incremental burst
-  input      [            12:0] req_beats,  // Burst length in number of words
+  input                         req_valid,
+  output reg                    req_ready,
+  input                         req_we,
+  input      [ADDR_WIDTH  -1:0] req_addr,
+  input                         req_burst,
+  input      [            12:0] req_beats,
 
-  input                         write_valid,  // Next write data is valid
-  input      [DATA_WIDTH  -1:0] write_data,   // Write data
-  input      [DATA_WIDTH/8-1:0] write_strb,   // Byte strobe if req_burst==0
-  output reg                    write_ready,  // Acknowledge this data item
+  input                         write_valid,
+  input      [DATA_WIDTH  -1:0] write_data,
+  input      [SW          -1:0] write_strb,
+  output reg                    write_ready,
 
-  output reg                  read_valid,  // Next read data is valid
-  output reg [DATA_WIDTH-1:0] read_data,   // Read data
-  input                       read_ready,  // Acknowledge this data item
+  output reg                    read_valid,
+  output reg [DATA_WIDTH  -1:0] read_data,
+  input                         read_ready,
 
-  output reg [ADDR_WIDTH-1:0] addr_o,
-  output reg [DATA_WIDTH-1:0] din_o,
-  output reg                  en_o,
-  output reg                  we_o,
-  input      [DATA_WIDTH-1:0] dout_i
+  output     [ADDR_WIDTH  -1:0] addr_o,
+  output     [DATA_WIDTH  -1:0] din_o,
+  output                        en_o,
+  output                        we_o,
+  input      [DATA_WIDTH  -1:0] dout_i
 );
 
-  enum {
+  typedef enum logic [2:0] {
     STATE_IDLE,
-    STATE_WRITE_LAST,
-    STATE_WRITE_LAST_WAIT,
+    STATE_WWAIT,
     STATE_WRITE,
-    STATE_WRITE_WAIT,
-    STATE_READ,
+    STATE_READ_REQ,
+    STATE_READ_CAP,
     STATE_READ_WAIT
-  }
-    state, nxt_state;
+  } state_t;
 
-  logic                  nxt_we_o;
+  state_t                state;
+  reg [ADDR_WIDTH  -1:0] addr_reg;
+  reg [DATA_WIDTH  -1:0] wdata_reg;
+  reg [DATA_WIDTH  -1:0] rdata_reg;
+  reg [            12:0] beats_reg;
 
-  reg   [DATA_WIDTH-1:0] read_data_reg;
-  logic [DATA_WIDTH-1:0] nxt_read_data_reg;
-
-  reg   [DATA_WIDTH-1:0] din_o_reg;
-  logic [DATA_WIDTH-1:0] nxt_din_o_reg;
-
-  logic [ADDR_WIDTH-1:0] nxt_addr_o;
-
-  reg   [          12:0] beats;
-  logic [          12:0] nxt_beats;
-
-  // registers
   always_ff @(posedge clk_i) begin
     if (rst_i) begin
-      state <= STATE_IDLE;
+      state     <= STATE_IDLE;
+      addr_reg  <= {ADDR_WIDTH{1'b0}};
+      wdata_reg <= {DATA_WIDTH{1'b0}};
+      rdata_reg <= {DATA_WIDTH{1'b0}};
+      beats_reg <= 13'd0;
     end else begin
-      state <= nxt_state;
-    end
-
-    we_o          <= nxt_we_o;
-    read_data_reg <= nxt_read_data_reg;
-    din_o_reg     <= nxt_din_o_reg;
-    addr_o        <= nxt_addr_o;
-    beats         <= nxt_beats;
-  end
-
-  // state & output logic
-  always_comb begin
-    nxt_state         = state;
-    nxt_we_o          = we_o;
-    nxt_read_data_reg = read_data_reg;
-    nxt_din_o_reg     = din_o_reg;
-    nxt_addr_o        = addr_o;
-    nxt_beats         = beats;
-
-    en_o              = 0;
-    req_ready         = 0;
-    write_ready       = 0;
-    read_valid        = 0;
-
-    din_o             = din_o_reg;
-    read_data         = read_data_reg;
-
-    case (state)
-      STATE_IDLE: begin
-        req_ready  = 1;
-        nxt_beats  = req_beats;
-        nxt_addr_o = req_addr;
-        if (req_valid) begin
-          if (req_we) begin
-            nxt_we_o = 1;
-            if (req_burst) begin
-              if (nxt_beats == 1) begin
-                if (write_valid) begin
-                  nxt_state     = STATE_WRITE_LAST;
-                  nxt_din_o_reg = write_data;
-                end else begin
-                  nxt_state = STATE_WRITE_LAST_WAIT;
-                end
+      case (state)
+        STATE_IDLE: begin
+          if (req_valid) begin
+            addr_reg  <= req_addr;
+            beats_reg <= req_burst ? req_beats : 13'd1;
+            if (req_we) begin
+              if (write_valid) begin
+                wdata_reg <= write_data;
+                state     <= STATE_WRITE;
               end else begin
-                if (write_valid) begin
-                  nxt_state     = STATE_WRITE;
-                  nxt_din_o_reg = write_data;
-                end else begin
-                  nxt_state = STATE_WRITE_WAIT;
-                end
+                state <= STATE_WWAIT;
               end
             end else begin
-              if (write_valid) begin
-                nxt_state     = STATE_WRITE_LAST;
-                nxt_din_o_reg = write_data;
-              end else begin
-                nxt_state = STATE_WRITE_LAST_WAIT;
-              end
+              state <= STATE_READ_REQ;
             end
-          end else begin
-            nxt_we_o  = 0;
-            nxt_state = STATE_READ;
           end
         end
-      end  // STATE_IDLE
-      STATE_WRITE_LAST_WAIT: begin
-        write_ready = 1;
-        if (write_valid) begin
-          nxt_state     = STATE_WRITE_LAST;
-          nxt_din_o_reg = write_data;
-        end
-      end  // STATE_WRITE_LAST_WAIT
-      STATE_WRITE_LAST: begin
-        en_o = 1;
-      end  // STATE_WRITE_LAST
-      STATE_WRITE_WAIT: begin
-        write_ready = 1;
-        if (write_valid) begin
-          nxt_state     = STATE_WRITE;
-          nxt_din_o_reg = write_data;
-          nxt_beats     = beats - 1;
-        end
-      end  // STATE_WRITE_WAIT
-      STATE_WRITE: begin
-        en_o = 1;
-      end  // STATE_WRITE
-      STATE_READ: begin
-        en_o = 1;
-      end
-      STATE_READ_WAIT: begin
-        read_valid = 1;
-        if (read_ready) begin
-          if (beats == 0) begin
-            nxt_state = STATE_IDLE;
-          end else begin
-            nxt_state = STATE_READ;
+        STATE_WWAIT: begin
+          if (write_valid) begin
+            wdata_reg <= write_data;
+            state     <= STATE_WRITE;
           end
         end
-      end  // STATE_READ_WAIT
-    endcase
+        STATE_WRITE: begin
+          if (beats_reg <= 13'd1) begin
+            state <= STATE_IDLE;
+          end else begin
+            addr_reg  <= addr_reg + SW;
+            beats_reg <= beats_reg - 13'd1;
+            if (write_valid) begin
+              wdata_reg <= write_data;
+              state     <= STATE_WRITE;
+            end else begin
+              state <= STATE_WWAIT;
+            end
+          end
+        end
+        STATE_READ_REQ: begin
+          state <= STATE_READ_CAP;
+        end
+        STATE_READ_CAP: begin
+          rdata_reg <= dout_i;
+          state     <= STATE_READ_WAIT;
+        end
+        STATE_READ_WAIT: begin
+          if (read_ready) begin
+            if (beats_reg <= 13'd1) begin
+              state <= STATE_IDLE;
+            end else begin
+              addr_reg  <= addr_reg + SW;
+              beats_reg <= beats_reg - 13'd1;
+              state     <= STATE_READ_REQ;
+            end
+          end
+        end
+        default: state <= STATE_IDLE;
+      endcase
+    end
   end
+
+  assign req_ready   = (state == STATE_IDLE);
+  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) ||
+                       (state == STATE_WWAIT) ||
+                       ((state == STATE_WRITE) && (beats_reg > 13'd1));
+  assign read_valid  = (state == STATE_READ_WAIT);
+  assign read_data   = rdata_reg;
+
+  assign addr_o      = addr_reg;
+  assign din_o       = wdata_reg;
+  assign en_o        = (state == STATE_WRITE) || (state == STATE_READ_REQ);
+  assign we_o        = (state == STATE_WRITE);
 endmodule

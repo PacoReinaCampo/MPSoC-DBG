@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              TileLink Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -43,16 +43,11 @@
 `include "peripheral_dbg_pu_or1k_defines.sv"
 
 module peripheral_dbg_pu_or1k_top #(
-  parameter DBG_WISHBONE_SUPPORTED = "ENABLED",
+  parameter DBG_TL_SUPPORTED = "ENABLED",
   parameter DBG_CPU0_SUPPORTED     = "ENABLED",
   parameter DBG_CPU1_SUPPORTED     = "NONE",
-  // To include the JTAG Serial Port (JSP)
   parameter DBG_JSP_SUPPORTED      = "ENABLED",
-  // Define this if you intend to use the JSP in a system with multiple
-  // devices on the JTAG chain
   parameter ADBG_JSP_SUPPORT_MULTI = "ENABLED",
-  // If this is enabled, status bits will be skipped on burst
-  // reads and writes to improve download speeds.
   parameter ADBG_USE_HISPEED       = "ENABLED"
 ) (
   // JTAG signals
@@ -62,28 +57,37 @@ module peripheral_dbg_pu_or1k_top #(
   input      rst_i,
 
   // TAP states
-  input shift_dr_i,
-  input pause_dr_i,
-  input update_dr_i,
-  input capture_dr_i,
+  input      shift_dr_i,
+  input      pause_dr_i,
+  input      update_dr_i,
+  input      capture_dr_i,
 
   // Module select from TAP
-  input debug_select_i,
+  input      debug_select_i,
 
-  input         wb_clk_i,
-  input         wb_rst_i,
-  output [31:0] wb_adr_o,
-  output [31:0] wb_dat_o,
-  input  [31:0] wb_dat_i,
-  output        wb_cyc_o,
-  output        wb_stb_o,
-  output [ 3:0] wb_sel_o,
-  output        wb_we_o,
-  input         wb_ack_i,
-  output        wb_cab_o,
-  input         wb_err_i,
-  output [ 2:0] wb_cti_o,
-  output [ 1:0] wb_bte_o,
+  // TileLink Bus Interface master
+  input tl_clk_i,
+  input tl_rst_i,
+  output [2:0] tl_a_opcode_o,
+  output [2:0] tl_a_param_o,
+  output [1:0] tl_a_size_o,
+  output [3:0] tl_a_source_o,
+  output [31:0] tl_a_address_o,
+  output [3:0] tl_a_mask_o,
+  output [31:0] tl_a_data_o,
+  output tl_a_corrupt_o,
+  output tl_a_valid_o,
+  input tl_a_ready_i,
+  input [2:0] tl_d_opcode_i,
+  input [1:0] tl_d_param_i,
+  input [1:0] tl_d_size_i,
+  input [3:0] tl_d_source_i,
+  input tl_d_sink_i,
+  input tl_d_denied_i,
+  input [31:0] tl_d_data_i,
+  input tl_d_corrupt_i,
+  input tl_d_valid_i,
+  output tl_d_ready_o,
 
   // CPU signals
   input         cpu0_clk_i,
@@ -108,65 +112,60 @@ module peripheral_dbg_pu_or1k_top #(
   input         cpu1_ack_i,
   output        cpu1_rst_o,
 
-  input  [31:0] wb_jsp_adr_i,
-  output [31:0] wb_jsp_dat_o,
-  input  [31:0] wb_jsp_dat_i,
-  input         wb_jsp_cyc_i,
-  input         wb_jsp_stb_i,
-  input  [ 3:0] wb_jsp_sel_i,
-  input         wb_jsp_we_i,
-  output        wb_jsp_ack_o,
-  input         wb_jsp_cab_i,
-  output        wb_jsp_err_o,
-  input  [ 2:0] wb_jsp_cti_i,
-  input  [ 1:0] wb_jsp_bte_i,
-  output        int_o
+  // TileLink Bus Interface JSP slave
+  input [2:0] tl_jsp_a_opcode_i,
+  input [2:0] tl_jsp_a_param_i,
+  input [1:0] tl_jsp_a_size_i,
+  input [3:0] tl_jsp_a_source_i,
+  input [31:0] tl_jsp_a_address_i,
+  input [3:0] tl_jsp_a_mask_i,
+  input [31:0] tl_jsp_a_data_i,
+  input tl_jsp_a_corrupt_i,
+  input tl_jsp_a_valid_i,
+  output tl_jsp_a_ready_o,
+  output [2:0] tl_jsp_d_opcode_o,
+  output [1:0] tl_jsp_d_param_o,
+  output [1:0] tl_jsp_d_size_o,
+  output [3:0] tl_jsp_d_source_o,
+  output tl_jsp_d_sink_o,
+  output tl_jsp_d_denied_o,
+  output [31:0] tl_jsp_d_data_o,
+  output tl_jsp_d_corrupt_o,
+  output tl_jsp_d_valid_o,
+  input tl_jsp_d_ready_i,
+  output int_o
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
-  wire                                  tdo_wb;
+  wire                                  tdo_tl;
   wire                                  tdo_cpu0;
   wire                                  tdo_cpu1;
   wire                                  tdo_jsp;
 
-  // Registers
-  reg  [`DBG_TOP_MODULE_DATA_LEN  -1:0] input_shift_reg;  // 1 bit sel/cmd, 4 bit opcode, 32 bit address, 16 bit length = 53 bits
-  reg  [`DBG_TOP_MODULE_ID_LENGTH -1:0] module_id_reg;  // Module selection register
-  // reg output_shift_reg;  // Just 1 bit for status (valid module selected)
+  reg  [`DBG_TOP_MODULE_DATA_LEN  -1:0] input_shift_reg;
+  reg  [`DBG_TOP_MODULE_ID_LENGTH -1:0] module_id_reg;
 
-  // Control signals
-  wire                                  select_cmd;  // True when the command (registered at Update_DR) is for top level/module selection
-  wire [ `DBG_TOP_MODULE_ID_LENGTH-1:0] module_id_in;  // The part of the input_shift_register to be used as the module select data
-  reg  [ `DBG_TOP_MAX_MODULES     -1:0] module_selects;  // Select signals for the individual modules
-  wire                                  select_inhibit;  // OR of inhibit signals from sub-modules, prevents latching of a new module ID
-  wire [                           3:0] module_inhibit;  // signals to allow submodules to prevent top level from latching new module ID
+  wire                                  select_cmd;
+  wire [`DBG_TOP_MODULE_ID_LENGTH -1:0] module_id_in;
+  reg  [`DBG_TOP_MAX_MODULES      -1:0] module_selects;
+  wire                                  select_inhibit;
+  wire [                           3:0] module_inhibit;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Combinatorial assignments
   assign select_cmd   = input_shift_reg[52];
   assign module_id_in = input_shift_reg[51:50];
 
-  // Module select register and select signals
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
-      module_id_reg <= 2'b0;
-    end else if (debug_select_i && select_cmd && update_dr_i && !select_inhibit) begin  // Chain select
+      module_id_reg <= 2'b00;
+    end else if (debug_select_i && select_cmd && update_dr_i && !select_inhibit) begin
       module_id_reg <= module_id_in;
     end
   end
 
-  always @(module_id_reg) begin
-    module_selects                <= `DBG_TOP_MODULE_ID_LENGTH'h0;
-    module_selects[module_id_reg] <= 1'b1;
+  always @(*) begin
+    module_selects                = {`DBG_TOP_MAX_MODULES{1'b0}};
+    module_selects[module_id_reg] = 1'b1;
   end
 
-  // Data input shift register
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       input_shift_reg <= 53'h0;
@@ -175,157 +174,161 @@ module peripheral_dbg_pu_or1k_top #(
     end
   end
 
-  // Debug module instantiations
   generate
-    if (DBG_WISHBONE_SUPPORTED != "NONE") begin : wb
-      // Connecting wishbone module
-      peripheral_dbg_pu_or1k_module_tl i_dbg_tl (
-        // JTAG signals
-        .tck_i       (tck_i),
-        .module_tdo_o(tdo_wb),
-        .tdi_i       (tdi_i),
-
-        // TAP states
-        .capture_dr_i(capture_dr_i),
-        .shift_dr_i  (shift_dr_i),
-        .update_dr_i (update_dr_i),
-
+    if (DBG_TL_SUPPORTED != "NONE") begin : gen_tl
+      peripheral_dbg_pu_or1k_module_tl #(
+        .ADBG_USE_HISPEED(ADBG_USE_HISPEED)
+      ) i_dbg_tl (
+        .tck_i          (tck_i),
+        .module_tdo_o   (tdo_tl),
+        .tdi_i          (tdi_i),
+        .capture_dr_i   (capture_dr_i),
+        .shift_dr_i     (shift_dr_i),
+        .update_dr_i    (update_dr_i),
         .data_register_i(input_shift_reg),
-        .module_select_i(module_selects[`DBG_TOP_WISHBONE_DEBUG_MODULE]),
-        .top_inhibit_o  (module_inhibit[`DBG_TOP_WISHBONE_DEBUG_MODULE]),
+        .module_select_i(module_selects[`DBG_TOP_TL_DEBUG_MODULE]),
+        .top_inhibit_o  (module_inhibit[`DBG_TOP_TL_DEBUG_MODULE]),
         .rst_i          (rst_i),
-
-        // WISHBONE common signals
-        .wb_clk_i(wb_clk_i),
-
-        // WISHBONE master interface
-        .wb_adr_o(wb_adr_o),
-        .wb_dat_o(wb_dat_o),
-        .wb_dat_i(wb_dat_i),
-        .wb_cyc_o(wb_cyc_o),
-        .wb_stb_o(wb_stb_o),
-        .wb_sel_o(wb_sel_o),
-        .wb_we_o (wb_we_o),
-        .wb_ack_i(wb_ack_i),
-        .wb_cab_o(wb_cab_o),
-        .wb_err_i(wb_err_i),
-        .wb_cti_o(wb_cti_o),
-        .wb_bte_o(wb_bte_o)
+        .tl_clk_i(tl_clk_i),
+        .tl_rst_i(tl_rst_i),
+        .tl_a_opcode_o(tl_a_opcode_o),
+        .tl_a_param_o(tl_a_param_o),
+        .tl_a_size_o(tl_a_size_o),
+        .tl_a_source_o(tl_a_source_o),
+        .tl_a_address_o(tl_a_address_o),
+        .tl_a_mask_o(tl_a_mask_o),
+        .tl_a_data_o(tl_a_data_o),
+        .tl_a_corrupt_o(tl_a_corrupt_o),
+        .tl_a_valid_o(tl_a_valid_o),
+        .tl_a_ready_i(tl_a_ready_i),
+        .tl_d_opcode_i(tl_d_opcode_i),
+        .tl_d_param_i(tl_d_param_i),
+        .tl_d_size_i(tl_d_size_i),
+        .tl_d_source_i(tl_d_source_i),
+        .tl_d_sink_i(tl_d_sink_i),
+        .tl_d_denied_i(tl_d_denied_i),
+        .tl_d_data_i(tl_d_data_i),
+        .tl_d_corrupt_i(tl_d_corrupt_i),
+        .tl_d_valid_i(tl_d_valid_i),
+        .tl_d_ready_o(tl_d_ready_o)
       );
-    end else begin
-      assign tdo_wb                                         = 1'b0;
-      assign module_inhibit[`DBG_TOP_WISHBONE_DEBUG_MODULE] = 1'b0;
+    end else begin : gen_no_tl
+      assign tdo_tl                        = 1'b0;
+      assign module_inhibit[`DBG_TOP_TL_DEBUG_MODULE] = 1'b0;
     end
 
-    if (DBG_CPU0_SUPPORTED != "NONE") begin : cpu0
-      peripheral_dbg_pu_or1k_module i_dbg_cpu_or1k (
-        // JTAG signals
-        .tck_i       (tck_i),
-        .module_tdo_o(tdo_cpu0),
-        .tdi_i       (tdi_i),
-
-        // TAP states
-        .capture_dr_i(capture_dr_i),
-        .shift_dr_i  (shift_dr_i),
-        .update_dr_i (update_dr_i),
-
+    if (DBG_CPU0_SUPPORTED != "NONE") begin : gen_cpu0
+      peripheral_dbg_pu_or1k_module #(
+        .ADBG_USE_HISPEED(ADBG_USE_HISPEED)
+      ) i_dbg_cpu_or1k (
+        .tck_i          (tck_i),
+        .module_tdo_o   (tdo_cpu0),
+        .tdi_i          (tdi_i),
+        .capture_dr_i   (capture_dr_i),
+        .shift_dr_i     (shift_dr_i),
+        .update_dr_i    (update_dr_i),
         .data_register_i(input_shift_reg),
         .module_select_i(module_selects[`DBG_TOP_CPU0_DEBUG_MODULE]),
         .top_inhibit_o  (module_inhibit[`DBG_TOP_CPU0_DEBUG_MODULE]),
         .rst_i          (rst_i),
-
-        // CPU signals
-        .cpu_clk_i  (cpu0_clk_i),
-        .cpu_addr_o (cpu0_addr_o),
-        .cpu_data_i (cpu0_data_i),
-        .cpu_data_o (cpu0_data_o),
-        .cpu_bp_i   (cpu0_bp_i),
-        .cpu_stall_o(cpu0_stall_o),
-        .cpu_stb_o  (cpu0_stb_o),
-        .cpu_we_o   (cpu0_we_o),
-        .cpu_ack_i  (cpu0_ack_i),
-        .cpu_rst_o  (cpu0_rst_o)
+        .cpu_clk_i      (cpu0_clk_i),
+        .cpu_addr_o     (cpu0_addr_o),
+        .cpu_data_i     (cpu0_data_i),
+        .cpu_data_o     (cpu0_data_o),
+        .cpu_bp_i       (cpu0_bp_i),
+        .cpu_stall_o    (cpu0_stall_o),
+        .cpu_stb_o      (cpu0_stb_o),
+        .cpu_we_o       (cpu0_we_o),
+        .cpu_ack_i      (cpu0_ack_i),
+        .cpu_rst_o      (cpu0_rst_o)
       );
-    end else begin
+    end else begin : gen_no_cpu0
       assign tdo_cpu0                                   = 1'b0;
       assign module_inhibit[`DBG_TOP_CPU0_DEBUG_MODULE] = 1'b0;
+      assign cpu0_addr_o                                = 32'h0;
+      assign cpu0_data_o                                = 32'h0;
+      assign cpu0_stall_o                               = 1'b0;
+      assign cpu0_stb_o                                 = 1'b0;
+      assign cpu0_we_o                                  = 1'b0;
+      assign cpu0_rst_o                                 = 1'b0;
     end
 
-    if (DBG_CPU1_SUPPORTED != "NONE") begin : cpu1
-      // Connecting cpu module
-      peripheral_dbg_pu_or1k_module i_dbg_cpu_2 (
-        // JTAG signals
-        .tck_i       (tck_i),
-        .module_tdo_o(tdo_cpu1),
-        .tdi_i       (tdi_i),
-
-        // TAP states
-        .capture_dr_i(capture_dr_i),
-        .shift_dr_i  (shift_dr_i),
-        .update_dr_i (update_dr_i),
-
+    if (DBG_CPU1_SUPPORTED != "NONE") begin : gen_cpu1
+      peripheral_dbg_pu_or1k_module #(
+        .ADBG_USE_HISPEED(ADBG_USE_HISPEED)
+      ) i_dbg_cpu_2 (
+        .tck_i          (tck_i),
+        .module_tdo_o   (tdo_cpu1),
+        .tdi_i          (tdi_i),
+        .capture_dr_i   (capture_dr_i),
+        .shift_dr_i     (shift_dr_i),
+        .update_dr_i    (update_dr_i),
         .data_register_i(input_shift_reg),
         .module_select_i(module_selects[`DBG_TOP_CPU1_DEBUG_MODULE]),
         .top_inhibit_o  (module_inhibit[`DBG_TOP_CPU1_DEBUG_MODULE]),
         .rst_i          (rst_i),
-
-        // CPU signals
-        .cpu_clk_i  (cpu1_clk_i),
-        .cpu_addr_o (cpu1_addr_o),
-        .cpu_data_i (cpu1_data_i),
-        .cpu_data_o (cpu1_data_o),
-        .cpu_bp_i   (cpu1_bp_i),
-        .cpu_stall_o(cpu1_stall_o),
-        .cpu_stb_o  (cpu1_stb_o),
-        .cpu_we_o   (cpu1_we_o),
-        .cpu_ack_i  (cpu1_ack_i),
-        .cpu_rst_o  (cpu1_rst_o)
+        .cpu_clk_i      (cpu1_clk_i),
+        .cpu_addr_o     (cpu1_addr_o),
+        .cpu_data_i     (cpu1_data_i),
+        .cpu_data_o     (cpu1_data_o),
+        .cpu_bp_i       (cpu1_bp_i),
+        .cpu_stall_o    (cpu1_stall_o),
+        .cpu_stb_o      (cpu1_stb_o),
+        .cpu_we_o       (cpu1_we_o),
+        .cpu_ack_i      (cpu1_ack_i),
+        .cpu_rst_o      (cpu1_rst_o)
       );
-    end else begin
+    end else begin : gen_no_cpu1
       assign tdo_cpu1                                   = 1'b0;
       assign module_inhibit[`DBG_TOP_CPU1_DEBUG_MODULE] = 1'b0;
+      assign cpu1_addr_o                                = 32'h0;
+      assign cpu1_data_o                                = 32'h0;
+      assign cpu1_stall_o                               = 1'b0;
+      assign cpu1_stb_o                                 = 1'b0;
+      assign cpu1_we_o                                  = 1'b0;
+      assign cpu1_rst_o                                 = 1'b0;
     end
 
-    if (DBG_JSP_SUPPORTED != "NONE") begin
+    if (DBG_JSP_SUPPORTED != "NONE") begin : gen_jsp
       peripheral_dbg_pu_or1k_jsp_module #(
         .ADBG_JSP_SUPPORT_MULTI(ADBG_JSP_SUPPORT_MULTI)
       ) i_dbg_jsp (
-        // JTAG signals
-        .tck_i       (tck_i),
-        .module_tdo_o(tdo_jsp),
-        .tdi_i       (tdi_i),
-
-        // TAP states
-        .capture_dr_i(capture_dr_i),
-        .shift_dr_i  (shift_dr_i),
-        .update_dr_i (update_dr_i),
-
+        .tck_i          (tck_i),
+        .module_tdo_o   (tdo_jsp),
+        .tdi_i          (tdi_i),
+        .capture_dr_i   (capture_dr_i),
+        .shift_dr_i     (shift_dr_i),
+        .update_dr_i    (update_dr_i),
         .data_register_i(input_shift_reg),
         .debug_select_i (debug_select_i),
         .module_select_i(module_selects[`DBG_TOP_JSP_DEBUG_MODULE]),
         .top_inhibit_o  (module_inhibit[`DBG_TOP_JSP_DEBUG_MODULE]),
         .rst_i          (rst_i),
-
-        // WISHBONE common signals
-        .wb_clk_i(wb_clk_i),
-        .wb_rst_i(wb_rst_i),
-
-        // WISHBONE master interface
-        .wb_adr_i(wb_jsp_adr_i),
-        .wb_dat_o(wb_jsp_dat_o),
-        .wb_dat_i(wb_jsp_dat_i),
-        .wb_cyc_i(wb_jsp_cyc_i),
-        .wb_stb_i(wb_jsp_stb_i),
-        .wb_sel_i(wb_jsp_sel_i),
-        .wb_we_i (wb_jsp_we_i),
-        .wb_ack_o(wb_jsp_ack_o),
-        .wb_cab_i(wb_jsp_cab_i),
-        .wb_err_o(wb_jsp_err_o),
-        .wb_cti_i(wb_jsp_cti_i),
-        .wb_bte_i(wb_jsp_bte_i),
-        .int_o   (int_o)
+        .tl_clk_i(tl_clk_i),
+        .tl_rst_i(tl_rst_i),
+        .tl_a_opcode_i(tl_jsp_a_opcode_i),
+        .tl_a_param_i(tl_jsp_a_param_i),
+        .tl_a_size_i(tl_jsp_a_size_i),
+        .tl_a_source_i(tl_jsp_a_source_i),
+        .tl_a_address_i(tl_jsp_a_address_i),
+        .tl_a_mask_i(tl_jsp_a_mask_i),
+        .tl_a_data_i(tl_jsp_a_data_i),
+        .tl_a_corrupt_i(tl_jsp_a_corrupt_i),
+        .tl_a_valid_i(tl_jsp_a_valid_i),
+        .tl_a_ready_o(tl_jsp_a_ready_o),
+        .tl_d_opcode_o(tl_jsp_d_opcode_o),
+        .tl_d_param_o(tl_jsp_d_param_o),
+        .tl_d_size_o(tl_jsp_d_size_o),
+        .tl_d_source_o(tl_jsp_d_source_o),
+        .tl_d_sink_o(tl_jsp_d_sink_o),
+        .tl_d_denied_o(tl_jsp_d_denied_o),
+        .tl_d_data_o(tl_jsp_d_data_o),
+        .tl_d_corrupt_o(tl_jsp_d_corrupt_o),
+        .tl_d_valid_o(tl_jsp_d_valid_o),
+        .tl_d_ready_i(tl_jsp_d_ready_i),
+        .int_o(int_o)
       );
-    end else begin
+    end else begin : gen_no_jsp
       assign tdo_jsp                                   = 1'b0;
       assign module_inhibit[`DBG_TOP_JSP_DEBUG_MODULE] = 1'b0;
     end
@@ -333,14 +336,13 @@ module peripheral_dbg_pu_or1k_top #(
 
   assign select_inhibit = |module_inhibit;
 
-  // TDO output MUX
-  always @(module_id_reg or tdo_wb or tdo_cpu0 or tdo_cpu1 or tdo_jsp) begin
+  always @(*) begin
     case (module_id_reg)
-      `DBG_TOP_WISHBONE_DEBUG_MODULE: tdo_o <= tdo_wb;
-      `DBG_TOP_CPU0_DEBUG_MODULE:     tdo_o <= tdo_cpu0;
-      `DBG_TOP_CPU1_DEBUG_MODULE:     tdo_o <= tdo_cpu1;
-      `DBG_TOP_JSP_DEBUG_MODULE:      tdo_o <= tdo_jsp;
-      default:                        tdo_o <= 1'b0;
+      `DBG_TOP_TL_DEBUG_MODULE:         tdo_o = tdo_tl;
+      `DBG_TOP_CPU0_DEBUG_MODULE: tdo_o = tdo_cpu0;
+      `DBG_TOP_CPU1_DEBUG_MODULE: tdo_o = tdo_cpu1;
+      `DBG_TOP_JSP_DEBUG_MODULE:  tdo_o = tdo_jsp;
+      default:                    tdo_o = 1'b0;
     endcase
   end
 endmodule

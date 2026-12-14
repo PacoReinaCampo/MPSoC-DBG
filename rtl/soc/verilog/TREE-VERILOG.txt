@@ -29,8 +29,6 @@ code
 │   │   ├── common
 │   │   │   ├── peripheral_dbg_soc_dii_channel_flat.sv
 │   │   │   └── peripheral_dbg_soc_dii_channel.sv
-│   │   ├── msp430
-│   │   │   └── peripheral_dbg_soc_mmsp430_trace_exec.sv
 │   │   ├── or1k
 │   │   │   └── peripheral_dbg_soc_mor1kx_trace_exec.sv
 │   │   └── riscv
@@ -39,8 +37,6 @@ code
 │   │   ├── ctm
 │   │   │   ├── common
 │   │   │   │   └── peripheral_dbg_soc_osd_ctm.sv
-│   │   │   ├── msp430
-│   │   │   │   └── peripheral_dbg_soc_osd_ctm_mmsp430.sv
 │   │   │   ├── or1k
 │   │   │   │   └── peripheral_dbg_soc_osd_ctm_mor1kx.sv
 │   │   │   └── riscv
@@ -48,8 +44,11 @@ code
 │   │   ├── dem_uart
 │   │   │   ├── peripheral_dbg_soc_osd_dem_uart_16550.sv
 │   │   │   ├── peripheral_dbg_soc_osd_dem_uart_ahb4.sv
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_apb4.sv
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_axi4.sv
 │   │   │   ├── peripheral_dbg_soc_osd_dem_uart_bb.sv
 │   │   │   ├── peripheral_dbg_soc_osd_dem_uart.sv
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_tl.sv
 │   │   │   └── peripheral_dbg_soc_osd_dem_uart_wb.sv
 │   │   ├── him
 │   │   │   └── peripheral_dbg_soc_osd_him.sv
@@ -85,9 +84,6 @@ code
 │   │   └── stm
 │   │       ├── common
 │   │       │   └── peripheral_dbg_soc_osd_stm.sv
-│   │       ├── msp430
-│   │       │   └── mmsp430
-│   │       │       └── peripheral_dbg_soc_osd_stm_mmsp430.sv
 │   │       ├── or1k
 │   │       │   └── mor1kx
 │   │       │       └── peripheral_dbg_soc_osd_stm_mor1kx.sv
@@ -100,4 +96,4 @@ code
     ├── peripheral_dbg_pu_pkg.sv
     └── peripheral_dbg_soc_pkg.sv
 
-40 directories, 60 files
+36 directories, 60 files

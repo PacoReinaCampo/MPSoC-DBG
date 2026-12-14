@@ -71,7 +71,7 @@ module peripheral_dbg_soc_dii_buffer #(
   logic                   reg_out_valid;
 
   logic                   flit_in_fire;
-  logic                   lit_out_fire;
+  logic                   flit_out_fire;
 
   assign flit_in_ready = (rp != BUF_SIZE - 1) || !reg_out_valid;
   assign flit_in_fire  = flit_in.valid && flit_in_ready;
@@ -99,7 +99,7 @@ module peripheral_dbg_soc_dii_buffer #(
 
   always @(posedge clk) begin
     if (flit_in_fire) begin
-      data <= {data, flit_in};
+      data <= {data[BUF_SIZE-2:0], flit_in};
     end
   end
 
@@ -111,7 +111,7 @@ module peripheral_dbg_soc_dii_buffer #(
         if (rst) begin
           data_last_buf <= 0;
         end else if (flit_in_fire) begin
-          data_last_buf <= {data_last_buf, flit_in.last && flit_in.valid};
+          data_last_buf <= {data_last_buf[BUF_SIZE-2:0], flit_in.last && flit_in.valid};
         end
       end
 

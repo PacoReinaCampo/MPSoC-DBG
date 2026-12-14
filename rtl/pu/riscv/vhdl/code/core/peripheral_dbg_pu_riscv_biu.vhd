@@ -61,9 +61,9 @@ entity peripheral_dbg_pu_riscv_biu is
     tck_i        : in  std_logic;
     tlr_i        : in  std_logic;
     cpu_select_i : in  std_logic_vector(3 downto 0);
-    data_i       : in  std_logic_vector(CPU_ADDR_WIDTH-1 downto 0);  -- Assume short words are in UPPER order bits!
+    data_i       : in  std_logic_vector(CPU_DATA_WIDTH-1 downto 0);  -- Assume short words are in UPPER order bits!
     data_o       : out std_logic_vector(CPU_DATA_WIDTH-1 downto 0);
-    addr_i       : in  std_logic_vector(CPU_DATA_WIDTH-1 downto 0);
+    addr_i       : in  std_logic_vector(CPU_ADDR_WIDTH-1 downto 0);
     strobe_i     : in  std_logic;
     rd_wrn_i     : in  std_logic;
     rdy_o        : out std_logic;
@@ -129,7 +129,7 @@ begin
   -- Module Body
   ------------------------------------------------------------------------------
 
-  valid_selection <= '1' when (unsigned(cpu_select_i) < to_unsigned(X*Y*Z*CORES_PER_TILE, 4)) else '0';
+  valid_selection <= '1' when (to_integer(unsigned(cpu_select_i)) < (X*Y*Z*CORES_PER_TILE)) else '0';
 
   -- TCK clock domain
   -- There is no FSM here, just signal latching and clock
@@ -139,8 +139,8 @@ begin
   processing_0 : process (tck_i, tlr_i)
   begin
     if (tlr_i = '1') then
-      addr_reg    <= X"0";
-      data_in_reg <= X"0";
+      addr_reg    <= (others => '0');
+      data_in_reg <= (others => '0');
       wr_reg      <= '0';
     elsif (rising_edge(tck_i)) then
       if (strobe_i = '1' and rdy_sgn = '1') then
@@ -196,9 +196,9 @@ begin
     generating_1 : for j in 0 to Y - 1 generate
       generating_2 : for k in 0 to Z - 1 generate
         generating_3 : for t in 0 to CORES_PER_TILE - 1 generate
-          processing_3 : process (cpu_select_i)
+          processing_3 : process (cpu_select_i, data_in_reg, wr_reg, addr_reg, cpu_stb_int)
           begin
-            if (unsigned(cpu_select_i) = to_unsigned(i*j*k*t, 4)) then
+            if (to_integer(unsigned(cpu_select_i)) = (((i*Y + j)*Z + k)*CORES_PER_TILE + t)) then
               cpu_data_o(i, j, k)(t) <= data_in_reg;
               cpu_we_o(i, j, k)(t)   <= wr_reg;
               cpu_addr_o(i, j, k)(t) <= addr_reg;
@@ -215,23 +215,23 @@ begin
     end generate;
   end generate;
 
-  generating_4 : for i in 0 to X - 1 generate
-    generating_5 : for j in 0 to Y - 1 generate
-      generating_6 : for k in 0 to Z - 1 generate
-        generating_7 : for t in 0 to CORES_PER_TILE - 1 generate
-          processing_4 : process (cpu_select_i)
-          begin
-            cpu_data_int <= (others => '0');
-            cpu_ack_int  <= '0';
-            if (unsigned(cpu_select_i) = to_unsigned(i*j*k*t, 4)) then
+  processing_4 : process (cpu_select_i, cpu_data_i, cpu_ack_i)
+  begin
+    cpu_data_int <= (others => '0');
+    cpu_ack_int  <= '0';
+    for i in 0 to X - 1 loop
+      for j in 0 to Y - 1 loop
+        for k in 0 to Z - 1 loop
+          for t in 0 to CORES_PER_TILE - 1 loop
+            if (to_integer(unsigned(cpu_select_i)) = (((i*Y + j)*Z + k)*CORES_PER_TILE + t)) then
               cpu_data_int <= cpu_data_i(i, j, k)(t);
               cpu_ack_int  <= cpu_ack_i(i, j, k)(t);
             end if;
-          end process;
-        end generate;
-      end generate;
-    end generate;
-  end generate;
+          end loop;
+        end loop;
+      end loop;
+    end loop;
+  end process;
 
   -- CPU clock domain
 
@@ -255,7 +255,7 @@ begin
   processing_6 : process (cpu_clk_i, cpu_rstn_i)
   begin
     if (cpu_rstn_i = '0') then
-      data_out_reg <= X"0";
+      data_out_reg <= (others => '0');
     elsif (rising_edge(cpu_clk_i)) then
       if (data_o_en = '1') then
         data_out_reg <= cpu_data_int;
@@ -323,8 +323,9 @@ begin
           cpu_stb_int <= '1';
           if (cpu_ack_int = '1') then
             rdy_sync_en <= '1';
-          elsif (cpu_ack_int = '1' and wr_reg = '0') then  -- latch read data
-            data_o_en <= '1';
+            if (wr_reg = '0') then  -- latch read data
+              data_o_en <= '1';
+            end if;
           end if;
         end if;
       when STATE_TRANSFER =>

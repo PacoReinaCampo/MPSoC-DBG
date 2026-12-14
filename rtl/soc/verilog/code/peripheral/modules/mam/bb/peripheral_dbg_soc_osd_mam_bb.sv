@@ -41,40 +41,37 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_mam_bb #(
-  parameter DATA_WIDTH = 16,  // in bits, must be multiple of 16
-  parameter ADDR_WIDTH = 32,
-
-  parameter MAX_PKT_LEN = 'x,
-  parameter REGIONS     = 1,
-  parameter MEM_SIZE0   = 'x,
-  parameter BASE_ADDR0  = 'x,
-  parameter MEM_SIZE1   = 'x,
-  parameter BASE_ADDR1  = 'x,
-  parameter MEM_SIZE2   = 'x,
-  parameter BASE_ADDR2  = 'x,
-  parameter MEM_SIZE3   = 'x,
-  parameter BASE_ADDR3  = 'x,
-  parameter MEM_SIZE4   = 'x,
-  parameter BASE_ADDR4  = 'x,
-  parameter MEM_SIZE5   = 'x,
-  parameter BASE_ADDR5  = 'x,
-  parameter MEM_SIZE6   = 'x,
-  parameter BASE_ADDR6  = 'x,
-  parameter MEM_SIZE7   = 'x,
-  parameter BASE_ADDR7  = 'x,
-
-  // Byte select width
-  localparam SW = (DATA_WIDTH == 32) ? 4 : (DATA_WIDTH == 16) ? 2 : (DATA_WIDTH == 8) ? 1 : 'hx
+  parameter  DATA_WIDTH  = 32,
+  parameter  ADDR_WIDTH  = 32,
+  parameter  MAX_PKT_LEN = 12,
+  parameter  REGIONS     = 1,
+  parameter  MEM_SIZE0   = 0,
+  parameter  BASE_ADDR0  = 0,
+  parameter  MEM_SIZE1   = 0,
+  parameter  BASE_ADDR1  = 0,
+  parameter  MEM_SIZE2   = 0,
+  parameter  BASE_ADDR2  = 0,
+  parameter  MEM_SIZE3   = 0,
+  parameter  BASE_ADDR3  = 0,
+  parameter  MEM_SIZE4   = 0,
+  parameter  BASE_ADDR4  = 0,
+  parameter  MEM_SIZE5   = 0,
+  parameter  BASE_ADDR5  = 0,
+  parameter  MEM_SIZE6   = 0,
+  parameter  BASE_ADDR6  = 0,
+  parameter  MEM_SIZE7   = 0,
+  parameter  BASE_ADDR7  = 0,
+  localparam SW          = DATA_WIDTH / 8
 ) (
-  input clk_i,
-  input rst_i,
+  input                   clk_i,
+  input                   rst_i,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  input  dii_flit         debug_in,
+  output dii_flit         debug_out,
+  output                  debug_in_ready,
+  input                   debug_out_ready,
 
-  input [15:0] id,
+  input  [          15:0] id,
 
   output [ADDR_WIDTH-1:0] addr_o,
   output [DATA_WIDTH-1:0] din_o,
@@ -83,28 +80,27 @@ module peripheral_dbg_soc_osd_mam_bb #(
   input  [DATA_WIDTH-1:0] dout_i
 );
 
-  logic                    req_valid;
-  logic                    req_ready;
-  logic                    req_we;
-  logic [ADDR_WIDTH  -1:0] req_addr;
-  logic                    req_burst;
-  logic [            12:0] req_beats;
-  logic                    req_sync;
+  logic                  req_valid;
+  logic                  req_ready;
+  logic                  req_we;
+  logic [ADDR_WIDTH-1:0] req_addr;
+  logic                  req_burst;
+  logic [          12:0] req_beats;
+  logic                  req_sync;
 
-  logic                    write_valid;
-  logic [DATA_WIDTH  -1:0] write_data;
-  logic [DATA_WIDTH/8-1:0] write_strb;
-  logic                    write_ready;
-  logic                    write_complete;
+  logic                  write_valid;
+  logic [DATA_WIDTH-1:0] write_data;
+  logic [SW        -1:0] write_strb;
+  logic                  write_ready;
+  logic                  write_complete;
 
-  logic                    read_valid;
-  logic [DATA_WIDTH  -1:0] read_data;
-  logic                    read_ready;
+  logic                  read_valid;
+  logic [DATA_WIDTH-1:0] read_data;
+  logic                  read_ready;
 
   peripheral_dbg_soc_osd_mam #(
-    .DATA_WIDTH(DATA_WIDTH),
-    .ADDR_WIDTH(ADDR_WIDTH),
-
+    .DATA_WIDTH (DATA_WIDTH),
+    .ADDR_WIDTH (ADDR_WIDTH),
     .MAX_PKT_LEN(MAX_PKT_LEN),
     .REGIONS    (REGIONS),
     .BASE_ADDR0 (BASE_ADDR0),

@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              TileLink Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -43,40 +43,24 @@
 `include "peripheral_dbg_pu_or1k_defines.sv"
 
 module peripheral_dbg_pu_or1k_status_reg (
-  input [`DBG_OR1K_STATUS_LEN - 1:0] data_i,
+  input  [`DBG_OR1K_STATUS_LEN-1:0] data_i,
+  input                             we_i,
+  input                             tck_i,
+  input                             bp_i,
+  input                             rst_i,
+  input                             cpu_clk_i,
 
-  input we_i,
-  input tck_i,
-  input bp_i,
-  input rst_i,
-  input cpu_clk_i,
+  output                            cpu_stall_o,
+  output reg                        cpu_rst_o,
 
-  output     cpu_stall_o,
-  output reg cpu_rst_o,
-
-  output [`DBG_OR1K_STATUS_LEN - 1:0] ctrl_reg_o
+  output [`DBG_OR1K_STATUS_LEN-1:0] ctrl_reg_o
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
-  reg        cpu_reset;
-  wire [2:1] cpu_op_out;
-
+  reg cpu_reset;
   reg stall_bp, stall_bp_csff, stall_bp_tck;
   reg stall_reg, stall_reg_csff, stall_reg_cpu;
   reg cpu_reset_csff;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Breakpoint is latched and synchronized. Stall is set and latched.
-  // This is done in the CPU clock domain, because the JTAG clock (TCK) is
-  // irregular.  By only allowing bp_i to set (but not reset) the stall_bp
-  // signal, we insure that the CPU will remain in the stalled state until
-  // the debug host can read the state.
   always @(posedge cpu_clk_i or posedge rst_i) begin
     if (rst_i) begin
       stall_bp <= 1'b0;
@@ -87,7 +71,6 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  // Synchronizing
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       stall_bp_csff <= 1'b0;
@@ -108,14 +91,8 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  // bp_i forces a stall immediately on a breakpoint
-  // stall_bp holds the stall until the debug host acts
-  // stall_reg_cpu allows the debug host to control a stall.
   assign cpu_stall_o = bp_i | stall_bp | stall_reg_cpu;
 
-  // Writing data to the control registers (stall)
-  // This can be set either by the debug host, or by
-  // a CPU breakpoint.  It can only be cleared by the host.
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       stall_reg <= 1'b0;
@@ -126,7 +103,6 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  // Writing data to the control registers (reset)
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       cpu_reset <= 1'b0;
@@ -135,7 +111,6 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  // Synchronizing signals from registers
   always @(posedge cpu_clk_i or posedge rst_i) begin
     if (rst_i) begin
       cpu_reset_csff <= 1'b0;
@@ -146,6 +121,5 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  // Value for read back
   assign ctrl_reg_o = {cpu_reset, stall_reg};
 endmodule

@@ -39,10 +39,10 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 import peripheral_dbg_soc_dii_channel::dii_flit;
-import opensocdebug::peripheral_dbg_soc_mriscv_trace_exec;
+import peripheral_dbg_soc_mriscv_trace_exec_pkg::peripheral_dbg_soc_mriscv_trace_exec;
 
 module peripheral_dbg_soc_osd_ctm_mriscv #(
-  parameter MAX_PKT_LEN = 'hx
+  parameter MAX_PKT_LEN = 12
 ) (
   input clk,
   input rst,

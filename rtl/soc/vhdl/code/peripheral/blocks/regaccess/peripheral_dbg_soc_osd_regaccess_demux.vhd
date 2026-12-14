@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,148 +35,146 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-
-use work.peripheral_dbg_pu_pkg.all;
+use work.peripheral_dbg_soc_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_osd_regaccess_demux is
-  generic (
-    XLEN : integer := 64
-    );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    in_last  : in  std_logic;
-    in_valid : in  std_logic;
-    in_ready : out std_logic;
-
-    out_reg_data  : out std_logic_vector(XLEN-1 downto 0);
-    out_reg_last  : out std_logic;
-    out_reg_valid : out std_logic;
-    out_reg_ready : in  std_logic;
-
-    out_bypass_data  : out std_logic_vector(XLEN-1 downto 0);
-    out_bypass_last  : out std_logic;
-    out_bypass_valid : out std_logic;
-    out_bypass_ready : in  std_logic
-    );
-end peripheral_dbg_soc_osd_regaccess_demux;
+    clk          : in  std_logic;
+    rst          : in  std_logic;
+    in_reg       : in  dii_flit;
+    in_reg_ready : out std_logic;
+    out_reg      : out dii_flit;
+    out_reg_ready: in  std_logic;
+    out_bypass      : out dii_flit;
+    out_bypass_ready: in  std_logic
+  );
+end entity peripheral_dbg_soc_osd_regaccess_demux;
 
 architecture rtl of peripheral_dbg_soc_osd_regaccess_demux is
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal buf_reg_data  : std_logic_matrix(2 downto 0)(XLEN-1 downto 0);
-  signal buf_reg_last  : std_logic_vector(2 downto 0);
-  signal buf_reg_valid : std_logic_vector(2 downto 0);
-
-  signal buf_reg_is_regaccess : std_logic_vector(2 downto 0);
-  signal buf_reg_is_bypass    : std_logic_vector(2 downto 0);
-
-  signal do_tag, mark_bypass, mark_regaccess : std_logic;
-
-  signal pkg_is_bypass, pkg_is_regaccess : std_logic;
-
-  signal keep_1, keep_2 : std_logic;
-
-  signal no_buf_entry_is_tagged : std_logic;
-
-  signal in_ready_sgn : std_logic;
+  type state_t is (STATE_DEST, STATE_SRC, STATE_FLAGS, STATE_REG, STATE_BYPASS);
+  signal state     : state_t;
+  signal flit_dest : dii_flit;
+  signal flit_src  : dii_flit;
+  signal flit_flags: dii_flit;
+  signal hdr_cnt   : integer range 0 to 3;
+  signal is_reg    : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  do_tag <= buf_reg_valid(2) and buf_reg_valid(1) and buf_reg_valid(0) and (not buf_reg_is_regaccess(2) and not buf_reg_is_bypass(2)) and (not buf_reg_is_regaccess(1) and not buf_reg_is_bypass(1)) and (not buf_reg_is_regaccess(0) and not buf_reg_is_bypass(0));
 
-  mark_bypass    <= do_tag and to_stdlogic(buf_reg_data(0)(15 downto 14) /= "00");
-  mark_regaccess <= do_tag and to_stdlogic(buf_reg_data(0)(15 downto 14) = "00");
-
-  processing_0 : process (clk)
+  p_seq : process (clk)
   begin
-    if (rising_edge(clk)) then
+    if rising_edge(clk) then
       if (rst = '1') then
-        pkg_is_bypass    <= '0';
-        pkg_is_regaccess <= '0';
+        state      <= STATE_DEST;
+        flit_dest  <= DII_FLIT_ZERO;
+        flit_src   <= DII_FLIT_ZERO;
+        flit_flags <= DII_FLIT_ZERO;
+        hdr_cnt    <= 0;
+        is_reg     <= '0';
       else
-        pkg_is_bypass    <= (pkg_is_bypass or mark_bypass) and not (in_last and in_valid and in_ready_sgn) and not (buf_reg_last(0) and buf_reg_valid(0));
-        pkg_is_regaccess <= (pkg_is_regaccess or mark_regaccess) and not (in_last and in_valid and in_ready_sgn) and not (buf_reg_last(0) and buf_reg_valid(0));
+        case state is
+          when STATE_DEST =>
+            if (in_reg.valid = '1') then
+              flit_dest <= in_reg;
+              if (in_reg.last = '1') then
+                state <= STATE_DEST;
+              else
+                state <= STATE_SRC;
+              end if;
+            end if;
+          when STATE_SRC =>
+            if (in_reg.valid = '1') then
+              flit_src <= in_reg;
+              if (in_reg.last = '1') then
+                state <= STATE_DEST;
+              else
+                state <= STATE_FLAGS;
+              end if;
+            end if;
+          when STATE_FLAGS =>
+            if (in_reg.valid = '1') then
+              flit_flags <= in_reg;
+              hdr_cnt    <= 0;
+              if (in_reg.data(15 downto 14) = TYPE_REG) then
+                is_reg <= '1';
+                state  <= STATE_REG;
+              else
+                is_reg <= '0';
+                state  <= STATE_BYPASS;
+              end if;
+            end if;
+          when STATE_REG =>
+            if (out_reg_ready = '1') then
+              if (hdr_cnt < 2) then
+                hdr_cnt <= hdr_cnt + 1;
+              elsif (hdr_cnt = 2) then
+                if (flit_flags.last = '1') then
+                  state <= STATE_DEST;
+                else
+                  hdr_cnt <= 3;
+                end if;
+              elsif (in_reg.valid = '1' and in_reg.last = '1') then
+                state <= STATE_DEST;
+              end if;
+            end if;
+          when STATE_BYPASS =>
+            if (out_bypass_ready = '1') then
+              if (hdr_cnt < 2) then
+                hdr_cnt <= hdr_cnt + 1;
+              elsif (hdr_cnt = 2) then
+                if (flit_flags.last = '1') then
+                  state <= STATE_DEST;
+                else
+                  hdr_cnt <= 3;
+                end if;
+              elsif (in_reg.valid = '1' and in_reg.last = '1') then
+                state <= STATE_DEST;
+              end if;
+            end if;
+        end case;
       end if;
     end if;
   end process;
 
-  keep_1 <= not do_tag and buf_reg_valid(1) and not (buf_reg_is_bypass(1) or buf_reg_is_regaccess(1)) and keep_2;
-  keep_2 <= not do_tag and buf_reg_valid(2) and not (buf_reg_is_bypass(2) or buf_reg_is_regaccess(2));
-
-  processing_1 : process (clk)
+  p_comb : process (state, hdr_cnt, flit_dest, flit_src, flit_flags, in_reg, out_reg_ready, out_bypass_ready)
   begin
-    if (rising_edge(clk)) then
-      if (rst = '1') then
-        buf_reg_valid(0)        <= '0';
-        buf_reg_is_regaccess(0) <= '0';
-        buf_reg_is_bypass(0)    <= '0';
+    in_reg_ready <= '0';
+    out_reg      <= DII_FLIT_ZERO;
+    out_bypass   <= DII_FLIT_ZERO;
 
-        buf_reg_valid(1)        <= '0';
-        buf_reg_is_regaccess(1) <= '0';
-        buf_reg_is_bypass(1)    <= '0';
-
-        buf_reg_valid(2)        <= '0';
-        buf_reg_is_regaccess(2) <= '0';
-        buf_reg_is_bypass(2)    <= '0';
-      elsif (in_ready_sgn = '1') then
-        buf_reg_data(0)  <= in_data;
-        buf_reg_last(0)  <= in_last;
-        buf_reg_valid(0) <= in_valid and in_ready_sgn;
-        if (buf_reg_valid(0) = '1' and buf_reg_last(0) = '0') then
-          buf_reg_is_regaccess(0) <= pkg_is_regaccess or mark_regaccess;
-          buf_reg_is_bypass(0)    <= pkg_is_bypass or mark_bypass;
+    case state is
+      when STATE_DEST | STATE_SRC | STATE_FLAGS =>
+        in_reg_ready <= '1';
+      when STATE_REG =>
+        if (hdr_cnt = 0) then
+          out_reg <= flit_dest;
+        elsif (hdr_cnt = 1) then
+          out_reg <= flit_src;
+        elsif (hdr_cnt = 2) then
+          out_reg <= flit_flags;
         else
-          buf_reg_is_regaccess(0) <= pkg_is_regaccess;
-          buf_reg_is_bypass(0)    <= pkg_is_bypass;
+          out_reg      <= in_reg;
+          in_reg_ready <= out_reg_ready;
         end if;
-        if (keep_1 = '0') then
-          buf_reg_data(1)         <= buf_reg_data(0);
-          buf_reg_last(1)         <= buf_reg_last(0);
-          buf_reg_valid(1)        <= buf_reg_valid(0);
-          buf_reg_is_regaccess(1) <= buf_reg_is_regaccess(0) or mark_regaccess;
-          buf_reg_is_bypass(1)    <= buf_reg_is_bypass(0) or mark_bypass;
+      when STATE_BYPASS =>
+        if (hdr_cnt = 0) then
+          out_bypass <= flit_dest;
+        elsif (hdr_cnt = 1) then
+          out_bypass <= flit_src;
+        elsif (hdr_cnt = 2) then
+          out_bypass <= flit_flags;
         else
-          buf_reg_is_regaccess(1) <= buf_reg_is_regaccess(1) or mark_regaccess;
-          buf_reg_is_bypass(1)    <= buf_reg_is_bypass(1) or mark_bypass;
+          out_bypass   <= in_reg;
+          in_reg_ready <= out_bypass_ready;
         end if;
-        if (keep_2 = '0') then
-          buf_reg_data(2)         <= buf_reg_data(1);
-          buf_reg_last(2)         <= buf_reg_last(1);
-          buf_reg_valid(2)        <= buf_reg_valid(1);
-          buf_reg_is_regaccess(2) <= buf_reg_is_regaccess(1) or mark_regaccess;
-          buf_reg_is_bypass(2)    <= buf_reg_is_bypass(1) or mark_bypass;
-        else
-          buf_reg_is_regaccess(2) <= buf_reg_is_regaccess(2) or mark_regaccess;
-          buf_reg_is_bypass(2)    <= buf_reg_is_bypass(2) or mark_bypass;
-        end if;
-      end if;
-    end if;
+    end case;
   end process;
 
-  -- Output data
-  out_reg_data  <= buf_reg_data(2);
-  out_reg_last  <= buf_reg_last(2);
-  out_reg_valid <= buf_reg_valid(2) and (buf_reg_is_regaccess(2) or mark_regaccess);
-
-  out_bypass_data  <= buf_reg_data(2);
-  out_bypass_last  <= buf_reg_last(2);
-  out_bypass_valid <= buf_reg_valid(2) and (buf_reg_is_bypass(2) or mark_bypass);
-
-  no_buf_entry_is_tagged <= not do_tag and not ((reduce_or(buf_reg_is_regaccess)) or reduce_or(buf_reg_is_bypass));
-
-  in_ready_sgn <= (out_bypass_ready and out_reg_ready) or (out_bypass_ready and (buf_reg_is_bypass(2) or mark_bypass)) or (out_reg_ready and (buf_reg_is_regaccess(2) or mark_regaccess)) or no_buf_entry_is_tagged;
-
-  in_ready <= in_ready_sgn;
-end rtl;
+end architecture rtl;

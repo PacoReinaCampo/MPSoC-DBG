@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,98 +35,89 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Philipp Wagner <philipp.wagner@tum.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
-use work.peripheral_dbg_pu_pkg.all;
+use work.peripheral_dbg_soc_pkg.all;
 
 entity peripheral_dbg_soc_osd_fifo is
   generic (
-    WIDTH : integer := 64;
-    DEPTH : integer := 8
-    );
+    WIDTH : integer := 16;
+    DEPTH : integer := 4
+  );
   port (
-    clk : in std_ulogic;
-    rst : in std_ulogic;
-
-    in_data  : in  std_ulogic_vector(WIDTH-1 downto 0);
-    in_valid : in  std_ulogic;
-    in_ready : out std_ulogic;
-
-    out_data  : out std_ulogic_vector(WIDTH-1 downto 0);
-    out_valid : out std_ulogic;
-    out_ready : in  std_ulogic
-    );
-end peripheral_dbg_soc_osd_fifo;
+    clk       : in  std_logic;
+    rst       : in  std_logic;
+    in_data   : in  std_logic_vector(WIDTH-1 downto 0);
+    in_valid  : in  std_logic;
+    in_ready  : out std_logic;
+    out_data  : out std_logic_vector(WIDTH-1 downto 0);
+    out_valid : out std_logic;
+    out_ready : in  std_logic
+  );
+end entity peripheral_dbg_soc_osd_fifo;
 
 architecture rtl of peripheral_dbg_soc_osd_fifo is
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
+  type mem_t is array (0 to DEPTH-1) of std_logic_vector(WIDTH-1 downto 0);
+  constant PTR_W : integer := max_int(1, clog2(DEPTH));
+  constant CNT_W : integer := clog2(DEPTH + 1);
 
-  -- Signals for fifo
-  signal fifo_data     : std_logic_matrix(DEPTH-1 downto 0)(WIDTH-1 downto 0);  -- actual fifo
-  signal nxt_fifo_data : std_logic_matrix(DEPTH-1 downto 0)(WIDTH-1 downto 0);
-
-  signal fifo_write_ptr : std_ulogic_vector(DEPTH downto 0);
-
-  signal pop  : std_ulogic;
-  signal push : std_ulogic;
+  signal mem      : mem_t;
+  signal wr_ptr   : unsigned(PTR_W-1 downto 0);
+  signal rd_ptr   : unsigned(PTR_W-1 downto 0);
+  signal count    : unsigned(CNT_W-1 downto 0);
+  signal push     : std_logic;
+  signal pop      : std_logic;
+  signal in_rdy   : std_logic;
+  signal out_vld  : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  pop  <= not fifo_write_ptr(0) and out_ready;
-  push <= in_valid and not fifo_write_ptr(DEPTH);
 
-  out_data  <= fifo_data(0);
-  out_valid <= not fifo_write_ptr(0);
+  in_rdy    <= '1' when (count < to_unsigned(DEPTH, CNT_W)) else '0';
+  out_vld   <= '1' when (count > 0) else '0';
+  in_ready  <= in_rdy;
+  out_valid <= out_vld;
+  out_data  <= mem(to_integer(rd_ptr));
 
-  in_ready <= not fifo_write_ptr(DEPTH);
+  push <= in_valid and in_rdy;
+  pop  <= out_vld and out_ready;
 
-  processing_0 : process (clk)
+  p_fifo : process (clk)
   begin
-    if (rising_edge(clk)) then
+    if rising_edge(clk) then
       if (rst = '1') then
-        fifo_write_ptr <= std_ulogic_vector(to_unsigned(1, DEPTH+1));
-      elsif (push = '1' and pop = '0') then
-        fifo_write_ptr <= std_ulogic_vector(unsigned(fifo_write_ptr) sll 1);
-      elsif (push = '0' and pop = '1') then
-        fifo_write_ptr <= std_ulogic_vector(unsigned(fifo_write_ptr) srl 1);
-      end if;
-    end if;
-  end process;
-
-  processing_1 : process(pop, push, fifo_write_ptr, fifo_data, in_data)
-  begin
-    for i in 0 to DEPTH - 1 loop
-      if (pop = '1') then
-        if (push = '1' and fifo_write_ptr(i+1) = '1') then
-          nxt_fifo_data(i) <= in_data;
-        elsif (i < DEPTH-1) then
-          nxt_fifo_data(i) <= fifo_data(i+1);
-        else
-          nxt_fifo_data(i) <= fifo_data(i);
-        end if;
-      elsif (push = '1' and fifo_write_ptr(i) = '1') then
-        nxt_fifo_data(i) <= in_data;
+        wr_ptr <= (others => '0');
+        rd_ptr <= (others => '0');
+        count  <= (others => '0');
       else
-        nxt_fifo_data(i) <= fifo_data(i);
-      end if;
-    end loop;
-  end process;
+        if (push = '1') then
+          mem(to_integer(wr_ptr)) <= in_data;
+          if (to_integer(wr_ptr) = DEPTH - 1) then
+            wr_ptr <= (others => '0');
+          else
+            wr_ptr <= wr_ptr + 1;
+          end if;
+        end if;
 
-  processing_2 : process (clk)
-  begin
-    if (rising_edge(clk)) then
-      for i in 0 to DEPTH - 1 loop
-        fifo_data(i) <= nxt_fifo_data(i);
-      end loop;
+        if (pop = '1') then
+          if (to_integer(rd_ptr) = DEPTH - 1) then
+            rd_ptr <= (others => '0');
+          else
+            rd_ptr <= rd_ptr + 1;
+          end if;
+        end if;
+
+        if (push = '1' and pop = '0') then
+          count <= count + 1;
+        elsif (push = '0' and pop = '1') then
+          count <= count - 1;
+        end if;
+      end if;
     end if;
   end process;
-end rtl;
+
+end architecture rtl;

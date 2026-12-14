@@ -102,8 +102,8 @@ module peripheral_dbg_pu_riscv_status_reg #(
   // Synchronizing
   always @(posedge tck_i, posedge tlr_i) begin
     if (tlr_i) begin
-      stall_bp_csff <= 'h0;
-      stall_bp_tck  <= 'h0;
+      stall_bp_csff <= '0;
+      stall_bp_tck  <= '0;
     end else begin
       stall_bp_csff <= stall_bp;
       stall_bp_tck  <= stall_bp_csff;
@@ -112,8 +112,8 @@ module peripheral_dbg_pu_riscv_status_reg #(
 
   always @(posedge cpu_clk_i, negedge cpu_rstn_i) begin
     if (!cpu_rstn_i) begin
-      stall_reg_csff <= 'h0;
-      stall_reg_cpu  <= 'h0;
+      stall_reg_csff <= '0;
+      stall_reg_cpu  <= '0;
     end else begin
       stall_reg_csff <= stall_reg;
       stall_reg_cpu  <= stall_reg_csff;

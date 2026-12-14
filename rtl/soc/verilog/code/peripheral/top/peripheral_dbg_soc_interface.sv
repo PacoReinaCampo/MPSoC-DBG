@@ -42,10 +42,10 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_interface #(
-  parameter SYSTEM_VENDOR_ID         = 'x,
-  parameter SYSTEM_DEVICE_ID         = 'x,
+  parameter SYSTEM_VENDOR_ID         = 0,
+  parameter SYSTEM_DEVICE_ID         = 0,
   parameter NUM_MODULES              = 0,
-  parameter MAX_PKT_LEN              = 'x,
+  parameter MAX_PKT_LEN              = 12,
   parameter SUBNET_BITS              = 6,
   parameter LOCAL_SUBNET             = 0,
   parameter DEBUG_ROUTER_BUFFER_SIZE = 4
@@ -54,8 +54,13 @@ module peripheral_dbg_soc_interface #(
   input rst,
 
   // GLIP host connection
-  soc_glip_channel.slave  glip_in,
-  soc_glip_channel.master glip_out,
+  input  [15:0] glip_in_data,
+  input         glip_in_valid,
+  output        glip_in_ready,
+
+  output [15:0] glip_out_data,
+  output        glip_out_valid,
+  input         glip_out_ready,
 
   // ring connection
   output dii_flit [1:0] ring_out,
@@ -131,14 +136,18 @@ module peripheral_dbg_soc_interface #(
   peripheral_dbg_soc_osd_him #(
     .MAX_PKT_LEN(MAX_PKT_LEN)
   ) u_him (
-    .clk          (clk),
-    .rst          (rst),
-    .glip_in      (glip_in),
-    .glip_out     (glip_out),
-    .dii_out      (him_debug_out),
-    .dii_out_ready(him_debug_out_ready),
-    .dii_in       (him_debug_in),
-    .dii_in_ready (him_debug_in_ready)
+    .clk           (clk),
+    .rst           (rst),
+    .glip_in_data  (glip_in_data),
+    .glip_in_valid (glip_in_valid),
+    .glip_in_ready (glip_in_ready),
+    .glip_out_data (glip_out_data),
+    .glip_out_valid(glip_out_valid),
+    .glip_out_ready(glip_out_ready),
+    .dii_out       (him_debug_out),
+    .dii_out_ready (him_debug_out_ready),
+    .dii_in        (him_debug_in),
+    .dii_in_ready  (him_debug_in_ready)
   );
 
   // Subnet Control Module
@@ -146,7 +155,8 @@ module peripheral_dbg_soc_interface #(
   peripheral_dbg_soc_osd_scm #(
     .SYSTEM_VENDOR_ID(SYSTEM_VENDOR_ID),
     .SYSTEM_DEVICE_ID(SYSTEM_DEVICE_ID),
-    .NUM_MOD         (NUM_MODULES)
+    .NUM_MOD         (NUM_MODULES),
+    .MAX_PKT_LEN     (MAX_PKT_LEN)
   ) u_scm (
     .clk(clk),
     .rst(rst),

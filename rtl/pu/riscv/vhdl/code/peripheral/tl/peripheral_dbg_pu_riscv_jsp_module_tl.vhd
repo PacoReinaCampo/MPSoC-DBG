@@ -10,11 +10,10 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug Interface                                               --
+--              TileLink Bus Interface                          --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -43,90 +42,86 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
 use work.peripheral_dbg_pu_riscv_pkg.all;
 
 entity peripheral_dbg_pu_riscv_jsp_module_tl is
   generic (
     DBG_JSP_DATAREG_LEN : integer := 64
-    );
+  );
   port (
-    rst_i : in std_logic;
+    rst_i           : in  std_logic;
 
     -- JTAG signals
-    tck_i        : in  std_logic;
-    tdi_i        : in  std_logic;
-    module_tdo_o : out std_logic;
+    tck_i           : in  std_logic;
+    tdi_i           : in  std_logic;
+    module_tdo_o    : out std_logic;
 
     -- TAP states
-    capture_dr_i : in std_logic;
-    shift_dr_i   : in std_logic;
-    update_dr_i  : in std_logic;
+    capture_dr_i    : in  std_logic;
+    shift_dr_i      : in  std_logic;
+    update_dr_i     : in  std_logic;
 
-    -- the data register is at top level, shared between all modules
     data_register_i : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
     module_select_i : in  std_logic;
     top_inhibit_o   : out std_logic;
 
-    -- AMBA APB interface
-    PRESETn : in std_logic;
-    PCLK    : in std_logic;
-
-    PSEL    : in  std_logic;
-    PENABLE : in  std_logic;
-    PWRITE  : in  std_logic;
-    PADDR   : in  std_logic_vector(2 downto 0);
-    PWDATA  : in  std_logic_vector(7 downto 0);
-    PRDATA  : out std_logic_vector(7 downto 0);
-    PREADY  : out std_logic;
-    PSLVERR : out std_logic;
-
-    int_o : out std_logic
-    );
-end peripheral_dbg_pu_riscv_jsp_module_tl;
+    -- TileLink Bus Interface JSP slave
+    tl_clk_i         : in  std_logic;
+    tl_rst_i         : in  std_logic;
+    tl_a_opcode_i    : in  std_logic_vector(2 downto 0);
+    tl_a_param_i     : in  std_logic_vector(2 downto 0);
+    tl_a_size_i      : in  std_logic_vector(1 downto 0);
+    tl_a_source_i    : in  std_logic_vector(3 downto 0);
+    tl_a_address_i   : in  std_logic_vector(2 downto 0);
+    tl_a_mask_i      : in  std_logic_vector(0 downto 0);
+    tl_a_data_i      : in  std_logic_vector(7 downto 0);
+    tl_a_corrupt_i   : in  std_logic;
+    tl_a_valid_i     : in  std_logic;
+    tl_a_ready_o     : out std_logic;
+    tl_d_opcode_o    : out std_logic_vector(2 downto 0);
+    tl_d_param_o     : out std_logic_vector(1 downto 0);
+    tl_d_size_o      : out std_logic_vector(1 downto 0);
+    tl_d_source_o    : out std_logic_vector(3 downto 0);
+    tl_d_sink_o      : out std_logic;
+    tl_d_denied_o    : out std_logic;
+    tl_d_data_o      : out std_logic_vector(7 downto 0);
+    tl_d_corrupt_o   : out std_logic;
+    tl_d_valid_o     : out std_logic;
+    tl_d_ready_i     : in  std_logic;
+    int_o            : out std_logic
+  );
+end entity peripheral_dbg_pu_riscv_jsp_module_tl;
 
 architecture rtl of peripheral_dbg_pu_riscv_jsp_module_tl is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_pu_riscv_jsp_module_core
+  component peripheral_dbg_pu_riscv_jsp_module_core is
     generic (
       DBG_JSP_DATAREG_LEN : integer := 64
-      );
+    );
     port (
-      rst_i : in std_logic;
-
-      -- JTAG signals
-      tck_i        : in  std_logic;
-      tdi_i        : in  std_logic;
-      module_tdo_o : out std_logic;
-
-      -- TAP states
-      capture_dr_i : in std_logic;
-      shift_dr_i   : in std_logic;
-      update_dr_i  : in std_logic;
-
-      data_register_i : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);  -- the data register is at top level, shared between all modules
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-
-      -- JSP TILELINK interface
+      rst_i               : in  std_logic;
+      tck_i               : in  std_logic;
+      tdi_i               : in  std_logic;
+      module_tdo_o        : out std_logic;
+      capture_dr_i        : in  std_logic;
+      shift_dr_i          : in  std_logic;
+      update_dr_i         : in  std_logic;
+      data_register_i     : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
+      module_select_i     : in  std_logic;
+      top_inhibit_o       : out std_logic;
       biu_clk             : out std_logic;
       biu_rst             : out std_logic;
-      biu_di              : out std_logic_vector(7 downto 0);  -- data towards TILELINK
-      biu_do              : in  std_logic_vector(7 downto 0);  -- data from TILELINK
+      biu_di              : out std_logic_vector(7 downto 0);
+      biu_do              : in  std_logic_vector(7 downto 0);
       biu_space_available : in  std_logic_vector(3 downto 0);
       biu_bytes_available : in  std_logic_vector(3 downto 0);
-      biu_rd_strobe       : out std_logic;  -- Indicates that the TILELINK should ACK last read operation + start another
-      biu_wr_strobe       : out std_logic  -- Indicates TILELINK should latch input + begin a write operation
-      );
+      biu_rd_strobe       : out std_logic;
+      biu_wr_strobe       : out std_logic
+    );
   end component;
 
-  component peripheral_dbg_pu_riscv_jsp_tl_biu
+  component peripheral_dbg_pu_riscv_jsp_tl_biu is
     port (
-      -- Debug interface signals
       tck_i             : in  std_logic;
       rst_i             : in  std_logic;
       data_i            : in  std_logic_vector(7 downto 0);
@@ -135,27 +130,32 @@ architecture rtl of peripheral_dbg_pu_riscv_jsp_module_tl is
       bytes_free_o      : out std_logic_vector(3 downto 0);
       rd_strobe_i       : in  std_logic;
       wr_strobe_i       : in  std_logic;
-
-      -- APB signals
-      PRESETn : in std_logic;
-      PCLK    : in std_logic;
-
-      PSEL    : in  std_logic;
-      PENABLE : in  std_logic;
-      PWRITE  : in  std_logic;
-      PADDR   : in  std_logic_vector(2 downto 0);
-      PWDATA  : in  std_logic_vector(7 downto 0);
-      PRDATA  : out std_logic_vector(7 downto 0);
-      PREADY  : out std_logic;
-      PSLVERR : out std_logic;
-
-      int_o : out std_logic
-      );
+      tl_clk_i         : in  std_logic;
+      tl_rst_i         : in  std_logic;
+      tl_a_opcode_i    : in  std_logic_vector(2 downto 0);
+      tl_a_param_i     : in  std_logic_vector(2 downto 0);
+      tl_a_size_i      : in  std_logic_vector(1 downto 0);
+      tl_a_source_i    : in  std_logic_vector(3 downto 0);
+      tl_a_address_i   : in  std_logic_vector(2 downto 0);
+      tl_a_mask_i      : in  std_logic_vector(0 downto 0);
+      tl_a_data_i      : in  std_logic_vector(7 downto 0);
+      tl_a_corrupt_i   : in  std_logic;
+      tl_a_valid_i     : in  std_logic;
+      tl_a_ready_o     : out std_logic;
+      tl_d_opcode_o    : out std_logic_vector(2 downto 0);
+      tl_d_param_o     : out std_logic_vector(1 downto 0);
+      tl_d_size_o      : out std_logic_vector(1 downto 0);
+      tl_d_source_o    : out std_logic_vector(3 downto 0);
+      tl_d_sink_o      : out std_logic;
+      tl_d_denied_o    : out std_logic;
+      tl_d_data_o      : out std_logic_vector(7 downto 0);
+      tl_d_corrupt_o   : out std_logic;
+      tl_d_valid_o     : out std_logic;
+      tl_d_ready_i     : in  std_logic;
+      int_o            : out std_logic
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
   signal biu_clk             : std_logic;
   signal biu_rst             : std_logic;
   signal biu_di              : std_logic_vector(7 downto 0);
@@ -166,47 +166,34 @@ architecture rtl of peripheral_dbg_pu_riscv_jsp_module_tl is
   signal biu_wr_strobe       : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
 
-  -- Hookup JSP Debug Core
   jsp_core_inst : peripheral_dbg_pu_riscv_jsp_module_core
     generic map (
       DBG_JSP_DATAREG_LEN => DBG_JSP_DATAREG_LEN
-      )
+    )
     port map (
-      rst_i => rst_i,
-
-      -- JTAG signals
-      tck_i        => tck_i,
-      tdi_i        => tdi_i,
-      module_tdo_o => module_tdo_o,
-
-      -- TAP states
-      capture_dr_i => capture_dr_i,
-      shift_dr_i   => shift_dr_i,
-      update_dr_i  => update_dr_i,
-
-      data_register_i => data_register_i,  -- the data register is at top level, shared between all modules
-      module_select_i => module_select_i,
-      top_inhibit_o   => top_inhibit_o,
-
-      -- JSP TILELINK interface
+      rst_i               => rst_i,
+      tck_i               => tck_i,
+      tdi_i               => tdi_i,
+      module_tdo_o        => module_tdo_o,
+      capture_dr_i        => capture_dr_i,
+      shift_dr_i          => shift_dr_i,
+      update_dr_i         => update_dr_i,
+      data_register_i     => data_register_i,
+      module_select_i     => module_select_i,
+      top_inhibit_o       => top_inhibit_o,
       biu_clk             => biu_clk,
       biu_rst             => biu_rst,
-      biu_di              => biu_di,    -- data towards TILELINK
-      biu_do              => biu_do,    -- data from TILELINK
+      biu_di              => biu_di,
+      biu_do              => biu_do,
       biu_space_available => biu_space_available,
       biu_bytes_available => biu_bytes_available,
-      biu_rd_strobe       => biu_rd_strobe,  -- Indicates that the TILELINK should ACK last read operation + start another
-      biu_wr_strobe       => biu_wr_strobe  -- Indicates TILELINK should latch input + begin a write operation
-      );
+      biu_rd_strobe       => biu_rd_strobe,
+      biu_wr_strobe       => biu_wr_strobe
+    );
 
-  -- Hookup JSP APB Interface
-  jsp_tl_inst : peripheral_dbg_pu_riscv_jsp_tl_biu
+  jsp_tl_biu_inst : peripheral_dbg_pu_riscv_jsp_tl_biu
     port map (
-      -- Debug interface signals
       tck_i             => biu_clk,
       rst_i             => biu_rst,
       data_i            => biu_di,
@@ -215,20 +202,29 @@ begin
       bytes_free_o      => biu_space_available,
       rd_strobe_i       => biu_rd_strobe,
       wr_strobe_i       => biu_wr_strobe,
+      tl_clk_i         => tl_clk_i,
+      tl_rst_i         => tl_rst_i,
+      tl_a_opcode_i    => tl_a_opcode_i,
+      tl_a_param_i     => tl_a_param_i,
+      tl_a_size_i      => tl_a_size_i,
+      tl_a_source_i    => tl_a_source_i,
+      tl_a_address_i   => tl_a_address_i,
+      tl_a_mask_i      => tl_a_mask_i,
+      tl_a_data_i      => tl_a_data_i,
+      tl_a_corrupt_i   => tl_a_corrupt_i,
+      tl_a_valid_i     => tl_a_valid_i,
+      tl_a_ready_o     => tl_a_ready_o,
+      tl_d_opcode_o    => tl_d_opcode_o,
+      tl_d_param_o     => tl_d_param_o,
+      tl_d_size_o      => tl_d_size_o,
+      tl_d_source_o    => tl_d_source_o,
+      tl_d_sink_o      => tl_d_sink_o,
+      tl_d_denied_o    => tl_d_denied_o,
+      tl_d_data_o      => tl_d_data_o,
+      tl_d_corrupt_o   => tl_d_corrupt_o,
+      tl_d_valid_o     => tl_d_valid_o,
+      tl_d_ready_i     => tl_d_ready_i,
+      int_o            => int_o
+    );
 
-      -- APB signals
-      PRESETn => PRESETn,
-      PCLK    => PCLK,
-
-      PSEL    => PSEL,
-      PENABLE => PENABLE,
-      PWRITE  => PWRITE,
-      PADDR   => PADDR,
-      PWDATA  => PWDATA,
-      PRDATA  => PRDATA,
-      PREADY  => PREADY,
-      PSLVERR => PSLVERR,
-
-      int_o => int_o
-      );
-end rtl;
+end architecture rtl;

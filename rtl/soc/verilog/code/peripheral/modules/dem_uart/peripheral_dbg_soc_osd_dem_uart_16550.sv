@@ -128,6 +128,7 @@ module peripheral_dbg_soc_osd_dem_uart_16550 (
       fifo_tx_clear <= 1'b0;
       dma_mode      <= 1'b0;
       lcr           <= 8'h0;
+      divisor       <= 16'h0;
     end else begin
       erbfi         <= nxt_erbfi;
       etbei         <= nxt_etbei;

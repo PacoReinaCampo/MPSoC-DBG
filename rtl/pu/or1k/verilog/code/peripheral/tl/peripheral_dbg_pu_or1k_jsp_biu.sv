@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              TileLink Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -40,141 +40,205 @@
 //   Nathan Yawn <nathan.yawn@opencores.org>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-module peripheral_dbg_pu_or1k_jsp_tl (
+module peripheral_dbg_pu_or1k_jsp_biu (
   // Debug interface signals
   input        tck_i,
   input        rst_i,
-  input  [7:0] data_i,             // Assume short words are in UPPER order bits!
+  input  [7:0] data_i,
   output [7:0] data_o,
   output [3:0] bytes_free_o,
   output [3:0] bytes_available_o,
   input        rd_strobe_i,
   input        wr_strobe_i,
+  input        debug_select_i,
 
-  input debug_select_i,
-
-  // Wishbone signals
-  input         wb_clk_i,
-  input         wb_rst_i,
-  input  [31:0] wb_adr_i,
-  output [31:0] wb_dat_o,
-  input  [31:0] wb_dat_i,
-  input         wb_cyc_i,
-  input         wb_stb_i,
-  input  [ 3:0] wb_sel_i,
-  input         wb_we_i,
-  output        wb_ack_o,
-  input         wb_cab_i,
-  output        wb_err_o,
-  input  [ 2:0] wb_cti_i,
-  input  [ 1:0] wb_bte_i,
-  output        int_o
+  // TileLink Bus Interface slave signals
+  input tl_clk_i,
+  input tl_rst_i,
+  input [2:0] tl_a_opcode_i,
+  input [2:0] tl_a_param_i,
+  input [1:0] tl_a_size_i,
+  input [3:0] tl_a_source_i,
+  input [31:0] tl_a_address_i,
+  input [3:0] tl_a_mask_i,
+  input [31:0] tl_a_data_i,
+  input tl_a_corrupt_i,
+  input tl_a_valid_i,
+  output tl_a_ready_o,
+  output [2:0] tl_d_opcode_o,
+  output [1:0] tl_d_param_o,
+  output [1:0] tl_d_size_o,
+  output [3:0] tl_d_source_o,
+  output tl_d_sink_o,
+  output tl_d_denied_o,
+  output [31:0] tl_d_data_o,
+  output tl_d_corrupt_o,
+  output tl_d_valid_o,
+  input tl_d_ready_i,
+  output int_o
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Constants
-  //////////////////////////////////////////////////////////////////////////////
+  localparam [1:0] STATE_WR_IDLE  = 2'h0;
+  localparam [1:0] STATE_WR_PUSH  = 2'h1;
+  localparam [1:0] STATE_WR_POP   = 2'h2;
 
-  `define STATE_WR_IDLE 2'h0
-  `define STATE_WR_PUSH 2'h1
-  `define STATE_WR_POP 2'h2
+  localparam [1:0] STATE_RD_IDLE  = 2'h0;
+  localparam [1:0] STATE_RD_PUSH  = 2'h1;
+  localparam [1:0] STATE_RD_POP   = 2'h2;
+  localparam [1:0] STATE_RD_LATCH = 2'h3;
 
-  `define STATE_RD_IDLE 2'h0
-  `define STATE_RD_PUSH 2'h1
-  `define STATE_RD_POP 2'h2
-  `define STATE_RD_LATCH 2'h3
+  // Internal normalized bus signals
+  wire        bus_clk;
+  wire        bus_rst;
+  wire        bus_cyc;
+  wire        bus_stb;
+  wire        bus_we;
+  wire [31:0] bus_adr;
+  wire [ 3:0] bus_sel;
+  wire [31:0] bus_wdata;
+  wire [31:0] bus_rdata;
+  wire        bus_ack;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Registers
   reg  [ 7:0] data_in;
   reg  [ 7:0] rdata;
   reg         wen_tff;
   reg         ren_tff;
 
-  // Wires  
-  wire        wb_fifo_ack;
+  wire        bus_fifo_ack;
   wire [ 3:0] wr_bytes_free;
   wire [ 3:0] rd_bytes_avail;
-  wire [ 3:0] wr_bytes_avail;  // used to generate wr_fifo_not_empty
+  wire [ 3:0] wr_bytes_avail;
   wire        rd_bytes_avail_not_zero;
   wire        ren_sff_out;
   wire [ 7:0] rd_fifo_data_out;
-  wire [ 7:0] data_to_wb;
-  wire [ 7:0] data_from_wb;
-  wire        wr_fifo_not_empty;  // this is for the WishBone interface LSR register
-  wire        rcvr_fifo_rst;  // rcvr in the WB sense, opposite most of the rest of this file
-  wire        xmit_fifo_rst;  // ditto
+  wire [ 7:0] data_to_bus;
+  wire [ 7:0] data_from_bus;
+  wire        wr_fifo_not_empty;
+  wire        rcvr_fifo_rst;
+  wire        xmit_fifo_rst;
 
-  // Control Signals (FSM outputs)
-  reg         wda_rst;  // reset wdata_avail SFF
-  reg         wpp;  // Write FIFO PUSH (1) or POP (0)
-  reg         w_fifo_en;  // Enable write FIFO
-  reg         ren_rst;  // reset 'pop' SFF
-  reg         rdata_en;  // enable 'rdata' register
-  reg         rpp;  // read FIFO PUSH (1) or POP (0)
-  reg         r_fifo_en;  // enable read FIFO    
-  reg         r_wb_ack;  // read FSM acks WB transaction
-  reg         w_wb_ack;  // write FSM acks WB transaction
+  reg         wda_rst;
+  reg         wpp;
+  reg         w_fifo_en;
+  reg         ren_rst;
+  reg         rdata_en;
+  reg         rpp;
+  reg         r_fifo_en;
+  reg         r_bus_ack;
+  reg         w_bus_ack;
 
-  // Indicators to FSMs
-  wire        wdata_avail;  // JTAG side has data available
-  wire        wb_rd;  // WishBone requests read
-  wire        wb_wr;  // WishBone requests write
-  wire        pop;  // JTAG side received a byte, pop and get next
-  wire        rcz;  // zero bytes available in read FIFO
-
-  // State machine for the read FIFO
+  wire        wdata_avail;
+  wire        bus_rd;
+  wire        bus_wr;
+  wire        pop;
+  wire        rcz;
 
   reg  [ 1:0] rd_fsm_state;
   reg  [ 1:0] next_rd_fsm_state;
-
-  // WishBone interface hardware
-  // Interface signals to read and write fifos:
-  // wb_rd:  read strobe
-  // wb_wr:  write strobe
-  // wb_fifo_ack: fifo has completed operation
+  reg  [ 1:0] wr_fsm_state;
+  reg  [ 1:0] next_wr_fsm_state;
 
   wire [31:0] bus_data_lo;
   wire [31:0] bus_data_hi;
-  wire        wb_reg_ack;
-  wire        rd_fifo_not_full;  // "rd fifo" is the one the WB writes to
-  reg  [ 2:0] iir_gen;  // actually combinatorial
+  wire        bus_reg_ack;
+  wire        rd_fifo_not_full;
+  reg  [ 2:0] iir_gen;
   wire        rd_fifo_becoming_empty;
 
-  // These 16550 registers are at least partly implemented
-  reg         reg_dlab_bit;  // part of the LCR
+  reg         reg_dlab_bit;
   reg  [ 3:0] reg_ier;
   wire [ 2:0] reg_iir;
-  reg         thr_int_arm;  // used so that an IIR read can clear a transmit interrupt
+  reg         thr_int_arm;
   wire [ 7:0] reg_lsr;
   wire        reg_dlab_bit_wren;
   wire        reg_ier_wren;
   wire        reg_iir_rden;
-  wire [ 7:0] reg_lcr;  // the DLAB bit above is the 8th bit
-  wire        reg_fcr_wren;  // FCR is WR-only, at the same address as the IIR (contains SW reset bits)
+  wire [ 7:0] reg_lcr;
+  wire        reg_fcr_wren;
 
-  // These 16550 registers are not implemented here
   wire [ 7:0] reg_mcr;
   wire [ 7:0] reg_msr;
   wire [ 7:0] reg_scr;
   wire        fifo_access;
 
-  // State machine for the write FIFO
-  reg  [ 1:0] wr_fsm_state;
-  reg  [ 1:0] next_wr_fsm_state;
+  // Bus-specific slave bridge
+  localparam [1:0] TL_IDLE   = 2'd0;
+  localparam [1:0] TL_ACCESS = 2'd1;
+  localparam [1:0] TL_RESP   = 2'd2;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
+  reg [ 1:0] tl_s_state;
+  reg        tl_is_wr;
+  reg [ 1:0] tl_size_reg;
+  reg [ 3:0] tl_src_reg;
+  reg [31:0] tl_addr_reg;
+  reg [ 3:0] tl_mask_reg;
+  reg [31:0] tl_wdata_reg;
+  reg [31:0] tl_rdata_reg;
+
+  assign bus_clk = tl_clk_i;
+  assign bus_rst = tl_rst_i;
+
+  always @(posedge bus_clk or posedge bus_rst) begin
+    if (bus_rst) begin
+      tl_s_state   <= TL_IDLE;
+      tl_is_wr     <= 1'b0;
+      tl_size_reg  <= 2'd0;
+      tl_src_reg   <= 4'h0;
+      tl_addr_reg  <= 32'h0;
+      tl_mask_reg  <= 4'h0;
+      tl_wdata_reg <= 32'h0;
+      tl_rdata_reg <= 32'h0;
+    end else begin
+      case (tl_s_state)
+        TL_IDLE: begin
+          if (tl_a_valid_i) begin
+            tl_is_wr     <= (tl_a_opcode_i == 3'd0) || (tl_a_opcode_i == 3'd1);
+            tl_size_reg  <= tl_a_size_i;
+            tl_src_reg   <= tl_a_source_i;
+            tl_addr_reg  <= tl_a_address_i;
+            tl_mask_reg  <= tl_a_mask_i;
+            tl_wdata_reg <= tl_a_data_i;
+            tl_s_state   <= TL_ACCESS;
+          end
+        end
+        TL_ACCESS: begin
+          if (bus_ack) begin
+            tl_rdata_reg <= bus_rdata;
+            tl_s_state   <= TL_RESP;
+          end
+        end
+        TL_RESP: begin
+          if (tl_d_ready_i) begin
+            tl_s_state <= TL_IDLE;
+          end
+        end
+        default: tl_s_state <= TL_IDLE;
+      endcase
+    end
+  end
+
+  assign bus_cyc        = (tl_s_state == TL_ACCESS);
+  assign bus_stb        = bus_cyc;
+  assign bus_we         = tl_is_wr;
+  assign bus_adr        = tl_addr_reg;
+  assign bus_sel        = tl_mask_reg;
+  assign bus_wdata      = tl_wdata_reg;
+
+  assign tl_a_ready_o   = (tl_s_state == TL_IDLE);
+  assign tl_d_opcode_o  = tl_is_wr ? 3'd0 : 3'd1;
+  assign tl_d_param_o   = 2'b00;
+  assign tl_d_size_o    = tl_size_reg;
+  assign tl_d_source_o  = tl_src_reg;
+  assign tl_d_sink_o    = 1'b0;
+  assign tl_d_denied_o  = 1'b0;
+  assign tl_d_data_o    = tl_rdata_reg;
+  assign tl_d_corrupt_o = 1'b0;
+  assign tl_d_valid_o   = (tl_s_state == TL_RESP);
+
 
   // TCK clock domain
-  // There is no FSM here, just signal latching and clock domain synchronization
   assign data_o = rdata;
 
-  // Write enable (WEN) toggle FF
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       wen_tff <= 1'b0;
@@ -183,7 +247,6 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     end
   end
 
-  // Read enable (REN) toggle FF
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       ren_tff <= 1'b0;
@@ -192,7 +255,6 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     end
   end
 
-  // Write data register
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       data_in <= 8'h0;
@@ -201,17 +263,14 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     end
   end
 
-  // Wishbone clock domain
-
-  // Combinatorial assignments
+  // Bus clock domain
   assign rd_bytes_avail_not_zero = !(rd_bytes_avail == 4'h0);
   assign pop                     = (ren_sff_out | ~debug_select_i) & rd_bytes_avail_not_zero;
   assign rcz                     = ~rd_bytes_avail_not_zero;
-  assign wb_fifo_ack             = r_wb_ack | w_wb_ack;
+  assign bus_fifo_ack            = r_bus_ack | w_bus_ack;
   assign wr_fifo_not_empty       = !(wr_bytes_avail == 4'h0);
 
-  // rdata register
-  always @(posedge wb_clk_i or posedge rst_i) begin
+  always @(posedge bus_clk or posedge rst_i) begin
     if (rst_i) begin
       rdata <= 8'h0;
     end else if (rdata_en) begin
@@ -219,9 +278,8 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     end
   end
 
-  // WEN SFF
   peripheral_dbg_pu_or1k_syncflop wen_sff (
-    .DEST_CLK (wb_clk_i),
+    .DEST_CLK (bus_clk),
     .D_SET    (1'b0),
     .D_RST    (wda_rst),
     .RESET    (rst_i),
@@ -229,9 +287,8 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     .D_OUT    (wdata_avail)
   );
 
-  // REN SFF
   peripheral_dbg_pu_or1k_syncflop ren_sff (
-    .DEST_CLK (wb_clk_i),
+    .DEST_CLK (bus_clk),
     .D_SET    (1'b0),
     .D_RST    (ren_rst),
     .RESET    (rst_i),
@@ -239,41 +296,37 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     .D_OUT    (ren_sff_out)
   );
 
-  // 'free space available' syncreg
   peripheral_dbg_pu_or1k_syncreg freespace_syncreg (
-    .CLKA    (wb_clk_i),
+    .CLKA    (bus_clk),
     .CLKB    (tck_i),
     .RST     (rst_i),
     .DATA_IN (wr_bytes_free),
     .DATA_OUT(bytes_free_o)
   );
 
-  // 'bytes available' syncreg
   peripheral_dbg_pu_or1k_syncreg bytesavail_syncreg (
-    .CLKA    (wb_clk_i),
+    .CLKA    (bus_clk),
     .CLKB    (tck_i),
     .RST     (rst_i),
     .DATA_IN (rd_bytes_avail),
     .DATA_OUT(bytes_available_o)
   );
 
-  // write FIFO
   peripheral_dbg_pu_or1k_bytefifo wr_fifo (
-    .CLK        (wb_clk_i),
-    .RST        (rst_i | rcvr_fifo_rst),  // rst_i from JTAG clk domain, rcvr_fifo_rst from WB, RST is async reset
+    .CLK        (bus_clk),
+    .RST        (rst_i | rcvr_fifo_rst),
     .DATA_IN    (data_in),
-    .DATA_OUT   (data_to_wb),
+    .DATA_OUT   (data_to_bus),
     .PUSH_POPn  (wpp),
     .EN         (w_fifo_en),
     .BYTES_AVAIL(wr_bytes_avail),
     .BYTES_FREE (wr_bytes_free)
   );
 
-  // read FIFO
   peripheral_dbg_pu_or1k_bytefifo rd_fifo (
-    .CLK        (wb_clk_i),
-    .RST        (rst_i | xmit_fifo_rst),  // rst_i from JTAG clk domain, xmit_fifo_rst from WB, RST is async reset
-    .DATA_IN    (data_from_wb),
+    .CLK        (bus_clk),
+    .RST        (rst_i | xmit_fifo_rst),
+    .DATA_IN    (data_from_bus),
     .DATA_OUT   (rd_fifo_data_out),
     .PUSH_POPn  (rpp),
     .EN         (r_fifo_en),
@@ -281,221 +334,174 @@ module peripheral_dbg_pu_or1k_jsp_tl (
     .BYTES_FREE ()
   );
 
-  // Sequential bit
-  always @(posedge wb_clk_i or posedge rst_i) begin
+  // Read FIFO FSM
+  always @(posedge bus_clk or posedge rst_i) begin
     if (rst_i) begin
-      rd_fsm_state <= `STATE_RD_IDLE;
+      rd_fsm_state <= STATE_RD_IDLE;
     end else begin
       rd_fsm_state <= next_rd_fsm_state;
     end
   end
 
-  // Determination of next state (combinatorial)
-  always @(rd_fsm_state or wb_wr or pop or rcz) begin
+  always @(*) begin
     case (rd_fsm_state)
-      `STATE_RD_IDLE: begin
-        if (wb_wr) begin
-          next_rd_fsm_state <= `STATE_RD_PUSH;
-        end else if (pop) begin
-          next_rd_fsm_state <= `STATE_RD_POP;
-        end else begin
-          next_rd_fsm_state <= `STATE_RD_IDLE;
-        end
+      STATE_RD_IDLE: begin
+        if (bus_wr)     next_rd_fsm_state = STATE_RD_PUSH;
+        else if (pop)   next_rd_fsm_state = STATE_RD_POP;
+        else            next_rd_fsm_state = STATE_RD_IDLE;
       end
-      `STATE_RD_PUSH: begin
-        if (rcz) begin
-          next_rd_fsm_state <= `STATE_RD_LATCH;  // putting first item in fifo, move to rdata in state LATCH
-        end else if (pop) begin
-          next_rd_fsm_state <= `STATE_RD_POP;
-        end else begin
-          next_rd_fsm_state <= `STATE_RD_IDLE;
-        end
+      STATE_RD_PUSH: begin
+        if (rcz)        next_rd_fsm_state = STATE_RD_LATCH;
+        else if (pop)   next_rd_fsm_state = STATE_RD_POP;
+        else            next_rd_fsm_state = STATE_RD_IDLE;
       end
-      `STATE_RD_POP: begin
-        next_rd_fsm_state <= `STATE_RD_LATCH;  // new data at FIFO head, move to rdata in state LATCH
+      STATE_RD_POP:     next_rd_fsm_state = STATE_RD_LATCH;
+      STATE_RD_LATCH: begin
+        if (bus_wr)     next_rd_fsm_state = STATE_RD_PUSH;
+        else if (pop)   next_rd_fsm_state = STATE_RD_POP;
+        else            next_rd_fsm_state = STATE_RD_IDLE;
       end
-      `STATE_RD_LATCH: begin
-        if (wb_wr) begin
-          next_rd_fsm_state <= `STATE_RD_PUSH;
-        end else if (pop) begin
-          next_rd_fsm_state <= `STATE_RD_POP;
-        end else begin
-          next_rd_fsm_state <= `STATE_RD_IDLE;
-        end
-      end
-      default: begin
-        next_rd_fsm_state <= `STATE_RD_IDLE;
-      end
+      default:          next_rd_fsm_state = STATE_RD_IDLE;
     endcase
   end
 
-  // Outputs of state machine (combinatorial)
-  always @(rd_fsm_state) begin
-    ren_rst   <= 1'b0;
-    rpp       <= 1'b0;
-    r_fifo_en <= 1'b0;
-    rdata_en  <= 1'b0;
-    r_wb_ack  <= 1'b0;
-
+  always @(*) begin
+    ren_rst   = 1'b0;
+    rpp       = 1'b0;
+    r_fifo_en = 1'b0;
+    rdata_en  = 1'b0;
+    r_bus_ack = 1'b0;
     case (rd_fsm_state)
-      `STATE_RD_IDLE: ;
-      `STATE_RD_PUSH: begin
-        rpp       <= 1'b1;
-        r_fifo_en <= 1'b1;
-        r_wb_ack  <= 1'b1;
+      STATE_RD_IDLE: ;
+      STATE_RD_PUSH: begin
+        rpp       = 1'b1;
+        r_fifo_en = 1'b1;
+        r_bus_ack = 1'b1;
       end
-      `STATE_RD_POP: begin
-        ren_rst   <= 1'b1;
-        r_fifo_en <= 1'b1;
+      STATE_RD_POP: begin
+        ren_rst   = 1'b1;
+        r_fifo_en = 1'b1;
       end
-      `STATE_RD_LATCH: begin
-        rdata_en <= 1'b1;
+      STATE_RD_LATCH: begin
+        rdata_en = 1'b1;
       end
+      default: ;
     endcase
   end
 
-  // Sequential bit
-  always @(posedge wb_clk_i or posedge rst_i) begin
+  // Write FIFO FSM
+  always @(posedge bus_clk or posedge rst_i) begin
     if (rst_i) begin
-      wr_fsm_state <= `STATE_WR_IDLE;
+      wr_fsm_state <= STATE_WR_IDLE;
     end else begin
       wr_fsm_state <= next_wr_fsm_state;
     end
   end
 
-  // Determination of next state (combinatorial)
-  always @(wr_fsm_state or wb_rd or wdata_avail) begin
+  always @(*) begin
     case (wr_fsm_state)
-      `STATE_WR_IDLE: begin
-        if (wb_rd) begin
-          next_wr_fsm_state <= `STATE_WR_POP;
-        end else if (wdata_avail) begin
-          next_wr_fsm_state <= `STATE_WR_PUSH;
-        end else begin
-          next_wr_fsm_state <= `STATE_WR_IDLE;
-        end
+      STATE_WR_IDLE: begin
+        if (bus_rd)          next_wr_fsm_state = STATE_WR_POP;
+        else if (wdata_avail) next_wr_fsm_state = STATE_WR_PUSH;
+        else                  next_wr_fsm_state = STATE_WR_IDLE;
       end
-      `STATE_WR_PUSH: begin
-        if (wb_rd) begin
-          next_wr_fsm_state <= `STATE_WR_POP;
-        end else begin
-          next_wr_fsm_state <= `STATE_WR_IDLE;
-        end
+      STATE_WR_PUSH: begin
+        if (bus_rd)          next_wr_fsm_state = STATE_WR_POP;
+        else                  next_wr_fsm_state = STATE_WR_IDLE;
       end
-      `STATE_WR_POP: begin
-        if (wdata_avail) begin
-          next_wr_fsm_state <= `STATE_WR_PUSH;
-        end else begin
-          next_wr_fsm_state <= `STATE_WR_IDLE;
-        end
+      STATE_WR_POP: begin
+        if (wdata_avail)     next_wr_fsm_state = STATE_WR_PUSH;
+        else                  next_wr_fsm_state = STATE_WR_IDLE;
       end
-      default: begin
-        next_wr_fsm_state <= `STATE_WR_IDLE;
-      end
+      default:                next_wr_fsm_state = STATE_WR_IDLE;
     endcase
   end
 
-  // Outputs of state machine (combinatorial)
-  always @(wr_fsm_state) begin
-    wda_rst   <= 1'b0;
-    wpp       <= 1'b0;
-    w_fifo_en <= 1'b0;
-    w_wb_ack  <= 1'b0;
-
+  always @(*) begin
+    wda_rst   = 1'b0;
+    wpp       = 1'b0;
+    w_fifo_en = 1'b0;
+    w_bus_ack = 1'b0;
     case (wr_fsm_state)
-      `STATE_WR_IDLE: begin
+      STATE_WR_IDLE: ;
+      STATE_WR_PUSH: begin
+        wda_rst   = 1'b1;
+        wpp       = 1'b1;
+        w_fifo_en = 1'b1;
       end
-      `STATE_WR_PUSH: begin
-        wda_rst   <= 1'b1;
-        wpp       <= 1'b1;
-        w_fifo_en <= 1'b1;
+      STATE_WR_POP: begin
+        w_bus_ack = 1'b1;
+        w_fifo_en = 1'b1;
       end
-      `STATE_WR_POP: begin
-        w_wb_ack  <= 1'b1;
-        w_fifo_en <= 1'b1;
-      end
+      default: ;
     endcase
   end
 
-  // Create handshake signals to/from the FIFOs
-  assign fifo_access       = !wb_adr_i[2] & wb_sel_i[3];
-  assign wb_rd             = wb_cyc_i & wb_stb_i & (~wb_we_i) & fifo_access & (~reg_dlab_bit);
-  assign wb_wr             = wb_cyc_i & wb_stb_i & wb_we_i & fifo_access & (~reg_dlab_bit);
-  assign wb_ack_o          = wb_fifo_ack | wb_reg_ack;
-  assign wb_err_o          = 1'b0;
+  // 16550 UART Register interface
+  assign fifo_access       = !bus_adr[2] & bus_sel[3];
+  assign bus_rd            = bus_cyc & bus_stb & (~bus_we) & fifo_access & (~reg_dlab_bit);
+  assign bus_wr            = bus_cyc & bus_stb & bus_we & fifo_access & (~reg_dlab_bit);
+  assign bus_ack           = bus_fifo_ack | bus_reg_ack;
 
-  // Assign the unimplemented registers
-  assign reg_mcr           = 8'h00;  // These bits control modem control lines, unused here
-  assign reg_msr           = 8'hB0;  // CD, DSR, CTS true, RI false, no changes indicated
-  assign reg_scr           = 8'h00;  // scratch register.
+  assign reg_mcr           = 8'h00;
+  assign reg_msr           = 8'hB0;
+  assign reg_scr           = 8'h00;
 
-  // Create the simple / combinatorial registers
   assign rd_fifo_not_full  = !(rd_bytes_avail == 4'h8);
-  assign reg_lcr           = {reg_dlab_bit, 7'h03};  // Always set for 8n1
+  assign reg_lcr           = {reg_dlab_bit, 7'h03};
   assign reg_lsr           = {1'b0, rd_fifo_not_full, rd_fifo_not_full, 4'b0000, wr_fifo_not_empty};
 
-  // Create enable bits for the 16550 registers that we actually implement
-  assign reg_dlab_bit_wren = wb_cyc_i & wb_stb_i & wb_we_i & wb_sel_i[0] & (wb_adr_i[2] == 1'b0);
-  assign reg_ier_wren      = wb_cyc_i & wb_stb_i & wb_we_i & wb_sel_i[2] & (wb_adr_i[2] == 1'b0) & (~reg_dlab_bit);
-  assign reg_iir_rden      = wb_cyc_i & wb_stb_i & (~wb_we_i) & wb_sel_i[1] & (wb_adr_i[2] == 1'b0);
-  assign wb_reg_ack        = wb_cyc_i & wb_stb_i & (|wb_sel_i[3:0]) & (reg_dlab_bit | !fifo_access);
-  assign reg_fcr_wren      = wb_cyc_i & wb_stb_i & wb_we_i & wb_sel_i[1] & (wb_adr_i[2] == 1'b0);
+  assign reg_dlab_bit_wren = bus_cyc & bus_stb & bus_we & bus_sel[0] & (bus_adr[2] == 1'b0);
+  assign reg_ier_wren      = bus_cyc & bus_stb & bus_we & bus_sel[2] & (bus_adr[2] == 1'b0) & (~reg_dlab_bit);
+  assign reg_iir_rden      = bus_cyc & bus_stb & (~bus_we) & bus_sel[1] & (bus_adr[2] == 1'b0);
+  assign bus_reg_ack       = bus_cyc & bus_stb & (|bus_sel[3:0]) & (reg_dlab_bit | !fifo_access);
+  assign reg_fcr_wren      = bus_cyc & bus_stb & bus_we & bus_sel[1] & (bus_adr[2] == 1'b0);
 
-  assign rcvr_fifo_rst     = reg_fcr_wren & wb_dat_i[9];
-  assign xmit_fifo_rst     = reg_fcr_wren & wb_dat_i[10];
+  assign rcvr_fifo_rst     = reg_fcr_wren & bus_wdata[9];
+  assign xmit_fifo_rst     = reg_fcr_wren & bus_wdata[10];
 
-  // Create DLAB bit
-  always @(posedge wb_clk_i) begin
-    if (wb_rst_i) begin
+  always @(posedge bus_clk) begin
+    if (bus_rst) begin
       reg_dlab_bit <= 1'b0;
     end else if (reg_dlab_bit_wren) begin
-      reg_dlab_bit <= wb_dat_i[7];
+      reg_dlab_bit <= bus_wdata[7];
     end
   end
 
-  // Create IER.  We only use the two LS bits...
-  always @(posedge wb_clk_i) begin
-    if (wb_rst_i) begin
+  always @(posedge bus_clk) begin
+    if (bus_rst) begin
       reg_ier <= 4'h0;
     end else if (reg_ier_wren) begin
-      reg_ier <= wb_dat_i[19:16];
+      reg_ier <= bus_wdata[19:16];
     end
   end
 
-  // Create IIR (and THR INT arm bit)
-  assign rd_fifo_becoming_empty = r_fifo_en & (~rpp) & (rd_bytes_avail == 4'h1);  // "rd fifo" is the WB write FIFO...
+  assign rd_fifo_becoming_empty = r_fifo_en & (~rpp) & (rd_bytes_avail == 4'h1);
 
-  always @(posedge wb_clk_i) begin
-    if (wb_rst_i) begin
+  always @(posedge bus_clk) begin
+    if (bus_rst) begin
       thr_int_arm <= 1'b0;
-    end else if (wb_wr | rd_fifo_becoming_empty) begin
-      thr_int_arm <= 1'b1;  // Set when WB write fifo becomes empty, or on a write to it
+    end else if (bus_wr | rd_fifo_becoming_empty) begin
+      thr_int_arm <= 1'b1;
     end else if (reg_iir_rden & (~wr_fifo_not_empty)) begin
       thr_int_arm <= 1'b0;
     end
   end
 
-  always @(thr_int_arm or rd_fifo_not_full or wr_fifo_not_empty) begin
+  always @(*) begin
     if (wr_fifo_not_empty) begin
-      iir_gen <= 3'b100;
+      iir_gen = 3'b100;
     end else if (thr_int_arm & rd_fifo_not_full) begin
-      iir_gen <= 3'b010;
+      iir_gen = 3'b010;
     end else begin
-      iir_gen <= 3'b001;
+      iir_gen = 3'b001;
     end
   end
 
-  assign reg_iir      = iir_gen;
-
-  // Create the data lines out to the WB.
-  // Always put all 4 bytes on the WB data lines, let the master pick out what it
-  // wants.   
-  assign bus_data_lo  = {data_to_wb, {4'b0000, reg_ier}, {5'b00000, reg_iir}, reg_lcr};
-  assign bus_data_hi  = {reg_mcr, reg_lsr, reg_msr, reg_scr};
-  assign wb_dat_o     = (wb_adr_i[2]) ? bus_data_hi : bus_data_lo;
-
-  assign data_from_wb = wb_dat_i[31:24];  // Data to the FIFO
-
-  // Generate interrupt output
-  assign int_o        = (rd_fifo_not_full & thr_int_arm & reg_ier[1]) | (wr_fifo_not_empty & reg_ier[0]);
+  assign reg_iir       = iir_gen;
+  assign bus_data_lo   = {data_to_bus, {4'b0000, reg_ier}, {5'b00000, reg_iir}, reg_lcr};
+  assign bus_data_hi   = {reg_mcr, reg_lsr, reg_msr, reg_scr};
+  assign bus_rdata     = (bus_adr[2]) ? bus_data_hi : bus_data_lo;
+  assign data_from_bus = bus_wdata[31:24];
+  assign int_o         = (rd_fifo_not_full & thr_int_arm & reg_ier[1]) | (wr_fifo_not_empty & reg_ier[0]);
 endmodule

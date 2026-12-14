@@ -59,7 +59,7 @@ module peripheral_dbg_soc_osd_event_packetization_fixedwidth #(
   parameter MAX_PKT_LEN = 12,
 
   // Width of |data| in bit
-  parameter DATA_WIDTH = 'x,
+  parameter DATA_WIDTH = 64,
 
   localparam DATA_NUM_WORDS = ((DATA_WIDTH + 15) >> 4)
 ) (

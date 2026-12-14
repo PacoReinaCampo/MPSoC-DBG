@@ -123,7 +123,7 @@ architecture rtl of peripheral_dbg_pu_riscv_bus_module_core is
   constant IREG_WR  : std_logic_vector(3 downto 0) := X"9";
   constant IREG_SEL : std_logic_vector(3 downto 0) := X"d";
 
-  constant REGSELECT_SIZE : integer := 2;
+  constant REGSELECT_SIZE : integer := 1;
 
   constant STATE_IDLE    : std_logic_vector(3 downto 0) := "1011";
   constant STATE_RBEGIN  : std_logic_vector(3 downto 0) := "1010";
@@ -138,7 +138,7 @@ architecture rtl of peripheral_dbg_pu_riscv_bus_module_core is
   constant STATE_WCRC    : std_logic_vector(3 downto 0) := "0001";
   constant STATE_WMATCH  : std_logic_vector(3 downto 0) := "0000";
 
-  constant INTREG_ERROR : std_logic_vector(REGSELECT_SIZE-1 downto 0) := (others => '0');
+  constant INTREG_ERROR : std_logic_vector(REGSELECT_SIZE-1 downto 0) := "0";
 
   ------------------------------------------------------------------------------
   -- Variables
@@ -163,7 +163,7 @@ architecture rtl of peripheral_dbg_pu_riscv_bus_module_core is
   signal out_reg_ld_en    : std_logic;  -- Enable parallel load of data_out_shift_reg
   signal out_reg_shift_en : std_logic;  -- Enable shift of data_out_shift_reg
   signal out_reg_data_sel : std_logic;  -- 0 = TILELINK data, 1 = internal register data
-  signal tdo_output_sel   : std_logic_vector(3 downto 0);  -- Selects signal to send to TDO. 0=ready bit, 1=output register, 2=CRC match, 3=CRC shift reg.
+  signal tdo_output_sel   : std_logic_vector(1 downto 0);  -- Selects signal to send to TDO. 0=ready bit, 1=output register, 2=CRC match, 3=CRC shift reg.
   signal biu_strobe       : std_logic;  -- Indicates that the bus unit should latch data and start a transaction
   signal crc_clr          : std_logic;  -- resets CRC module
   signal crc_en           : std_logic;  -- does 1-bit iteration in CRC module
@@ -308,13 +308,13 @@ begin
 
   -- This is completely unnecessary here, since the WB module has only 1 internal register
   -- However, to make the module expandable, it is included anyway.
-  processing_2 : process (internal_register_select)
+  processing_2 : process (internal_register_select, internal_reg_error)
   begin
     case (internal_register_select) is
-      when "00" =>
-        data_from_internal_reg <= internal_reg_error;
+      when INTREG_ERROR =>
+        data_from_internal_reg <= std_logic_vector(resize(unsigned(internal_reg_error), DATA_WIDTH+1));
       when others =>
-        data_from_internal_reg <= internal_reg_error;
+        data_from_internal_reg <= std_logic_vector(resize(unsigned(internal_reg_error), DATA_WIDTH+1));
     end case;
   end process;
 
@@ -332,7 +332,7 @@ begin
   processing_3 : process (dbg_clk, dbg_rst)
   begin
     if (dbg_rst = '1') then
-      internal_reg_error <= X"0";
+      internal_reg_error <= (others => '0');
     elsif (rising_edge(dbg_clk)) then
       if ((intreg_ld_en = '1') and (reg_select_data = INTREG_ERROR)) then  -- do load from data input register
         if (data_register(46) = '1') then  -- if write data is 1, reset the error bit  TODO:fix 46
@@ -342,10 +342,10 @@ begin
         if (biu_err = '1' or biu_rdy = '0') then
           internal_reg_error(0) <= '1';
         elsif (biu_strobe = '1') then
-          internal_reg_error(DATA_WIDTH downto 1) <= address_counter;
+          internal_reg_error(ADDR_WIDTH downto 1) <= address_counter;
         end if;
       elsif (biu_strobe = '1' and internal_reg_error(0) = '0') then
-        internal_reg_error(DATA_WIDTH downto 1) <= address_counter;  -- When no error, latch this whether error_reg_en or not
+        internal_reg_error(ADDR_WIDTH downto 1) <= address_counter;  -- When no error, latch this whether error_reg_en or not
       end if;
     end if;
   end process;
@@ -357,11 +357,11 @@ begin
   processing_4 : process (dbg_clk, dbg_rst)  -- JTAG spec specifies latch on negative edge in UPDATE_DR state
   begin
     if (dbg_rst = '1') then
-      address_counter <= X"0";
+      address_counter <= (others => '0');
     elsif (rising_edge(dbg_clk)) then
       if (addr_ct_en = '1') then
         if (addr_sel = '1') then
-          address_counter <= std_logic_vector(unsigned(address_counter)+unsigned(word_size_bytes));
+          address_counter <= std_logic_vector(unsigned(address_counter) + resize(unsigned(word_size_bytes), ADDR_WIDTH));
         else
           address_counter <= address_data_in;
         end if;
@@ -378,7 +378,7 @@ begin
       if (bit_ct_rst = '1') then
         bit_count <= (others => '0');
       elsif (bit_ct_en = '1') then
-        bit_count <= std_logic_vector(unsigned(bit_count)+X"1");
+        bit_count <= std_logic_vector(unsigned(bit_count) + 1);
       end if;
     end if;
   end process;
@@ -387,7 +387,7 @@ begin
   bit_count_32  <= to_stdlogic(bit_count = std_logic_vector(to_unsigned(32, 6)));
 
   -- Word counter
-  decremented_word_count <= std_logic_vector(unsigned(word_count)-X"1");
+  decremented_word_count <= std_logic_vector(unsigned(word_count) - 1);
 
   -- Technically, since this data (sometimes) comes from the input shift reg, we should latch on
   -- negedge, per the JTAG spec. But that makes things difficult when incrementing.
@@ -412,7 +412,7 @@ begin
   processing_7 : process (dbg_clk, dbg_rst)
   begin
     if (dbg_rst = '1') then
-      data_out_shift_reg <= X"0";
+      data_out_shift_reg <= (others => '0');
     elsif (rising_edge(dbg_clk)) then
       if (out_reg_ld_en = '1') then
         if (out_reg_data_sel = '1') then
@@ -426,14 +426,14 @@ begin
     end if;
   end process;
 
-  processing_8 : process (tdo_output_sel)
+  processing_8 : process (tdo_output_sel, biu_rdy, data_out_shift_reg, crc_match, crc_serial_out)
   begin
     case (tdo_output_sel) is
-      when X"0" =>
+      when "00" =>
         dbg_tdo <= biu_rdy;
-      when X"1" =>
+      when "01" =>
         dbg_tdo <= data_out_shift_reg(0);
-      when X"2" =>
+      when "10" =>
         dbg_tdo <= crc_match;
       when others =>
         dbg_tdo <= crc_serial_out;
@@ -470,7 +470,7 @@ begin
       );
 
   not_dbg_rst <= not dbg_rst;
-  crc_match   <= to_stdlogic(data_register(DATAREG_LEN-1-32 downto DATAREG_LEN-1) = crc_data_out);
+  crc_match   <= to_stdlogic(data_register(DATAREG_LEN-1 downto DATAREG_LEN-32) = crc_data_out);
 
   -- Control FSM
 
@@ -485,7 +485,7 @@ begin
   end process;
 
   -- Determination of next state; purely combinatorial
-  processing_10 : process (module_state)
+  processing_10 : process (module_state, module_cmd, module_select, update_dr_i, burst_read, burst_write, word_count_zero, capture_dr_i, biu_rdy, bit_count_max, data_register, bit_count_32)
   begin
     case (module_state) is
       when STATE_IDLE =>
@@ -594,7 +594,7 @@ begin
   end process;
 
   -- Outputs of state machine, pure combinatorial
-  processing_11 : process (module_state)
+  processing_11 : process (module_state, module_select, shift_dr_i, capture_dr_i, module_cmd, update_dr_i, intreg_instruction, intreg_write, module_next_state, word_count_zero, decremented_word_count, bit_count_max)
   begin
     -- Default everything to 0, keeps the case statement simple
     addr_sel         <= '1';  -- Selects data for address_counter. 0 = data_register_i, 1 = incremented address count
@@ -606,7 +606,7 @@ begin
     word_ct_en       <= '0';            -- Enable byte counter register
     out_reg_ld_en    <= '0';  -- Enable parallel load of data_out_shift_reg
     out_reg_shift_en <= '0';            -- Enable shift of data_out_shift_reg
-    tdo_output_sel   <= X"1";  -- 1 = data reg, 0 = biu_rdy, 2 = crc_match, 3 = CRC data
+    tdo_output_sel   <= "01";  -- 1 = data reg, 0 = biu_rdy, 2 = crc_match, 3 = CRC data
     biu_strobe       <= '0';
     crc_clr          <= '0';
     crc_en           <= '0';  -- add the input bit to the CRC calculation
@@ -658,7 +658,7 @@ begin
         -- Just a wait state
         null;
       when STATE_RSTATUS =>
-        tdo_output_sel <= X"0";
+        tdo_output_sel <= "00";
         inhibit        <= '1';          -- in case of early termination
         if (module_next_state = STATE_RBURST) then
           error_reg_en     <= '1';      -- Check the wb_error bit
@@ -674,7 +674,7 @@ begin
           end if;
         end if;
       when STATE_RBURST =>
-        tdo_output_sel   <= X"1";
+        tdo_output_sel   <= "01";
         out_reg_shift_en <= '1';
         bit_ct_en        <= '1';
         crc_en           <= '1';
@@ -695,14 +695,14 @@ begin
         end if;
       when STATE_RCRC =>
         -- Just shift out the data, don't bother counting, we don't move on until update_dr_i
-        tdo_output_sel <= X"3";
+        tdo_output_sel <= "11";
         crc_shift_en   <= '1';
         inhibit        <= '1';
       when STATE_WREADY =>
         -- Just a wait state
         null;
       when STATE_WWAIT =>
-        tdo_output_sel <= X"1";
+        tdo_output_sel <= "01";
         inhibit        <= '1';          -- in case of early termination
         if (module_next_state = STATE_WBURST) then
           biu_clr_err <= '1';  -- If error occurred on last transaction of last burst, biu_err is still set.  Clear it.
@@ -714,7 +714,7 @@ begin
         end if;
       when STATE_WBURST =>
         bit_ct_en      <= '1';
-        tdo_output_sel <= X"1";
+        tdo_output_sel <= "01";
         crc_en         <= '1';
         crc_in_sel     <= '1';          -- read data from tdi_i
         inhibit        <= '1';          -- in case of early termination
@@ -732,7 +732,7 @@ begin
         end if;
       when STATE_WSTATUS =>
         -- Send the status bit to TDO
-        tdo_output_sel <= X"0";
+        tdo_output_sel <= "00";
         error_reg_en   <= '1';          -- Check the wb_error bit
 
         -- start transaction
@@ -746,10 +746,10 @@ begin
         bit_ct_en <= '1';
         inhibit   <= '1';               -- in case of early termination
         if (module_next_state = STATE_WMATCH) then  -- This is when the 'match' bit is actually read
-          tdo_output_sel <= X"2";
+          tdo_output_sel <= "10";
         end if;
       when STATE_WMATCH =>
-        tdo_output_sel <= X"2";
+        tdo_output_sel <= "10";
         inhibit        <= '1';
         -- Bit of a hack here...an error on the final write won't be detected in STATE_WSTATUS like the rest, 
         -- so we assume the bus transaction is done and check it / latch it into the error register here.

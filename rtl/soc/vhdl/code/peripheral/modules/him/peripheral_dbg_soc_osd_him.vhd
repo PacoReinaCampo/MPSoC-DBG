@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,206 +35,153 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use ieee.math_real.all;
-
-use work.peripheral_dbg_pu_pkg.all;
+use work.peripheral_dbg_soc_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_osd_him is
   generic (
-    XLEN : integer := 64;
-
-    BUFFER_SIZE : integer := 4
-    );
+    MAX_PKT_LEN : integer := 12
+  );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    -- GLIP host connection
-    glip_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    glip_in_valid : in  std_logic;
-    glip_in_ready : out std_logic;
-
-    glip_out_data  : out std_logic_vector(XLEN-1 downto 0);
+    clk            : in  std_logic;
+    rst            : in  std_logic;
+    glip_in_data   : in  std_logic_vector(15 downto 0);
+    glip_in_valid  : in  std_logic;
+    glip_in_ready  : out std_logic;
+    glip_out_data  : out std_logic_vector(15 downto 0);
     glip_out_valid : out std_logic;
     glip_out_ready : in  std_logic;
-
-    dii_out_data  : out std_logic_vector(XLEN-1 downto 0);
-    dii_out_last  : out std_logic;
-    dii_out_valid : out std_logic;
-    dii_out_ready : in  std_logic;
-
-    dii_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    dii_in_last  : in  std_logic;
-    dii_in_valid : in  std_logic;
-    dii_in_ready : out std_logic
-    );
-end peripheral_dbg_soc_osd_him;
+    dii_out        : out dii_flit;
+    dii_out_ready  : in  std_logic;
+    dii_in         : in  dii_flit;
+    dii_in_ready   : out std_logic
+  );
+end entity peripheral_dbg_soc_osd_him;
 
 architecture rtl of peripheral_dbg_soc_osd_him is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
+  constant CNT_W : integer := clog2(MAX_PKT_LEN + 1);
 
-  component peripheral_dbg_soc_dii_buffer
+  component peripheral_dbg_soc_dii_buffer is
     generic (
-      XLEN        : integer   := 64;
-      BUFFER_SIZE : integer   := 4;
-      FULLPACKET  : std_logic := '0'
-      );
+      BUF_SIZE   : integer := 4;
+      FULLPACKET : integer := 0
+    );
     port (
-      -- length of the buffer
-      clk         : in  std_logic;
-      rst         : in  std_logic;
-      packet_size : out std_logic_vector(integer(log2(real(BUFFER_SIZE))) downto 0);
-
-      flit_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      flit_in_last  : in  std_logic;
-      flit_in_valid : in  std_logic;
-      flit_in_ready : out std_logic;
-
-      flit_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      flit_out_last  : out std_logic;
-      flit_out_valid : out std_logic;
+      clk            : in  std_logic;
+      rst            : in  std_logic;
+      packet_size    : out std_logic_vector(clog2(BUF_SIZE + 1)-1 downto 0);
+      flit_in        : in  dii_flit;
+      flit_in_ready  : out std_logic;
+      flit_out       : out dii_flit;
       flit_out_ready : in  std_logic
-      );
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal dii_ingress_data  : std_logic_vector(XLEN-1 downto 0);
-  signal dii_ingress_last  : std_logic;
-  signal dii_ingress_valid : std_logic;
-  signal dii_ingress_ready : std_logic;
+  signal ingress_active     : std_logic;
+  signal ingress_size       : unsigned(15 downto 0);
+  signal ingress_flit       : dii_flit;
+  signal ingress_flit_rdy   : std_logic;
 
-  signal ingress_active : std_logic;
-  signal ingress_size   : std_logic_vector(4 downto 0);
-  signal ingress_data   : std_logic_vector(XLEN-1 downto 0);
-
-  signal dii_egress_data  : std_logic_vector(XLEN-1 downto 0);
-  signal dii_egress_last  : std_logic;
-  signal dii_egress_valid : std_logic;
-  signal dii_egress_ready : std_logic;
-
-  signal egress_packet_size : std_logic_vector(integer(log2(real(BUFFER_SIZE))) downto 0);
-
-  signal egress_active : std_logic;
-
-  signal egress_data : std_logic_vector(XLEN-1 downto 0);
-
-  signal in_ready : std_logic;
+  signal egress_active      : std_logic;
+  signal egress_flit        : dii_flit;
+  signal egress_flit_rdy    : std_logic;
+  signal egress_pkt_size    : std_logic_vector(CNT_W-1 downto 0);
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  ingress_data <= glip_in_data;
 
-  in_ready <= not ingress_active or dii_ingress_ready;
-
-  glip_in_ready <= in_ready;
-
-  dii_ingress_data  <= ingress_data;
-  dii_ingress_last  <= ingress_active and to_stdlogic(ingress_size = "00000");
-  dii_ingress_valid <= ingress_active and glip_in_valid;
-
-  processing_0 : process (clk)
+  -- Ingress: GLIP -> DII (length-prefixed stream into full-packet DII buffer)
+  p_ingress_seq : process (clk)
   begin
-    if (rising_edge(clk)) then
+    if rising_edge(clk) then
       if (rst = '1') then
         ingress_active <= '0';
-      elsif (ingress_active = '0') then
-        if (glip_in_valid = '1' and in_ready = '1') then
-          ingress_size   <= std_logic_vector(unsigned(ingress_data(4 downto 0))-"00001");
-          ingress_active <= '1';
-        end if;
-      elsif (glip_in_valid = '1' and in_ready = '1') then
-        ingress_size <= std_logic_vector(unsigned(ingress_size)-"00001");
-        if (ingress_size = "00000") then
-          ingress_active <= '0';
+        ingress_size   <= (others => '0');
+      else
+        if (ingress_active = '0') then
+          if (glip_in_valid = '1' and unsigned(glip_in_data) > 0) then
+            ingress_size   <= unsigned(glip_in_data);
+            ingress_active <= '1';
+          end if;
+        else
+          if (glip_in_valid = '1' and ingress_flit_rdy = '1') then
+            if (ingress_size = to_unsigned(1, 16)) then
+              ingress_active <= '0';
+            else
+              ingress_size <= ingress_size - 1;
+            end if;
+          end if;
         end if;
       end if;
     end if;
   end process;
 
-  ingress_buffer : peripheral_dbg_soc_dii_buffer
-    generic map (
-      XLEN        => XLEN,
-      BUFFER_SIZE => BUFFER_SIZE,
-      FULLPACKET  => '0'
-      )
+  glip_in_ready      <= '1' when (ingress_active = '0') else ingress_flit_rdy;
+  ingress_flit.valid <= glip_in_valid when (ingress_active = '1') else '0';
+  ingress_flit.last  <= '1' when (ingress_active = '1' and ingress_size = to_unsigned(1, 16)) else '0';
+  ingress_flit.data  <= glip_in_data;
+
+  u_ingress_buf : peripheral_dbg_soc_dii_buffer
+    generic map (BUF_SIZE => MAX_PKT_LEN, FULLPACKET => 1)
     port map (
-      clk => clk,
-      rst => rst,
-
-      packet_size => open,
-
-      flit_in_data  => dii_ingress_data,
-      flit_in_last  => dii_ingress_last,
-      flit_in_valid => dii_ingress_valid,
-      flit_in_ready => dii_ingress_ready,
-
-      flit_out_data  => dii_out_data,
-      flit_out_last  => dii_out_last,
-      flit_out_valid => dii_out_valid,
+      clk            => clk,
+      rst            => rst,
+      packet_size    => open,
+      flit_in        => ingress_flit,
+      flit_in_ready  => ingress_flit_rdy,
+      flit_out       => dii_out,
       flit_out_ready => dii_out_ready
-      );
+    );
 
-  processing_1 : process (egress_active)
+  -- Egress: DII -> GLIP (full-packet DII buffer -> length-prefixed GLIP stream)
+  u_egress_buf : peripheral_dbg_soc_dii_buffer
+    generic map (BUF_SIZE => MAX_PKT_LEN, FULLPACKET => 1)
+    port map (
+      clk            => clk,
+      rst            => rst,
+      packet_size    => egress_pkt_size,
+      flit_in        => dii_in,
+      flit_in_ready  => dii_in_ready,
+      flit_out       => egress_flit,
+      flit_out_ready => egress_flit_rdy
+    );
+
+  p_egress_seq : process (clk)
   begin
-    if (egress_active = '0') then
-      egress_data(15 downto integer(log2(real(BUFFER_SIZE)))) <= (others => '0');
-      egress_data(integer(log2(real(BUFFER_SIZE))) downto 0)  <= egress_packet_size;
-    else
-      egress_data <= dii_egress_data;
-    end if;
-  end process;
-
-  glip_out_data    <= egress_data;
-  glip_out_valid   <= dii_egress_valid;
-  dii_egress_ready <= egress_active and glip_out_ready;
-
-  processing_2 : process (clk)
-  begin
-    if (rising_edge(clk)) then
+    if rising_edge(clk) then
       if (rst = '1') then
         egress_active <= '0';
-      elsif (egress_active = '0') then
-        if (dii_egress_valid = '1' and glip_out_ready = '1') then
-          egress_active <= '1';
+      else
+        if (egress_active = '0') then
+          if (egress_flit.valid = '1' and glip_out_ready = '1') then
+            egress_active <= '1';
+          end if;
+        else
+          if (egress_flit.valid = '1' and egress_flit.last = '1' and glip_out_ready = '1') then
+            egress_active <= '0';
+          end if;
         end if;
-      elsif (dii_egress_valid = '1' and dii_egress_ready = '1' and dii_egress_last = '1') then
-        egress_active <= '0';
       end if;
     end if;
   end process;
 
-  egress_buffer : peripheral_dbg_soc_dii_buffer
-    generic map (
-      XLEN        => XLEN,
-      BUFFER_SIZE => BUFFER_SIZE,
-      FULLPACKET  => '0'
-      )
-    port map (
-      clk => clk,
-      rst => rst,
+  p_egress_comb : process (egress_active, egress_flit, egress_pkt_size, glip_out_ready)
+  begin
+    if (egress_active = '0') then
+      glip_out_valid  <= egress_flit.valid;
+      glip_out_data   <= std_logic_vector(resize(unsigned(egress_pkt_size), 16));
+      egress_flit_rdy <= '0';
+    else
+      glip_out_valid  <= egress_flit.valid;
+      glip_out_data   <= egress_flit.data;
+      egress_flit_rdy <= glip_out_ready;
+    end if;
+  end process;
 
-      packet_size => egress_packet_size,
-
-      flit_in_data  => dii_in_data,
-      flit_in_last  => dii_in_last,
-      flit_in_valid => dii_in_valid,
-      flit_in_ready => dii_in_ready,
-
-      flit_out_data  => dii_egress_data,
-      flit_out_last  => dii_egress_last,
-      flit_out_valid => dii_egress_valid,
-      flit_out_ready => dii_egress_ready
-      );
-end rtl;
+end architecture rtl;

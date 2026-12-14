@@ -41,78 +41,102 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_mam_axi4 #(
-  parameter XLEN = 16,  // in bits, must be multiple of 16
-  parameter PLEN = 32,
-
-  parameter MAX_PKT_LEN = 'x,
-  parameter REGIONS     = 1,
-  parameter MEM_SIZE0   = 'x,
-  parameter BASE_ADDR0  = 'x,
-  parameter MEM_SIZE1   = 'x,
-  parameter BASE_ADDR1  = 'x,
-  parameter MEM_SIZE2   = 'x,
-  parameter BASE_ADDR2  = 'x,
-  parameter MEM_SIZE3   = 'x,
-  parameter BASE_ADDR3  = 'x,
-  parameter MEM_SIZE4   = 'x,
-  parameter BASE_ADDR4  = 'x,
-  parameter MEM_SIZE5   = 'x,
-  parameter BASE_ADDR5  = 'x,
-  parameter MEM_SIZE6   = 'x,
-  parameter BASE_ADDR6  = 'x,
-  parameter MEM_SIZE7   = 'x,
-  parameter BASE_ADDR7  = 'x,
-
-  // Byte select width
-  localparam SW = (XLEN == 32) ? 4 : (XLEN == 16) ? 2 : (XLEN == 8) ? 1 : 'hx
+  parameter  XLEN        = 32,
+  parameter  PLEN        = 32,
+  parameter  MAX_PKT_LEN = 12,
+  parameter  REGIONS     = 1,
+  parameter  MEM_SIZE0   = 0,
+  parameter  BASE_ADDR0  = 0,
+  parameter  MEM_SIZE1   = 0,
+  parameter  BASE_ADDR1  = 0,
+  parameter  MEM_SIZE2   = 0,
+  parameter  BASE_ADDR2  = 0,
+  parameter  MEM_SIZE3   = 0,
+  parameter  BASE_ADDR3  = 0,
+  parameter  MEM_SIZE4   = 0,
+  parameter  BASE_ADDR4  = 0,
+  parameter  MEM_SIZE5   = 0,
+  parameter  BASE_ADDR5  = 0,
+  parameter  MEM_SIZE6   = 0,
+  parameter  BASE_ADDR6  = 0,
+  parameter  MEM_SIZE7   = 0,
+  parameter  BASE_ADDR7  = 0,
+  localparam SW          = XLEN / 8
 ) (
-  input clk_i,
-  input rst_i,
+  input                   clk_i,
+  input                   rst_i,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  input  dii_flit         debug_in,
+  output dii_flit         debug_out,
+  output                  debug_in_ready,
+  input                   debug_out_ready,
 
-  input [15:0] id,
+  input  [          15:0] id,
 
-  output            axi4_hsel_o,
-  output [    15:0] axi4_haddr_o,
-  output [XLEN-1:0] axi4_hwdata_o,
-  output            axi4_hwrite_o,
-  output [     2:0] axi4_hsize_o,
-  output [     2:0] axi4_hburst_o,
-  output [     3:0] axi4_hprot_o,
-  output [     1:0] axi4_htrans_o,
-  output            axi4_hmastlock_o,
+  output [           3:0] axi4_awid_o,
+  output [PLEN      -1:0] axi4_awaddr_o,
+  output [           7:0] axi4_awlen_o,
+  output [           2:0] axi4_awsize_o,
+  output [           1:0] axi4_awburst_o,
+  output                  axi4_awlock_o,
+  output [           3:0] axi4_awcache_o,
+  output [           2:0] axi4_awprot_o,
+  output [           3:0] axi4_awqos_o,
+  output                  axi4_awvalid_o,
+  input                   axi4_awready_i,
 
-  input [XLEN-1:0] axi4_hrdata_i,
-  input            axi4_hready_i,
-  input            axi4_hresp_i
+  output [XLEN      -1:0] axi4_wdata_o,
+  output [SW        -1:0] axi4_wstrb_o,
+  output                  axi4_wlast_o,
+  output                  axi4_wvalid_o,
+  input                   axi4_wready_i,
+
+  input  [           3:0] axi4_bid_i,
+  input  [           1:0] axi4_bresp_i,
+  input                   axi4_bvalid_i,
+  output                  axi4_bready_o,
+
+  output [           3:0] axi4_arid_o,
+  output [PLEN      -1:0] axi4_araddr_o,
+  output [           7:0] axi4_arlen_o,
+  output [           2:0] axi4_arsize_o,
+  output [           1:0] axi4_arburst_o,
+  output                  axi4_arlock_o,
+  output [           3:0] axi4_arcache_o,
+  output [           2:0] axi4_arprot_o,
+  output [           3:0] axi4_arqos_o,
+  output                  axi4_arvalid_o,
+  input                   axi4_arready_i,
+
+  input  [           3:0] axi4_rid_i,
+  input  [XLEN      -1:0] axi4_rdata_i,
+  input  [           1:0] axi4_rresp_i,
+  input                   axi4_rlast_i,
+  input                   axi4_rvalid_i,
+  output                  axi4_rready_o
 );
 
-  logic              req_valid;
-  logic              req_ready;
-  logic              req_we;
-  logic [PLEN  -1:0] req_addr;
-  logic              req_burst;
-  logic [      12:0] req_beats;
-  logic              req_sync;
+  logic            req_valid;
+  logic            req_ready;
+  logic            req_we;
+  logic [PLEN-1:0] req_addr;
+  logic            req_burst;
+  logic [    12:0] req_beats;
+  logic            req_sync;
 
-  logic              write_valid;
-  logic [XLEN  -1:0] write_data;
-  logic [XLEN/8-1:0] write_strb;
-  logic              write_ready;
-  logic              write_complete;
+  logic            write_valid;
+  logic [XLEN-1:0] write_data;
+  logic [SW  -1:0] write_strb;
+  logic            write_ready;
+  logic            write_complete;
 
-  logic              read_valid;
-  logic [XLEN  -1:0] read_data;
-  logic              read_ready;
+  logic            read_valid;
+  logic [XLEN-1:0] read_data;
+  logic            read_ready;
 
   peripheral_dbg_soc_osd_mam #(
-    .ADDR_WIDTH(PLEN),
-    .DATA_WIDTH(XLEN),
-
+    .DATA_WIDTH (XLEN),
+    .ADDR_WIDTH (PLEN),
     .MAX_PKT_LEN(MAX_PKT_LEN),
     .REGIONS    (REGIONS),
     .BASE_ADDR0 (BASE_ADDR0),

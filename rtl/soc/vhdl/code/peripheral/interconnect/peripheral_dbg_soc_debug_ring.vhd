@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,131 +35,76 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-
-use work.peripheral_dbg_pu_pkg.all;
+use work.peripheral_dbg_soc_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_debug_ring is
   generic (
-    XLEN     : integer := 64;
-    CHANNELS : integer := 2;
-    NODES    : integer := 2
-    );
+    PORTS        : integer := 1;
+    BUFFER_SIZE  : integer := 4;
+    SUBNET_BITS  : integer := 6;
+    LOCAL_SUBNET : integer := 0
+  );
   port (
-    clk    : in std_logic;
-    rst    : in std_logic;
-    id_map : in std_logic_matrix(NODES-1 downto 0)(XLEN-1 downto 0);
-
-    dii_in_data  : in  std_logic_matrix(NODES-1 downto 0)(XLEN-1 downto 0);
-    dii_in_last  : in  std_logic_vector(NODES-1 downto 0);
-    dii_in_valid : in  std_logic_vector(NODES-1 downto 0);
-    dii_in_ready : out std_logic_vector(NODES-1 downto 0);
-
-    dii_out_data  : out std_logic_matrix(NODES-1 downto 0)(XLEN-1 downto 0);
-    dii_out_last  : out std_logic_vector(NODES-1 downto 0);
-    dii_out_valid : out std_logic_vector(NODES-1 downto 0);
-    dii_out_ready : in  std_logic_vector(NODES-1 downto 0)
-    );
-end peripheral_dbg_soc_debug_ring;
+    clk           : in  std_logic;
+    rst           : in  std_logic;
+    id_map        : in  slv16_vector(PORTS-1 downto 0);
+    dii_in        : in  dii_flit_vector(PORTS-1 downto 0);
+    dii_in_ready  : out std_logic_vector(PORTS-1 downto 0);
+    dii_out       : out dii_flit_vector(PORTS-1 downto 0);
+    dii_out_ready : in  std_logic_vector(PORTS-1 downto 0)
+  );
+end entity peripheral_dbg_soc_debug_ring;
 
 architecture rtl of peripheral_dbg_soc_debug_ring is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_soc_debug_ring_expand
+  component peripheral_dbg_soc_debug_ring_expand is
     generic (
-      XLEN     : integer := 64;
-      CHANNELS : integer := 2;
-      NODES    : integer := 1
-      );
+      PORTS       : integer := 1;
+      BUFFER_SIZE : integer := 4
+    );
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      id_map : in std_logic_matrix(NODES-1 downto 0)(XLEN-1 downto 0);
-
-      dii_in_data  : in  std_logic_matrix(NODES-1 downto 0)(XLEN-1 downto 0);
-      dii_in_last  : in  std_logic_vector(NODES-1 downto 0);
-      dii_in_valid : in  std_logic_vector(NODES-1 downto 0);
-      dii_in_ready : out std_logic_vector(NODES-1 downto 0);
-
-      dii_out_data  : out std_logic_matrix(NODES-1 downto 0)(XLEN-1 downto 0);
-      dii_out_last  : out std_logic_vector(NODES-1 downto 0);
-      dii_out_valid : out std_logic_vector(NODES-1 downto 0);
-      dii_out_ready : in  std_logic_vector(NODES-1 downto 0);
-
-      ext_in_data  : in  std_logic_matrix(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-      ext_in_last  : in  std_logic_vector(CHANNELS-1 downto 0);
-      ext_in_valid : in  std_logic_vector(CHANNELS-1 downto 0);
-      ext_in_ready : out std_logic_vector(CHANNELS-1 downto 0);  -- extension input ports
-
-      ext_out_data  : out std_logic_matrix(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-      ext_out_last  : out std_logic_vector(CHANNELS-1 downto 0);
-      ext_out_valid : out std_logic_vector(CHANNELS-1 downto 0);
-      ext_out_ready : in  std_logic_vector(CHANNELS-1 downto 0)  -- extension output ports
-      );
+      clk           : in  std_logic;
+      rst           : in  std_logic;
+      id_map        : in  slv16_vector(PORTS-1 downto 0);
+      dii_in        : in  dii_flit_vector(PORTS-1 downto 0);
+      dii_in_ready  : out std_logic_vector(PORTS-1 downto 0);
+      dii_out       : out dii_flit_vector(PORTS-1 downto 0);
+      dii_out_ready : in  std_logic_vector(PORTS-1 downto 0);
+      ext_in        : in  dii_flit_vector(1 downto 0);
+      ext_in_ready  : out std_logic_vector(1 downto 0);
+      ext_out       : out dii_flit_vector(1 downto 0);
+      ext_out_ready : in  std_logic_vector(1 downto 0)
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal ext_port_data  : std_logic_3array(NODES-1 downto 0)(CHANNELS-1 downto 0)(XLEN-1 downto 0);
-  signal ext_port_last  : std_logic_matrix(NODES-1 downto 0)(CHANNELS-1 downto 0);
-  signal ext_port_valid : std_logic_matrix(NODES-1 downto 0)(CHANNELS-1 downto 0);
-  signal ext_port_ready : std_logic_matrix(NODES-1 downto 0)(CHANNELS-1 downto 0);
+  signal ext_port     : dii_flit_vector(1 downto 0);
+  signal ext_port_rdy : std_logic_vector(1 downto 0);
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  debug_ring_expand : peripheral_dbg_soc_debug_ring_expand
+
+  u_ring : peripheral_dbg_soc_debug_ring_expand
     generic map (
-      XLEN     => XLEN,
-      CHANNELS => CHANNELS,
-      NODES    => NODES
-      )
+      PORTS       => PORTS,
+      BUFFER_SIZE => BUFFER_SIZE
+    )
     port map (
-      clk => clk,
-      rst => rst,
-
-      id_map => id_map,
-
-      dii_in_data  => dii_in_data,
-      dii_in_last  => dii_in_last,
-      dii_in_valid => dii_in_valid,
-      dii_in_ready => dii_in_ready,
-
-      dii_out_data  => dii_out_data,
-      dii_out_last  => dii_out_last,
-      dii_out_valid => dii_out_valid,
+      clk           => clk,
+      rst           => rst,
+      id_map        => id_map,
+      dii_in        => dii_in,
+      dii_in_ready  => dii_in_ready,
+      dii_out       => dii_out,
       dii_out_ready => dii_out_ready,
+      ext_in        => ext_port,
+      ext_in_ready  => ext_port_rdy,
+      ext_out       => ext_port,
+      ext_out_ready => ext_port_rdy
+    );
 
-      ext_in_data  => ext_port_data(0),
-      ext_in_last  => ext_port_last(0),
-      ext_in_valid => ext_port_valid(0),
-      ext_in_ready => ext_port_ready(0),
-
-      ext_out_data  => ext_port_data(1),
-      ext_out_last  => ext_port_last(1),
-      ext_out_valid => ext_port_valid(1),
-      ext_out_ready => ext_port_ready(1)
-      );
-
-  -- empty input for chain 0
-  ext_port_valid(0)(0) <= '0';
-
-  -- connect the ends of chain 0 & 1
-  ext_port_data(0)(1)  <= ext_port_data(1)(0);
-  ext_port_last(0)(1)  <= ext_port_last(1)(0);
-  ext_port_valid(0)(1) <= ext_port_valid(1)(0);
-  ext_port_ready(1)(0) <= ext_port_ready(0)(1);
-
-  -- dump chain 1
-  ext_port_ready(1)(1) <= '1';
-end rtl;
+end architecture rtl;

@@ -203,49 +203,49 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
     if (op_reg_en) begin
       case (operation_in)
         BWRITE8: begin
-          word_size_bits  <= 'd7;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd1;
-          rd_op           <= 'b0;
+          word_size_bits  <= 6'd7;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd1;
+          rd_op           <= 1'b0;
         end
         BWRITE16: begin
-          word_size_bits  <= 'd15;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd2;
-          rd_op           <= 'b0;
+          word_size_bits  <= 6'd15;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd2;
+          rd_op           <= 1'b0;
         end
         BWRITE32: begin
-          word_size_bits  <= 'd31;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd4;
-          rd_op           <= 'b0;
+          word_size_bits  <= 6'd31;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd4;
+          rd_op           <= 1'b0;
         end
         BWRITE64: begin
-          word_size_bits  <= 'd63;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd8;
-          rd_op           <= 'b0;
+          word_size_bits  <= 6'd63;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd8;
+          rd_op           <= 1'b0;
         end
         BREAD8: begin
-          word_size_bits  <= 'd7;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd1;
-          rd_op           <= 'b1;
+          word_size_bits  <= 6'd7;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd1;
+          rd_op           <= 1'b1;
         end
         BREAD16: begin
-          word_size_bits  <= 'd15;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd2;
-          rd_op           <= 'b1;
+          word_size_bits  <= 6'd15;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd2;
+          rd_op           <= 1'b1;
         end
         BREAD32: begin
-          word_size_bits  <= 'd31;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd4;
-          rd_op           <= 'b1;
+          word_size_bits  <= 6'd31;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd4;
+          rd_op           <= 1'b1;
         end
         BREAD64: begin
-          word_size_bits  <= 'd63;  // Bits is actually bits-1, to make the FSM easier
-          word_size_bytes <= 'd8;
-          rd_op           <= 'b1;
+          word_size_bits  <= 6'd63;  // Bits is actually bits-1, to make the FSM easier
+          word_size_bytes <= 4'd8;
+          rd_op           <= 1'b1;
         end
         default: begin
-          word_size_bits  <= 'hx;
-          word_size_bytes <= 'hx;
-          rd_op           <= 'bx;
+          word_size_bits  <= 6'h0;
+          word_size_bytes <= 4'h0;
+          rd_op           <= 1'b0;
         end
       endcase
     end
@@ -255,9 +255,9 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   // Also internal register output MUX
   always @(posedge dbg_clk, posedge dbg_rst) begin
     if (dbg_rst) begin
-      internal_register_select = 1'h0;
+      internal_register_select <= 1'h0;
     end else if (regsel_ld_en) begin
-      internal_register_select = reg_select_data;
+      internal_register_select <= reg_select_data;
     end
   end
 
@@ -292,10 +292,10 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
       if (biu_err || !biu_rdy) begin
         internal_reg_error[0] <= 1'b1;
       end else if (biu_strobe) begin
-        internal_reg_error[DATA_WIDTH:1] <= address_counter;
+        internal_reg_error[ADDR_WIDTH:1] <= address_counter;
       end
     end else if (biu_strobe && !internal_reg_error[0]) begin
-      internal_reg_error[DATA_WIDTH:1] <= address_counter;  // When no error, latch this whether error_reg_en or not
+      internal_reg_error[ADDR_WIDTH:1] <= address_counter;  // When no error, latch this whether error_reg_en or not
     end
   end
 
@@ -307,26 +307,26 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
     if (dbg_rst) begin
       address_counter <= 'h0;
     end else if (addr_ct_en) begin
-      address_counter <= addr_sel ? address_counter + word_size_bytes : address_data_in;
+      address_counter <= addr_sel ? address_counter + {{(ADDR_WIDTH-4){1'b0}}, word_size_bytes} : address_data_in;
     end
   end
 
   // Bit counter
   always @(posedge dbg_clk, posedge dbg_rst) begin
     if (dbg_rst) begin
-      bit_count <= 'h0;
+      bit_count <= 6'h0;
     end else if (bit_ct_rst) begin
-      bit_count <= 'h0;
+      bit_count <= 6'h0;
     end else if (bit_ct_en) begin
-      bit_count <= bit_count + 'h1;
+      bit_count <= bit_count + 6'h1;
     end
   end
 
   assign bit_count_max          = bit_count == word_size_bits;
-  assign bit_count_32           = bit_count == 'd32;
+  assign bit_count_32           = bit_count == 6'd32;
 
   // Word counter
-  assign decremented_word_count = word_count - 'h1;
+  assign decremented_word_count = word_count - 16'h1;
 
   // Technically, since this data (sometimes) comes from the input shift reg, we should latch on
   // negedge, per the JTAG spec. But that makes things difficult when incrementing.

@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              AMBA4 APB4 Bus Interface                        //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -42,11 +42,11 @@
 
 `include "peripheral_dbg_pu_or1k_defines_apb4.sv"
 
-module peripheral_dbg_pu_or1k_apb4_tl (
+module peripheral_dbg_pu_or1k_apb4_biu (
   // Debug interface signals
   input             tck_i,
   input             rst_i,
-  input      [31:0] data_i,      // Assume short words are in UPPER order bits!
+  input      [31:0] data_i,
   output     [31:0] data_o,
   input      [31:0] addr_i,
   input             strobe_i,
@@ -55,160 +55,98 @@ module peripheral_dbg_pu_or1k_apb4_tl (
   output            err_o,
   input      [ 2:0] word_size_i,
 
-  // Wishbone signals
-  input             wb_clk_i,
-  output     [31:0] wb_adr_o,
-  output     [31:0] wb_dat_o,
-  input      [31:0] wb_dat_i,
-  output reg        wb_cyc_o,
-  output reg        wb_stb_o,
-  output     [ 3:0] wb_sel_o,
-  output            wb_we_o,
-  input             wb_ack_i,
-  output            wb_cab_o,
-  input             wb_err_i,
-  output     [ 2:0] wb_cti_o,
-  output     [ 1:0] wb_bte_o
+  // AMBA4 APB4 Bus Interface master signals
+  input apb4_pclk_i,
+  input apb4_presetn_i,
+  output apb4_psel_o,
+  output apb4_penable_o,
+  output [31:0] apb4_paddr_o,
+  output apb4_pwrite_o,
+  output [31:0] apb4_pwdata_o,
+  output [3:0] apb4_pstrb_o,
+  output [2:0] apb4_pprot_o,
+  input [31:0] apb4_prdata_i,
+  input apb4_pready_i,
+  input apb4_pslverr_i
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Constants
-  //////////////////////////////////////////////////////////////////////////////
-
-  `define STATE_IDLE 1'h0
-  `define STATE_TRANSFER 1'h1
-
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Registers
   reg  [ 3:0] sel_reg;
-  reg  [31:0] addr_reg;  // Don't really need the two LSB, this info is in the SEL bits
-  reg  [31:0] data_in_reg;  // dbg->WB
-  reg  [31:0] data_out_reg;  // WB->dbg
+  reg  [ 2:0] size_reg;
+  reg  [31:0] addr_reg;
+  reg  [31:0] data_in_reg;
+  reg  [31:0] data_out_reg;
   reg         wr_reg;
-  reg         str_sync;  // This is 'active-toggle' rather than -high or -low.
-  reg         rdy_sync;  // ditto, active-toggle
+  reg         str_sync;
+  reg         rdy_sync;
   reg         err_reg;
 
-  // Sync registers. TFF indicates TCK domain, WBFF indicates wb_clk domain
   reg         rdy_sync_tff1;
   reg         rdy_sync_tff2;
-  reg         rdy_sync_tff2q;  // used to detect toggles
-  reg         str_sync_wbff1;
-  reg         str_sync_wbff2;
-  reg         str_sync_wbff2q;  // used to detect toggles
+  reg         rdy_sync_tff2q;
+  reg         str_sync_bff1;
+  reg         str_sync_bff2;
+  reg         str_sync_bff2q;
 
-  // Control Signals
-  reg         data_o_en;  // latch wb_data_i
-  reg         rdy_sync_en;  // toggle the rdy_sync signal, indicate ready to TCK domain
-  reg         err_en;  // latch the wb_err_i signal
-
-  // Internal signals
-  reg  [ 3:0] be_dec;  // word_size and low-order address bits decoded to SEL bits
-  wire        start_toggle;  // WB domain, indicates a toggle on the start strobe
+  reg  [ 3:0] be_dec;
+  wire        start_toggle;
   reg  [31:0] swapped_data_i;
   reg  [31:0] swapped_data_out;
 
-  reg         wb_fsm_state;
-  reg         next_fsm_state;
-
-  // TCK clock domain
-  // There is no FSM here, just signal latching and clock
-  // domain synchronization
-
-  // Create byte enable signals from word_size and address (combinatorial)
-`ifdef DBG_WB_LITTLE_ENDIAN
-  // This uses LITTLE ENDIAN byte ordering...lowest-addressed bytes is the
-  // least-significant byte of the 32-bit WB bus.
-  always @(word_size_i or addr_i) begin
+`ifdef DBG_APB4_LITTLE_ENDIAN
+  always @(*) begin
     case (word_size_i)
       3'h1: begin
-        if (addr_i[1:0] == 2'b00) begin
-          be_dec <= 4'b0001;
-        end else if (addr_i[1:0] == 2'b01) begin
-          be_dec <= 4'b0010;
-        end else if (addr_i[1:0] == 2'b10) begin
-          be_dec <= 4'b0100;
-        end else begin
-          be_dec <= 4'b1000;
-        end
+        case (addr_i[1:0])
+          2'b00:   be_dec = 4'b0001;
+          2'b01:   be_dec = 4'b0010;
+          2'b10:   be_dec = 4'b0100;
+          default: be_dec = 4'b1000;
+        endcase
       end
-      3'h2: begin
-        if (addr_i[1]) begin
-          be_dec <= 4'b1100;
-        end else begin
-          be_dec <= 4'b0011;
-        end
-      end
-      3'h4: begin
-        be_dec <= 4'b1111;
-      end
-      default: begin
-        be_dec <= 4'b1111;  // default to 32-bit access
-      end
+      3'h2:    be_dec = addr_i[1] ? 4'b1100 : 4'b0011;
+      default: be_dec = 4'b1111;
     endcase
   end
 `else
-  // This is for a BIG ENDIAN CPU...lowest-addressed byte is 
-  // the 8 most significant bits of the 32-bit WB bus.
-  always @(word_size_i or addr_i) begin
+  always @(*) begin
     case (word_size_i)
       3'h1: begin
-        if (addr_i[1:0] == 2'b00) begin
-          be_dec <= 4'b1000;
-        end else if (addr_i[1:0] == 2'b01) begin
-          be_dec <= 4'b0100;
-        end else if (addr_i[1:0] == 2'b10) begin
-          be_dec <= 4'b0010;
-        end else begin
-          be_dec <= 4'b0001;
-        end
+        case (addr_i[1:0])
+          2'b00:   be_dec = 4'b1000;
+          2'b01:   be_dec = 4'b0100;
+          2'b10:   be_dec = 4'b0010;
+          default: be_dec = 4'b0001;
+        endcase
       end
-      3'h2: begin
-        if (addr_i[1] == 1'b1) begin
-          be_dec <= 4'b0011;
-        end else begin
-          be_dec <= 4'b1100;
-        end
-      end
-      3'h4: begin
-        be_dec <= 4'b1111;
-      end
-      default: begin
-        be_dec <= 4'b1111;  // default to 32-bit access
-      end
+      3'h2:    be_dec = addr_i[1] ? 4'b0011 : 4'b1100;
+      default: be_dec = 4'b1111;
     endcase
   end
 `endif
 
-  // Byte- or word-swap data as necessary.  Use the non-latched be_dec signal,
-  // since it and the swapped data will be latched at the same time.
-  // Remember that since the data is shifted in LSB-first, shorter words
-  // will be in the high-order bits. (combinatorial)
-  always @(be_dec or data_i) begin
+  always @(*) begin
     case (be_dec)
-      4'b1111: swapped_data_i <= data_i;
-      4'b0011: swapped_data_i <= {16'h0, data_i[31:16]};
-      4'b1100: swapped_data_i <= data_i;
-      4'b0001: swapped_data_i <= {24'h0, data_i[31:24]};
-      4'b0010: swapped_data_i <= {16'h0, data_i[31:24], 8'h0};
-      4'b0100: swapped_data_i <= {8'h0, data_i[31:24], 16'h0};
-      4'b1000: swapped_data_i <= {data_i[31:24], 24'h0};
-      default: swapped_data_i <= data_i;  // Shouldn't be possible
+      4'b1111: swapped_data_i = data_i;
+      4'b0011: swapped_data_i = {16'h0, data_i[31:16]};
+      4'b1100: swapped_data_i = data_i;
+      4'b0001: swapped_data_i = {24'h0, data_i[31:24]};
+      4'b0010: swapped_data_i = {16'h0, data_i[31:24], 8'h0};
+      4'b0100: swapped_data_i = {8'h0, data_i[31:24], 16'h0};
+      4'b1000: swapped_data_i = {data_i[31:24], 24'h0};
+      default: swapped_data_i = data_i;
     endcase
   end
 
-  // Latch input data on 'start' strobe, if ready.
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       sel_reg     <= 4'h0;
+      size_reg    <= 3'h4;
       addr_reg    <= 32'h0;
       data_in_reg <= 32'h0;
       wr_reg      <= 1'b0;
     end else if (strobe_i && rdy_o) begin
       sel_reg  <= be_dec;
+      size_reg <= word_size_i;
       addr_reg <= addr_i;
       if (!rd_wrn_i) begin
         data_in_reg <= swapped_data_i;
@@ -217,8 +155,6 @@ module peripheral_dbg_pu_or1k_apb4_tl (
     end
   end
 
-  // Create toggle-active strobe signal for clock sync.  This will start a transaction
-  // on the WB once the toggle propagates to the FSM in the WB domain.
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       str_sync <= 1'b0;
@@ -227,7 +163,6 @@ module peripheral_dbg_pu_or1k_apb4_tl (
     end
   end
 
-  // Create rdy_o output.  Set on reset, clear on strobe (if set), set on input toggle
   always @(posedge tck_i or posedge rst_i) begin
     if (rst_i) begin
       rdy_sync_tff1  <= 1'b0;
@@ -235,9 +170,9 @@ module peripheral_dbg_pu_or1k_apb4_tl (
       rdy_sync_tff2q <= 1'b0;
       rdy_o          <= 1'b1;
     end else begin
-      rdy_sync_tff1  <= rdy_sync;  // Synchronize the ready signal across clock domains
+      rdy_sync_tff1  <= rdy_sync;
       rdy_sync_tff2  <= rdy_sync_tff1;
-      rdy_sync_tff2q <= rdy_sync_tff2;  // used to detect toggles
+      rdy_sync_tff2q <= rdy_sync_tff2;
 
       if (strobe_i && rdy_o) begin
         rdy_o <= 1'b0;
@@ -247,147 +182,79 @@ module peripheral_dbg_pu_or1k_apb4_tl (
     end
   end
 
-  // Direct assignments, unsynchronized
-  assign wb_dat_o = data_in_reg;
-  assign wb_we_o  = wr_reg;
-  assign wb_adr_o = addr_reg;
-  assign wb_sel_o = sel_reg;
-
-  assign data_o   = data_out_reg;
-  assign err_o    = err_reg;
-
-  assign wb_cti_o = 3'h0;
-  assign wb_bte_o = 2'h0;
-  assign wb_cab_o = 1'b0;
-
-  // Wishbone clock domain
-
-  // synchronize the start strobe
-  always @(posedge wb_clk_i or posedge rst_i) begin
-    if (rst_i) begin
-      str_sync_wbff1  <= 1'b0;
-      str_sync_wbff2  <= 1'b0;
-      str_sync_wbff2q <= 1'b0;
-    end else begin
-      str_sync_wbff1  <= str_sync;
-      str_sync_wbff2  <= str_sync_wbff1;
-      str_sync_wbff2q <= str_sync_wbff2;  // used to detect toggles
-    end
-  end
-
-  assign start_toggle = (str_sync_wbff2 != str_sync_wbff2q);
-
-  // Error indicator register
-  always @(posedge wb_clk_i or posedge rst_i) begin
-    if (rst_i) begin
-      err_reg <= 1'b0;
-    end else if (err_en) begin
-      err_reg <= wb_err_i;
-    end
-  end
-
-  // Byte- or word-swap the WB->dbg data, as necessary (combinatorial)
-  // We assume bits not required by SEL are don't care.  We reuse assignments
-  // where possible to keep the MUX smaller.  (combinatorial)
-  always @(sel_reg or wb_dat_i) begin
+  assign data_o = data_out_reg;
+  assign err_o  = err_reg;
+  always @(*) begin
     case (sel_reg)
-      4'b1111: swapped_data_out <= wb_dat_i;
-      4'b0011: swapped_data_out <= wb_dat_i;
-      4'b1100: swapped_data_out <= {16'h0, wb_dat_i[31:16]};
-      4'b0001: swapped_data_out <= wb_dat_i;
-      4'b0010: swapped_data_out <= {24'h0, wb_dat_i[15:8]};
-      4'b0100: swapped_data_out <= {16'h0, wb_dat_i[31:16]};
-      4'b1000: swapped_data_out <= {24'h0, wb_dat_i[31:24]};
-      default: swapped_data_out <= wb_dat_i;  // Shouldn't be possible
+      4'b1111: swapped_data_out = apb4_prdata_i;
+      4'b0011: swapped_data_out = apb4_prdata_i;
+      4'b1100: swapped_data_out = {16'h0, apb4_prdata_i[31:16]};
+      4'b0001: swapped_data_out = apb4_prdata_i;
+      4'b0010: swapped_data_out = {24'h0, apb4_prdata_i[15:8]};
+      4'b0100: swapped_data_out = {16'h0, apb4_prdata_i[31:16]};
+      4'b1000: swapped_data_out = {24'h0, apb4_prdata_i[31:24]};
+      default: swapped_data_out = apb4_prdata_i;
     endcase
   end
 
-  // WB->dbg data register
-  always @(posedge wb_clk_i or posedge rst_i) begin
-    if (rst_i) begin
-      data_out_reg <= 32'h0;
-    end else if (data_o_en) begin
-      data_out_reg <= swapped_data_out;
-    end
-  end
+  localparam [1:0] STATE_IDLE   = 2'd0;
+  localparam [1:0] STATE_SETUP  = 2'd1;
+  localparam [1:0] STATE_ACCESS = 2'd2;
 
-  // Create a toggle-active ready signal to send to the TCK domain
-  always @(posedge wb_clk_i or posedge rst_i) begin
-    if (rst_i) begin
-      rdy_sync <= 1'b0;
-    end else if (rdy_sync_en) begin
-      rdy_sync <= ~rdy_sync;
-    end
-  end
+  reg [1:0] apb_state;
+  wire      bus_rst = rst_i | (~apb4_presetn_i);
 
-  // Small state machine to create WB accesses
-  // Not much more that an 'in_progress' bit, but easier
-  // to read.  Deals with single-cycle and multi-cycle
-  // accesses.
-
-  // Sequential bit
-  always @(posedge wb_clk_i or posedge rst_i) begin
-    if (rst_i) begin
-      wb_fsm_state <= `STATE_IDLE;
+  always @(posedge apb4_pclk_i or posedge bus_rst) begin
+    if (bus_rst) begin
+      str_sync_bff1  <= 1'b0;
+      str_sync_bff2  <= 1'b0;
+      str_sync_bff2q <= 1'b0;
     end else begin
-      wb_fsm_state <= next_fsm_state;
+      str_sync_bff1  <= str_sync;
+      str_sync_bff2  <= str_sync_bff1;
+      str_sync_bff2q <= str_sync_bff2;
     end
   end
 
-  // Determination of next state (combinatorial)
-  always @(wb_fsm_state or start_toggle or wb_ack_i or wb_err_i) begin
-    case (wb_fsm_state)
-      `STATE_IDLE: begin
-        if (start_toggle && !(wb_ack_i || wb_err_i)) begin
-          next_fsm_state <= `STATE_TRANSFER;  // Don't go to next state for 1-cycle transfer
-        end else begin
-          next_fsm_state <= `STATE_IDLE;
-        end
-      end
-      `STATE_TRANSFER: begin
-        if (wb_ack_i || wb_err_i) begin
-          next_fsm_state <= `STATE_IDLE;
-        end else begin
-          next_fsm_state <= `STATE_TRANSFER;
-        end
-      end
-    endcase
-  end
+  assign start_toggle = (str_sync_bff2 != str_sync_bff2q);
 
-  // Outputs of state machine (combinatorial)
-  always @(wb_fsm_state or start_toggle or wb_ack_i or wb_err_i or wr_reg) begin
-    rdy_sync_en <= 1'b0;
-    err_en      <= 1'b0;
-    data_o_en   <= 1'b0;
-    wb_cyc_o    <= 1'b0;
-    wb_stb_o    <= 1'b0;
-
-    case (wb_fsm_state)
-      `STATE_IDLE: begin
-        if (start_toggle) begin
-          wb_cyc_o <= 1'b1;
-          wb_stb_o <= 1'b1;
-          if (wb_ack_i || wb_err_i) begin
-            err_en      <= 1'b1;
-            rdy_sync_en <= 1'b1;
-          end
-          if (wb_ack_i && !wr_reg) begin
-            data_o_en <= 1'b1;
+  always @(posedge apb4_pclk_i or posedge bus_rst) begin
+    if (bus_rst) begin
+      apb_state    <= STATE_IDLE;
+      err_reg      <= 1'b0;
+      data_out_reg <= 32'h0;
+      rdy_sync     <= 1'b0;
+    end else begin
+      case (apb_state)
+        STATE_IDLE: begin
+          if (start_toggle) begin
+            apb_state <= STATE_SETUP;
           end
         end
-      end
-      `STATE_TRANSFER: begin
-        wb_cyc_o <= 1'b1;
-        wb_stb_o <= 1'b1;
-        if (wb_ack_i) begin
-          err_en      <= 1'b1;
-          data_o_en   <= 1'b1;
-          rdy_sync_en <= 1'b1;
-        end else if (wb_err_i) begin
-          err_en      <= 1'b1;
-          rdy_sync_en <= 1'b1;
+        STATE_SETUP: begin
+          apb_state <= STATE_ACCESS;
         end
-      end
-    endcase
+        STATE_ACCESS: begin
+          if (apb4_pready_i) begin
+            err_reg <= apb4_pslverr_i;
+            if (!wr_reg && !apb4_pslverr_i) begin
+              data_out_reg <= swapped_data_out;
+            end
+            rdy_sync  <= ~rdy_sync;
+            apb_state <= STATE_IDLE;
+          end
+        end
+        default: apb_state <= STATE_IDLE;
+      endcase
+    end
   end
+
+  assign apb4_psel_o    = (apb_state == STATE_SETUP) || (apb_state == STATE_ACCESS);
+  assign apb4_penable_o = (apb_state == STATE_ACCESS);
+  assign apb4_paddr_o   = addr_reg;
+  assign apb4_pwrite_o  = wr_reg;
+  assign apb4_pwdata_o  = data_in_reg;
+  assign apb4_pstrb_o   = wr_reg ? sel_reg : 4'h0;
+  assign apb4_pprot_o   = 3'b000;
+
 endmodule

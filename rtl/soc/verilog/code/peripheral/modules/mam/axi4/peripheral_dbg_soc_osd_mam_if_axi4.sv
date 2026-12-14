@@ -39,231 +39,221 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_axi4 #(
-  parameter XLEN = 16,  // in bits, must be multiple of 16
-  parameter PLEN = 32,
-
-  // Byte select width
-  localparam SW = (XLEN == 32) ? 4 : (XLEN == 16) ? 2 : (XLEN == 8) ? 1 : 'hx
+  parameter  XLEN = 32,
+  parameter  PLEN = 32,
+  localparam SW   = XLEN / 8
 ) (
-  input clk_i,
-  input rst_i,
+  input                   clk_i,
+  input                   rst_i,
 
-  input                   req_valid,  // Start a new memory access request
-  output reg              req_ready,  // Acknowledge the new memory access request
-  input                   req_we,     // 0: Read, 1: Write
-  input      [PLEN  -1:0] req_addr,   // Request base address
-  input                   req_burst,  // 0 for single beat access, 1 for incremental burst
-  input      [      12:0] req_beats,  // Burst length in number of words
+  input                   req_valid,
+  output reg              req_ready,
+  input                   req_we,
+  input      [PLEN  -1:0] req_addr,
+  input                   req_burst,
+  input      [      12:0] req_beats,
 
-  input                   write_valid,  // Next write data is valid
-  input      [XLEN  -1:0] write_data,   // Write data
-  input      [XLEN/8-1:0] write_strb,   // Byte strobe if req_burst==0
-  output reg              write_ready,  // Acknowledge this data item
+  input                   write_valid,
+  input      [XLEN  -1:0] write_data,
+  input      [SW    -1:0] write_strb,
+  output reg              write_ready,
 
-  output reg              read_valid,  // Next read data is valid
-  output reg [XLEN  -1:0] read_data,   // Read data
-  input                   read_ready,  // Acknowledge this data item
+  output reg              read_valid,
+  output reg [XLEN  -1:0] read_data,
+  input                   read_ready,
 
-  output reg            axi4_hsel_o,
-  output reg [PLEN-1:0] axi4_haddr_o,
-  output reg [XLEN-1:0] axi4_hwdata_o,
-  output reg            axi4_hwrite_o,
-  output     [     2:0] axi4_hsize_o,
-  output reg [     2:0] axi4_hburst_o,
-  output reg [     3:0] axi4_hprot_o,
-  output reg [     1:0] axi4_htrans_o,
-  output                axi4_hmastlock_o,
+  output     [       3:0] axi4_awid_o,
+  output     [PLEN  -1:0] axi4_awaddr_o,
+  output     [       7:0] axi4_awlen_o,
+  output     [       2:0] axi4_awsize_o,
+  output     [       1:0] axi4_awburst_o,
+  output                  axi4_awlock_o,
+  output     [       3:0] axi4_awcache_o,
+  output     [       2:0] axi4_awprot_o,
+  output     [       3:0] axi4_awqos_o,
+  output                  axi4_awvalid_o,
+  input                   axi4_awready_i,
 
-  input [XLEN-1:0] axi4_hrdata_i,
-  input            axi4_hready_i,
-  input            axi4_hresp_i
+  output     [XLEN  -1:0] axi4_wdata_o,
+  output     [SW    -1:0] axi4_wstrb_o,
+  output                  axi4_wlast_o,
+  output                  axi4_wvalid_o,
+  input                   axi4_wready_i,
+
+  input      [       3:0] axi4_bid_i,
+  input      [       1:0] axi4_bresp_i,
+  input                   axi4_bvalid_i,
+  output                  axi4_bready_o,
+
+  output     [       3:0] axi4_arid_o,
+  output     [PLEN  -1:0] axi4_araddr_o,
+  output     [       7:0] axi4_arlen_o,
+  output     [       2:0] axi4_arsize_o,
+  output     [       1:0] axi4_arburst_o,
+  output                  axi4_arlock_o,
+  output     [       3:0] axi4_arcache_o,
+  output     [       2:0] axi4_arprot_o,
+  output     [       3:0] axi4_arqos_o,
+  output                  axi4_arvalid_o,
+  input                   axi4_arready_i,
+
+  input      [       3:0] axi4_rid_i,
+  input      [XLEN  -1:0] axi4_rdata_i,
+  input      [       1:0] axi4_rresp_i,
+  input                   axi4_rlast_i,
+  input                   axi4_rvalid_i,
+  output                  axi4_rready_o
 );
 
-  enum {
+  typedef enum logic [2:0] {
     STATE_IDLE,
-    STATE_WRITE_LAST,
-    STATE_WRITE_LAST_WAIT,
-    STATE_WRITE,
-    STATE_WRITE_WAIT,
-    STATE_READ,
-    STATE_READ_WAIT
-  }
-    state, nxt_state;
+    STATE_WWAIT,
+    STATE_WREQ,
+    STATE_WRESP,
+    STATE_RREQ,
+    STATE_RRESP,
+    STATE_RWAIT
+  } state_t;
 
-  logic            nxt_we_o;
-  logic [     2:0] nxt_cti_o;
-  logic [     1:0] nxt_bte_o;
+  state_t          state;
+  reg              burst_reg;
+  reg [PLEN  -1:0] addr_reg;
+  reg [XLEN  -1:0] wdata_reg;
+  reg [SW    -1:0] wstrb_reg;
+  reg [XLEN  -1:0] rdata_reg;
+  reg [      12:0] beats_reg;
+  reg              aw_done;
+  reg              w_done;
 
-  reg   [XLEN-1:0] read_data_reg;
-  logic [XLEN-1:0] nxt_read_data_reg;
+  wire [2:0] axsize = (XLEN == 64) ? 3'b011 : (XLEN == 32) ? 3'b010 : (XLEN == 16) ? 3'b001 : 3'b000;
 
-  reg   [XLEN-1:0] dat_o_reg;
-  logic [XLEN-1:0] nxt_dat_o_reg;
-
-  logic [PLEN-1:0] nxt_addr_o;
-
-  reg   [    12:0] beats;
-  logic [    12:0] nxt_beats;
-
-  // registers
   always_ff @(posedge clk_i) begin
     if (rst_i) begin
-      state <= STATE_IDLE;
+      state     <= STATE_IDLE;
+      burst_reg <= 1'b0;
+      addr_reg  <= {PLEN{1'b0}};
+      wdata_reg <= {XLEN{1'b0}};
+      wstrb_reg <= {SW{1'b1}};
+      rdata_reg <= {XLEN{1'b0}};
+      beats_reg <= 13'd0;
+      aw_done   <= 1'b0;
+      w_done    <= 1'b0;
     end else begin
-      state <= nxt_state;
-    end
-
-    axi4_hwrite_o <= nxt_we_o;
-    axi4_hburst_o <= nxt_cti_o;
-    axi4_htrans_o <= nxt_bte_o;
-    read_data_reg <= nxt_read_data_reg;
-    dat_o_reg     <= nxt_dat_o_reg;
-    axi4_haddr_o  <= nxt_addr_o;
-    beats         <= nxt_beats;
-  end
-
-  assign axi4_hmastlock_o = axi4_hsel_o;
-
-  // state & output logic
-  always_comb begin
-    nxt_state         = state;
-    nxt_we_o          = axi4_hwrite_o;
-    nxt_cti_o         = axi4_hburst_o;
-    nxt_bte_o         = 2'b0;
-    nxt_read_data_reg = read_data_reg;
-    nxt_dat_o_reg     = dat_o_reg;
-    nxt_addr_o        = axi4_haddr_o;
-    nxt_beats         = beats;
-    axi4_hprot_o      = '{default: '1};
-
-    axi4_hsel_o       = 0;
-    req_ready         = 0;
-    write_ready       = 0;
-    read_valid        = 0;
-
-    axi4_hwdata_o     = dat_o_reg;
-    read_data         = read_data_reg;
-
-    case (state)
-      STATE_IDLE: begin
-        req_ready  = 1;
-        nxt_beats  = req_beats;
-        nxt_addr_o = req_addr;
-        if (req_valid) begin
-          if (req_we) begin
-            nxt_we_o = 1;
-            if (req_burst) begin
-              if (nxt_beats == 1) begin
-                nxt_cti_o = 3'b111;
-                if (write_valid) begin
-                  nxt_state     = STATE_WRITE_LAST;
-                  nxt_dat_o_reg = write_data;
-                end else begin
-                  nxt_state = STATE_WRITE_LAST_WAIT;
-                end
-              end else begin
-                nxt_cti_o = 3'b010;
-                nxt_bte_o = 2'b00;
-                if (write_valid) begin
-                  nxt_state     = STATE_WRITE;
-                  nxt_dat_o_reg = write_data;
-                end else begin
-                  nxt_state = STATE_WRITE_WAIT;
-                end
-              end
-            end else begin
-              nxt_cti_o = 3'b111;
+      case (state)
+        STATE_IDLE: begin
+          aw_done <= 1'b0;
+          w_done  <= 1'b0;
+          if (req_valid) begin
+            burst_reg <= req_burst;
+            addr_reg  <= req_addr;
+            beats_reg <= req_burst ? req_beats : 13'd1;
+            if (req_we) begin
               if (write_valid) begin
-                nxt_state     = STATE_WRITE_LAST;
-                nxt_dat_o_reg = write_data;
+                wdata_reg <= write_data;
+                wstrb_reg <= req_burst ? {SW{1'b1}} : write_strb;
+                state     <= STATE_WREQ;
               end else begin
-                nxt_state = STATE_WRITE_LAST_WAIT;
-              end
-            end
-          end else begin
-            nxt_we_o  = 0;
-            nxt_state = STATE_READ;
-            if (req_burst) begin
-              if (nxt_beats == 1) begin
-                nxt_cti_o = 3'b111;
-              end else begin
-                nxt_cti_o = 3'b010;
+                state <= STATE_WWAIT;
               end
             end else begin
-              nxt_cti_o = 3'b111;
+              state <= STATE_RREQ;
             end
           end
         end
-      end  // STATE_IDLE
-      STATE_WRITE_LAST_WAIT: begin
-        write_ready = 1;
-        if (write_valid) begin
-          nxt_state     = STATE_WRITE_LAST;
-          nxt_dat_o_reg = write_data;
+        STATE_WWAIT: begin
+          aw_done <= 1'b0;
+          w_done  <= 1'b0;
+          if (write_valid) begin
+            wdata_reg <= write_data;
+            wstrb_reg <= burst_reg ? {SW{1'b1}} : write_strb;
+            state     <= STATE_WREQ;
+          end
         end
-      end  // STATE_WRITE_LAST_WAIT
-      STATE_WRITE_LAST: begin
-        axi4_hsel_o = 1;
-        if (axi4_hready_i) begin
-          nxt_state = STATE_IDLE;
-          nxt_cti_o = 3'b000;
+        STATE_WREQ: begin
+          if (axi4_awvalid_o && axi4_awready_i) aw_done <= 1'b1;
+          if (axi4_wvalid_o  && axi4_wready_i)  w_done  <= 1'b1;
+          if ((aw_done || (axi4_awvalid_o && axi4_awready_i)) &&
+              (w_done  || (axi4_wvalid_o  && axi4_wready_i))) begin
+            state <= STATE_WRESP;
+          end
         end
-      end  // STATE_WRITE_LAST
-      STATE_WRITE_WAIT: begin
-        write_ready = 1;
-        if (write_valid) begin
-          nxt_state     = STATE_WRITE;
-          nxt_dat_o_reg = write_data;
-          nxt_beats     = beats - 1;
-        end
-      end  // STATE_WRITE_WAIT
-      STATE_WRITE: begin
-        axi4_hsel_o = 1;
-        if (axi4_hready_i) begin
-          write_ready = 1;
-          nxt_addr_o  = axi4_haddr_o + XLEN / 8;
-          if (beats == 1) begin
-            nxt_cti_o = 3'b111;
-            if (write_valid) begin
-              nxt_state     = STATE_WRITE_LAST;
-              nxt_dat_o_reg = write_data;
+        STATE_WRESP: begin
+          if (axi4_bvalid_i) begin
+            aw_done <= 1'b0;
+            w_done  <= 1'b0;
+            if (beats_reg <= 13'd1) begin
+              state <= STATE_IDLE;
             end else begin
-              nxt_state = STATE_WRITE_LAST_WAIT;
+              addr_reg  <= addr_reg + SW;
+              beats_reg <= beats_reg - 13'd1;
+              if (write_valid) begin
+                wdata_reg <= write_data;
+                wstrb_reg <= {SW{1'b1}};
+                state     <= STATE_WREQ;
+              end else begin
+                state <= STATE_WWAIT;
+              end
             end
-          end else begin
-            if (write_valid) begin
-              nxt_state     = STATE_WRITE;
-              nxt_dat_o_reg = write_data;
-              nxt_beats     = beats - 1;
+          end
+        end
+        STATE_RREQ: begin
+          if (axi4_arready_i) state <= STATE_RRESP;
+        end
+        STATE_RRESP: begin
+          if (axi4_rvalid_i) begin
+            rdata_reg <= axi4_rdata_i;
+            state     <= STATE_RWAIT;
+          end
+        end
+        STATE_RWAIT: begin
+          if (read_ready) begin
+            if (beats_reg <= 13'd1) begin
+              state <= STATE_IDLE;
             end else begin
-              nxt_state = STATE_WRITE_WAIT;
+              addr_reg  <= addr_reg + SW;
+              beats_reg <= beats_reg - 13'd1;
+              state     <= STATE_RREQ;
             end
           end
         end
-      end
-      STATE_READ: begin
-        axi4_hsel_o = 1;
-        if (axi4_hready_i) begin
-          nxt_read_data_reg = axi4_hrdata_i;
-          nxt_beats         = beats - 1;
-          nxt_addr_o        = axi4_haddr_o + XLEN / 8;
-          nxt_state         = STATE_READ_WAIT;
-        end
-      end
-      STATE_READ_WAIT: begin
-        read_valid = 1;
-        if (read_ready) begin
-          if (beats == 1) begin
-            nxt_cti_o = 3'b111;
-          end
-
-          if (beats == 0) begin
-            nxt_state = STATE_IDLE;
-          end else begin
-            nxt_state = STATE_READ;
-          end
-        end
-      end
-    endcase
+        default: state <= STATE_IDLE;
+      endcase
+    end
   end
+
+  assign req_ready      = (state == STATE_IDLE);
+  assign write_ready    = ((state == STATE_IDLE) && req_valid && req_we) ||
+                          (state == STATE_WWAIT) ||
+                          ((state == STATE_WRESP) && axi4_bvalid_i && (beats_reg > 13'd1));
+  assign read_valid     = (state == STATE_RWAIT);
+  assign read_data      = rdata_reg;
+
+  assign axi4_awid_o    = 4'h0;
+  assign axi4_awaddr_o  = addr_reg;
+  assign axi4_awlen_o   = 8'h00;
+  assign axi4_awsize_o  = axsize;
+  assign axi4_awburst_o = 2'b01;
+  assign axi4_awlock_o  = 1'b0;
+  assign axi4_awcache_o = 4'b0000;
+  assign axi4_awprot_o  = 3'b000;
+  assign axi4_awqos_o   = 4'h0;
+  assign axi4_awvalid_o = (state == STATE_WREQ) && !aw_done;
+
+  assign axi4_wdata_o   = wdata_reg;
+  assign axi4_wstrb_o   = wstrb_reg;
+  assign axi4_wlast_o   = 1'b1;
+  assign axi4_wvalid_o  = (state == STATE_WREQ) && !w_done;
+  assign axi4_bready_o  = (state == STATE_WRESP);
+
+  assign axi4_arid_o    = 4'h0;
+  assign axi4_araddr_o  = addr_reg;
+  assign axi4_arlen_o   = 8'h00;
+  assign axi4_arsize_o  = axsize;
+  assign axi4_arburst_o = 2'b01;
+  assign axi4_arlock_o  = 1'b0;
+  assign axi4_arcache_o = 4'b0000;
+  assign axi4_arprot_o  = 3'b000;
+  assign axi4_arqos_o   = 4'h0;
+  assign axi4_arvalid_o = (state == STATE_RREQ);
+  assign axi4_rready_o  = (state == STATE_RRESP);
 endmodule

@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              AMBA4 AXI4 Bus Interface                        //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -40,40 +40,26 @@
 //   Nathan Yawn <nathan.yawn@opencores.org>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-// Endian-ness of the Wishbone interface.
+// Endian-ness of the AMBA4 AXI4 Bus Interface.
 // Default is BIG endian, to match the OR1200.
-// If using a LITTLE endian CPU, e.g. an x86, un-comment this line.
-// `define DBG_WB_LITTLE_ENDIAN
+// If using a LITTLE endian CPU, un-comment this line.
+// `define DBG_AXI4_LITTLE_ENDIAN
 
 // These relate to the number of internal registers, and how
 // many bits are required in the Reg. Select register
-`define DBG_WB_REGSELECT_SIZE 1
-`define DBG_WB_NUM_INTREG 1
+`define DBG_AXI4_REGSELECT_SIZE 1
+`define DBG_AXI4_NUM_INTREG 1
 
 // Register index definitions for module-internal registers
-// The WB module has just 1, the error register
-`define DBG_WB_INTREG_ERROR 1'b0
+// The AXI4 module has just 1, the error register
+`define DBG_AXI4_INTREG_ERROR 1'b0
 
-// Valid commands/opcodes for the wishbone debug module
-// 0000  NOP
-// 0001  Write burst, 8-bit access
-// 0010  Write burst, 16-bit access
-// 0011  Write burst, 32-bit access
-// 0100  Reserved
-// 0101  Read burst, 8-bit access
-// 0110  Read burst, 16-bit access
-// 0111  Read burst, 32-bit access
-// 1000  Reserved
-// 1001  Internal register select/write
-// 1010 - 1100 Reserved
-// 1101  Internal register select
-// 1110 - 1111 Reserved
-
-`define DBG_WB_CMD_BWRITE8 4'h1
-`define DBG_WB_CMD_BWRITE16 4'h2
-`define DBG_WB_CMD_BWRITE32 4'h3
-`define DBG_WB_CMD_BREAD8 4'h5
-`define DBG_WB_CMD_BREAD16 4'h6
-`define DBG_WB_CMD_BREAD32 4'h7
-`define DBG_WB_CMD_IREG_WR 4'h9
-`define DBG_WB_CMD_IREG_SEL 4'hd
+// Valid commands/opcodes for the axi4 debug module
+`define DBG_AXI4_CMD_BWRITE8 4'h1
+`define DBG_AXI4_CMD_BWRITE16 4'h2
+`define DBG_AXI4_CMD_BWRITE32 4'h3
+`define DBG_AXI4_CMD_BREAD8 4'h5
+`define DBG_AXI4_CMD_BREAD16 4'h6
+`define DBG_AXI4_CMD_BREAD32 4'h7
+`define DBG_AXI4_CMD_IREG_WR 4'h9
+`define DBG_AXI4_CMD_IREG_SEL 4'hd

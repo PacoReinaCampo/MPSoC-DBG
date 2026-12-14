@@ -43,10 +43,10 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_regaccess #(
-  parameter MOD_VENDOR             = 'x,  // module vendor
-  parameter MOD_TYPE               = 'x,  // module type
-  parameter MOD_VERSION            = 'x,  // module version
-  parameter MOD_EVENT_DEST_DEFAULT = 'x,  // default event destination
+  parameter MOD_VENDOR             = 0,   // module vendor
+  parameter MOD_TYPE               = 0,   // module type
+  parameter MOD_VERSION            = 0,   // module version
+  parameter MOD_EVENT_DEST_DEFAULT = 0,   // default event destination
   parameter CAN_STALL              = 0,
   parameter MAX_REG_SIZE           = 16
 ) (

@@ -10,8 +10,8 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
-//              AMBA4 AHB-Lite Bus Interface                                  //
+//              Debug Interface                                               //
+//              BackBone Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -42,47 +42,35 @@
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
 module peripheral_dbg_pu_riscv_module_bb #(
-  parameter ADDR_WIDTH = 32,
-  parameter DATA_WIDTH = 32,
-
-  parameter DBG_AHB_DATAREG_LEN = 64
+  parameter ADDR_WIDTH      = 32,
+  parameter DATA_WIDTH      = 32,
+  parameter DBG_DATAREG_LEN = 64
 ) (
   // JTAG signals
-  input  tck_i,
-  output module_tdo_o,
-  input  tdi_i,
+  input                        tck_i,
+  output                       module_tdo_o,
+  input                        tdi_i,
 
   // TAP states
-  input tlr_i,
-  input capture_dr_i,
-  input shift_dr_i,
-  input update_dr_i,
+  input                        tlr_i,
+  input                        capture_dr_i,
+  input                        shift_dr_i,
+  input                        update_dr_i,
 
-  // the data register is at top level, shared between all modules
-  input  [DBG_AHB_DATAREG_LEN-1:0] data_register_i,
-  input                            module_select_i,
-  output                           top_inhibit_o,
+  input  [DBG_DATAREG_LEN-1:0] data_register_i,
+  input                        module_select_i,
+  output                       top_inhibit_o,
 
-  // AHB4 master interface
-  input                     HCLK,
-  input                     HRESETn,
-  output                    HSEL,
-  output [ADDR_WIDTH  -1:0] HADDR,
-  output [DATA_WIDTH  -1:0] HWDATA,
-  input  [DATA_WIDTH  -1:0] HRDATA,
-  output                    HWRITE,
-  output [             2:0] HSIZE,
-  output [             2:0] HBURST,
-  output [             3:0] HPROT,
-  output [             1:0] HTRANS,
-  output                    HMASTLOCK,
-  input                     HREADY,
-  input                     HRESP
+  // BackBone Bus Interface master
+  input bb_clk_i,
+  input bb_rst_i,
+  output [ADDR_WIDTH-1:0] bb_addr_o,
+  output [DATA_WIDTH-1:0] bb_din_o,
+  output bb_en_o,
+  output bb_we_o,
+  output [DATA_WIDTH/8-1:0] bb_be_o,
+  input [DATA_WIDTH-1:0] bb_dout_i
 );
-
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
 
   logic                  biu_clk;
   logic                  biu_rst;
@@ -95,36 +83,25 @@ module peripheral_dbg_pu_riscv_module_bb #(
   logic                  biu_err;
   logic [           3:0] biu_word_size;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Hookup Bus Debug Core
   peripheral_dbg_pu_riscv_bus_module_core #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
-    .DATAREG_LEN(DBG_AHB_DATAREG_LEN)
+    .DATAREG_LEN(DBG_DATAREG_LEN)
   ) bus_module_core_inst (
-    // Debug Module ports
-    .dbg_rst(tlr_i),
-    .dbg_clk(tck_i),
-    .dbg_tdi(tdi_i),
-    .dbg_tdo(module_tdo_o),
-
-    // TAP states
-    .capture_dr_i(capture_dr_i),
-    .shift_dr_i  (shift_dr_i),
-    .update_dr_i (update_dr_i),
-
-    .data_register(data_register_i),  // data register from top-level
+    .dbg_rst      (tlr_i),
+    .dbg_clk      (tck_i),
+    .dbg_tdi      (tdi_i),
+    .dbg_tdo      (module_tdo_o),
+    .capture_dr_i (capture_dr_i),
+    .shift_dr_i   (shift_dr_i),
+    .update_dr_i  (update_dr_i),
+    .data_register(data_register_i),
     .module_select(module_select_i),
     .inhibit      (top_inhibit_o),
-
-    // Bus Interface Unit ports
     .biu_clk      (biu_clk),
-    .biu_rst      (biu_rst),       // TILELINK reset
-    .biu_di       (biu_di),        // data towards TILELINK
-    .biu_do       (biu_do),        // data from TILELINK
+    .biu_rst      (biu_rst),
+    .biu_di       (biu_di),
+    .biu_do       (biu_do),
     .biu_addr     (biu_addr),
     .biu_strb     (biu_strb),
     .biu_rw       (biu_rw),
@@ -133,12 +110,10 @@ module peripheral_dbg_pu_riscv_module_bb #(
     .biu_word_size(biu_word_size)
   );
 
-  // Hookup AHB Bus Interface
-  peripheral_dbg_pu_riscv_bb_tl #(
+  peripheral_dbg_pu_riscv_bb_biu #(
     .ADDR_WIDTH(ADDR_WIDTH),
     .DATA_WIDTH(DATA_WIDTH)
-  ) bblite_tl_i (
-    // Debug interface signals
+  ) bb_biu_i (
     .biu_clk      (biu_clk),
     .biu_rst      (biu_rst),
     .biu_di       (biu_di),
@@ -149,21 +124,13 @@ module peripheral_dbg_pu_riscv_module_bb #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-
-    // AHB Master signals
-    .HCLK     (HCLK),
-    .HRESETn  (HRESETn),
-    .HSEL     (HSEL),
-    .HADDR    (HADDR),
-    .HWDATA   (HWDATA),
-    .HRDATA   (HRDATA),
-    .HWRITE   (HWRITE),
-    .HSIZE    (HSIZE),
-    .HBURST   (HBURST),
-    .HPROT    (HPROT),
-    .HTRANS   (HTRANS),
-    .HMASTLOCK(HMASTLOCK),
-    .HREADY   (HREADY),
-    .HRESP    (HRESP)
+    .bb_clk_i(bb_clk_i),
+    .bb_rst_i(bb_rst_i),
+    .bb_addr_o(bb_addr_o),
+    .bb_din_o(bb_din_o),
+    .bb_en_o(bb_en_o),
+    .bb_we_o(bb_we_o),
+    .bb_be_o(bb_be_o),
+    .bb_dout_i(bb_dout_i)
   );
 endmodule

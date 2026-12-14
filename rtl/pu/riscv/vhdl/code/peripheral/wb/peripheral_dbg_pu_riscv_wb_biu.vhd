@@ -10,11 +10,10 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              WishBone Bus Interface                                        --
+--              Debug Interface                                               --
+--              WishBone Bus Interface                          --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -40,19 +39,17 @@
 --   Nathan Yawn <nathan.yawn@opencores.org>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
--- Top module
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
 use work.peripheral_dbg_pu_riscv_pkg.all;
 
-entity peripheral_dbg_pu_riscv_wb_tl is
+entity peripheral_dbg_pu_riscv_wb_biu is
   generic (
     LITTLE_ENDIAN : std_logic := '1';
     ADDR_WIDTH    : integer   := 32;
     DATA_WIDTH    : integer   := 32
-    );
+  );
   port (
     -- Debug interface signals
     biu_clk       : in  std_logic;
@@ -66,350 +63,297 @@ entity peripheral_dbg_pu_riscv_wb_tl is
     biu_err       : out std_logic;
     biu_word_size : in  std_logic_vector(3 downto 0);
 
-    -- Wishbone signals
-    wb_clk_i : in  std_logic;
-    wb_cyc_o : out std_logic;
-    wb_stb_o : out std_logic;
-    wb_we_o  : out std_logic;
-    wb_cti_o : out std_logic_vector(2 downto 0);
-    wb_bte_o : out std_logic_vector(1 downto 0);
-    wb_adr_o : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    wb_sel_o : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-    wb_dat_o : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    wb_dat_i : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-    wb_ack_i : in  std_logic;
-    wb_err_i : in  std_logic
-    );
-end peripheral_dbg_pu_riscv_wb_tl;
+    -- WishBone Bus Interface Master signals
+    wb_clk_i         : in  std_logic;
+    wb_cyc_o         : out std_logic;
+    wb_stb_o         : out std_logic;
+    wb_cti_o         : out std_logic_vector(2 downto 0);
+    wb_bte_o         : out std_logic_vector(1 downto 0);
+    wb_we_o          : out std_logic;
+    wb_adr_o         : out std_logic_vector(ADDR_WIDTH-1 downto 0);
+    wb_sel_o         : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
+    wb_dat_o         : out std_logic_vector(DATA_WIDTH-1 downto 0);
+    wb_dat_i         : in  std_logic_vector(DATA_WIDTH-1 downto 0);
+    wb_ack_i         : in  std_logic;
+    wb_err_i         : in  std_logic
+  );
+end entity peripheral_dbg_pu_riscv_wb_biu;
 
-architecture rtl of peripheral_dbg_pu_riscv_wb_tl is
-  ------------------------------------------------------------------------------
-  -- Constants
-  ------------------------------------------------------------------------------
-  constant IDLE     : std_logic := '1';
-  constant TRANSFER : std_logic := '0';
+architecture rtl of peripheral_dbg_pu_riscv_wb_biu is
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal sel_reg      : std_logic_vector(3 downto 0);
-  signal addr_reg     : std_logic_vector(ADDR_WIDTH-1 downto 0);
-  signal data_in_reg  : std_logic_vector(DATA_WIDTH-1 downto 0);  -- dbg->WB
-  signal data_out_reg : std_logic_vector(DATA_WIDTH-1 downto 0);  -- WB->dbg
-  signal wr_reg       : std_logic;
-  signal str_sync     : std_logic;  -- This is 'active-toggle' rather than -high or -low.
-  signal rdy_sync     : std_logic;      -- ditto, active-toggle
-  signal err_reg      : std_logic;
+  signal addr_reg       : std_logic_vector(ADDR_WIDTH-1 downto 0);
+  signal wdata_reg      : std_logic_vector(DATA_WIDTH-1 downto 0);
+  signal strb_reg       : std_logic_vector(DATA_WIDTH/8-1 downto 0);
+  signal size_reg       : std_logic_vector(3 downto 0);
+  signal wr_reg         : std_logic;
+  signal str_sync       : std_logic;
+  signal rdy_sync       : std_logic;
+  signal biu_rdy_int    : std_logic;
 
-  -- Sync registers.  TFF indicates TCK domain, WBFF indicates biu_clk domain
-  signal wb_rst_sync     : std_logic_vector(1 downto 0);
-  signal wb_rst          : std_logic;
-  signal rdy_sync_tff1   : std_logic;
-  signal rdy_sync_tff2   : std_logic;
-  signal rdy_sync_tff2q  : std_logic;   -- used to detect toggles
-  signal str_sync_wbff1  : std_logic;
-  signal str_sync_wbff2  : std_logic;
-  signal str_sync_wbff2q : std_logic;   -- used to detect toggles
+  signal bus_rst_sync   : std_logic_vector(1 downto 0);
+  signal bus_rst        : std_logic;
+  signal rdy_sync_tff1  : std_logic;
+  signal rdy_sync_tff2  : std_logic;
+  signal rdy_sync_tff2q : std_logic;
+  signal str_sync_bff1  : std_logic;
+  signal str_sync_bff2  : std_logic;
+  signal str_sync_bff2q : std_logic;
 
-  -- Control Signals
-  signal wb_resp : std_logic;  -- WB response received (either ACK or ERR)
+  signal start_toggle   : std_logic;
+  signal xfer_ack       : std_logic;
+  signal xfer_err       : std_logic;
+  signal bus_rdata_in   : std_logic_vector(DATA_WIDTH-1 downto 0);
+  signal be_dec         : std_logic_vector(DATA_WIDTH/8-1 downto 0);
+  signal wdata_aligned  : std_logic_vector(DATA_WIDTH-1 downto 0);
+  signal rdata_aligned  : std_logic_vector(DATA_WIDTH-1 downto 0);
 
-  -- Internal signals
-  signal be_dec           : std_logic_vector(3 downto 0);  -- word_size and low-order address bits decoded to SEL bits
-  signal start_toggle     : std_logic;  -- WB domain, indicates a toggle on the start strobe
-  signal swapped_data_in  : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal swapped_data_out : std_logic_vector(DATA_WIDTH-1 downto 0);
-
-  -- WB FSM
-  signal wb_fsm_state : std_logic;
-
-  signal wb_rdy_sgn : std_logic;
+  constant STATE_IDLE     : std_logic := '0';
+  constant STATE_TRANSFER : std_logic := '1';
+  signal wb_state   : std_logic;
+  signal wb_cyc_int : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
 
-  -- TCK clock domain
+  gen_align32 : if (DATA_WIDTH = 32) generate
+    p_align_in32 : process (biu_word_size, biu_addr, biu_di)
+    begin
+      case biu_word_size is
+        when X"1" =>
+          wdata_aligned <= biu_di(31 downto 24) & biu_di(31 downto 24) & biu_di(31 downto 24) & biu_di(31 downto 24);
+          if (LITTLE_ENDIAN = '1') then
+            be_dec <= std_logic_vector(shift_left(to_unsigned(1, 4), to_integer(unsigned(biu_addr(1 downto 0)))));
+          else
+            be_dec <= std_logic_vector(shift_right(to_unsigned(8, 4), to_integer(unsigned(biu_addr(1 downto 0)))));
+          end if;
+        when X"2" =>
+          wdata_aligned <= biu_di(31 downto 16) & biu_di(31 downto 16);
+          if (LITTLE_ENDIAN = '1') then
+            if (biu_addr(1) = '1') then be_dec <= "1100"; else be_dec <= "0011"; end if;
+          else
+            if (biu_addr(1) = '1') then be_dec <= "0011"; else be_dec <= "1100"; end if;
+          end if;
+        when others =>
+          wdata_aligned <= biu_di;
+          be_dec        <= (others => '1');
+      end case;
+    end process;
 
-  -- There is no FSM here, just signal latching and clock domain synchronization
+    p_align_out32 : process (size_reg, addr_reg, bus_rdata_in)
+    begin
+      case size_reg is
+        when X"1" =>
+          case addr_reg(1 downto 0) is
+            when "00" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in( 7 downto  0);
+              else                          rdata_aligned <= X"000000" & bus_rdata_in(31 downto 24); end if;
+            when "01" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in(15 downto  8);
+              else                          rdata_aligned <= X"000000" & bus_rdata_in(23 downto 16); end if;
+            when "10" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in(23 downto 16);
+              else                          rdata_aligned <= X"000000" & bus_rdata_in(15 downto  8); end if;
+            when others =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in(31 downto 24);
+              else                          rdata_aligned <= X"000000" & bus_rdata_in( 7 downto  0); end if;
+          end case;
+        when X"2" =>
+          if (addr_reg(1) = '0') then
+            if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"0000" & bus_rdata_in(15 downto  0);
+            else                          rdata_aligned <= X"0000" & bus_rdata_in(31 downto 16); end if;
+          else
+            if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"0000" & bus_rdata_in(31 downto 16);
+            else                          rdata_aligned <= X"0000" & bus_rdata_in(15 downto  0); end if;
+          end if;
+        when others =>
+          rdata_aligned <= bus_rdata_in;
+      end case;
+    end process;
+  end generate;
 
-  -- Create byte enable signals from word_size and address (combinatorial)
-  processing_0 : process (biu_word_size)
-    variable state_addr_a : std_logic_vector(1 downto 0);
-    variable state_addr_b : std_logic;
-  begin
-    case (biu_word_size) is
-      when X"1" =>
-        case (state_addr_a) is
-          when "00" =>
-            if (LITTLE_ENDIAN = '1') then
-              be_dec <= "0001";
-            else
-              be_dec <= "1000";
-            end if;
-          when "01" =>
-            if (LITTLE_ENDIAN = '1') then
-              be_dec <= "0010";
-            else
-              be_dec <= "0100";
-            end if;
-          when "10" =>
-            if (LITTLE_ENDIAN = '1') then
-              be_dec <= "0100";
-            else
-              be_dec <= "0010";
-            end if;
-          when "11" =>
-            if (LITTLE_ENDIAN = '1') then
-              be_dec <= "1000";
-            else
-              be_dec <= "0001";
-            end if;
-          when others =>
-            null;
-        end case;
-      when X"2" =>
-        case (state_addr_b) is
-          when '0' =>
-            if (LITTLE_ENDIAN = '1') then
-              be_dec <= "0011";
-            else
-              be_dec <= "1100";
-            end if;
-          when '1' =>
-            if (LITTLE_ENDIAN = '1') then
-              be_dec <= "1100";
-            else
-              be_dec <= "0011";
-            end if;
-          when others =>
-            null;
-        end case;
-      when others =>
-        -- default to 32-bit access
-        be_dec <= "1111";
-    end case;
-    state_addr_a := biu_addr(1 downto 0);
-    state_addr_b := biu_addr(1);
-  end process;
+  gen_align64 : if (DATA_WIDTH = 64) generate
+    p_align_in64 : process (biu_word_size, biu_addr, biu_di)
+    begin
+      case biu_word_size is
+        when X"1" =>
+          wdata_aligned <= biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56) &
+                           biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56);
+          if (LITTLE_ENDIAN = '1') then
+            be_dec <= std_logic_vector(shift_left(to_unsigned(1, 8), to_integer(unsigned(biu_addr(2 downto 0)))));
+          else
+            be_dec <= std_logic_vector(shift_right(to_unsigned(128, 8), to_integer(unsigned(biu_addr(2 downto 0)))));
+          end if;
+        when X"2" =>
+          wdata_aligned <= biu_di(63 downto 48) & biu_di(63 downto 48) & biu_di(63 downto 48) & biu_di(63 downto 48);
+          if (LITTLE_ENDIAN = '1') then
+            be_dec <= std_logic_vector(shift_left(to_unsigned(3, 8), 2 * to_integer(unsigned(biu_addr(2 downto 1)))));
+          else
+            be_dec <= std_logic_vector(shift_right(to_unsigned(192, 8), 2 * to_integer(unsigned(biu_addr(2 downto 1)))));
+          end if;
+        when X"4" =>
+          wdata_aligned <= biu_di(63 downto 32) & biu_di(63 downto 32);
+          if (LITTLE_ENDIAN = '1') then
+            if (biu_addr(2) = '1') then be_dec <= X"F0"; else be_dec <= X"0F"; end if;
+          else
+            if (biu_addr(2) = '1') then be_dec <= X"0F"; else be_dec <= X"F0"; end if;
+          end if;
+        when others =>
+          wdata_aligned <= biu_di;
+          be_dec        <= (others => '1');
+      end case;
+    end process;
 
-  -- Byte- or word-swap data as necessary.  Use the non-latched be_dec signal,
-  -- since it and the swapped data will be latched at the same time.
-  -- Remember that since the data is shifted in LSB-first, shorter words
-  -- will be in the high-order bits. (combinatorial)
-  processing_1 : process (be_dec)
-  begin
-    case (be_dec) is
-      when "1111" =>
-        swapped_data_in <= biu_di;
-      when "0011" =>
-        swapped_data_in <= (X"0" & biu_di(31 downto 16));
-      when "1100" =>
-        swapped_data_in <= biu_di;
-      when "0001" =>
-        swapped_data_in <= (X"0" & biu_di(31 downto 24));
-      when "0010" =>
-        swapped_data_in <= (X"0" & biu_di(31 downto 24) & X"0");
-      when "0100" =>
-        swapped_data_in <= (X"0" & biu_di(31 downto 24) & X"0");
-      when "1000" =>
-        swapped_data_in <= (biu_di(31 downto 24) & X"0");
-      when others =>
-        -- Shouldn't be possible
-        swapped_data_in <= biu_di;
-    end case;
-  end process;
+    p_align_out64 : process (size_reg, addr_reg, bus_rdata_in)
+    begin
+      case size_reg is
+        when X"1" =>
+          case addr_reg(2 downto 0) is
+            when "000" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in( 7 downto  0);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(63 downto 56); end if;
+            when "001" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(15 downto  8);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(55 downto 48); end if;
+            when "010" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(23 downto 16);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(47 downto 40); end if;
+            when "011" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(31 downto 24);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(39 downto 32); end if;
+            when "100" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(39 downto 32);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(31 downto 24); end if;
+            when "101" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(47 downto 40);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(23 downto 16); end if;
+            when "110" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(55 downto 48);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(15 downto  8); end if;
+            when others =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(63 downto 56);
+              else                          rdata_aligned <= X"00000000000000" & bus_rdata_in( 7 downto  0); end if;
+          end case;
+        when X"2" =>
+          case addr_reg(2 downto 1) is
+            when "00" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(15 downto  0);
+              else                          rdata_aligned <= X"000000000000" & bus_rdata_in(63 downto 48); end if;
+            when "01" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(31 downto 16);
+              else                          rdata_aligned <= X"000000000000" & bus_rdata_in(47 downto 32); end if;
+            when "10" =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(47 downto 32);
+              else                          rdata_aligned <= X"000000000000" & bus_rdata_in(31 downto 16); end if;
+            when others =>
+              if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(63 downto 48);
+              else                          rdata_aligned <= X"000000000000" & bus_rdata_in(15 downto  0); end if;
+          end case;
+        when X"4" =>
+          if (addr_reg(2) = '0') then
+            if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000" & bus_rdata_in(31 downto  0);
+            else                          rdata_aligned <= X"00000000" & bus_rdata_in(63 downto 32); end if;
+          else
+            if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000" & bus_rdata_in(63 downto 32);
+            else                          rdata_aligned <= X"00000000" & bus_rdata_in(31 downto  0); end if;
+          end if;
+        when others =>
+          rdata_aligned <= bus_rdata_in;
+      end case;
+    end process;
+  end generate;
 
-  -- Latch input data on 'start' strobe, if ready.
-  processing_2 : process (biu_clk, biu_rst)
+  p_tck : process (biu_clk, biu_rst)
   begin
     if (biu_rst = '1') then
-      sel_reg     <= X"0";
-      addr_reg    <= X"0";
-      data_in_reg <= X"0";
-      wr_reg      <= '0';
-    elsif (rising_edge(biu_clk)) then
-      if (biu_strb = '1' and wb_rdy_sgn = '1') then
-        sel_reg  <= be_dec;
-        addr_reg <= biu_addr;
-        wr_reg   <= not biu_rw;
-        if (biu_rw = '0') then
-          data_in_reg <= swapped_data_in;
-        end if;
-      end if;
-    end if;
-  end process;
-
-  -- Create toggle-active strobe signal for clock sync.  This will start a transaction
-  -- on the WB once the toggle propagates to the FSM in the WB domain.
-  processing_3 : process (biu_clk, biu_rst)
-  begin
-    if (biu_rst = '1') then
-      str_sync <= '0';
-    elsif (rising_edge(biu_clk)) then
-      if (biu_strb = '1' and wb_rdy_sgn = '1') then
-        str_sync <= not str_sync;
-      end if;
-    end if;
-  end process;
-
-  -- Create biu_rdy output.  Set on reset, clear on strobe (if set), set on input toggle
-  processing_4 : process (biu_clk, biu_rst)
-  begin
-    if (biu_rst = '1') then
+      addr_reg       <= (others => '0');
+      wdata_reg      <= (others => '0');
+      strb_reg       <= (others => '0');
+      size_reg       <= X"4";
+      wr_reg         <= '0';
+      str_sync       <= '0';
       rdy_sync_tff1  <= '0';
       rdy_sync_tff2  <= '0';
       rdy_sync_tff2q <= '0';
-      wb_rdy_sgn    <= '1';
-    elsif (rising_edge(biu_clk)) then
-      rdy_sync_tff1  <= rdy_sync;  -- Synchronize the ready signal across clock domains
+      biu_rdy_int    <= '1';
+    elsif rising_edge(biu_clk) then
+      rdy_sync_tff1  <= rdy_sync;
       rdy_sync_tff2  <= rdy_sync_tff1;
-      rdy_sync_tff2q <= rdy_sync_tff2;  -- used to detect toggles
-
-      if (biu_strb = '1' and wb_rdy_sgn = '1') then
-        wb_rdy_sgn <= '0';
+      rdy_sync_tff2q <= rdy_sync_tff2;
+      if (biu_strb = '1' and biu_rdy_int = '1') then
+        addr_reg    <= biu_addr;
+        wdata_reg   <= wdata_aligned;
+        strb_reg    <= be_dec;
+        size_reg    <= biu_word_size;
+        wr_reg      <= not biu_rw;
+        str_sync    <= not str_sync;
+        biu_rdy_int <= '0';
       elsif (rdy_sync_tff2 /= rdy_sync_tff2q) then
-        wb_rdy_sgn <= '1';
+        biu_rdy_int <= '1';
       end if;
     end if;
   end process;
 
-  biu_rdy <= wb_rdy_sgn;
+  biu_rdy <= biu_rdy_int;
 
-  -- Direct assignments, unsynchronized
-  wb_dat_o <= data_in_reg;
-  wb_we_o  <= wr_reg;
-  wb_adr_o <= addr_reg;
-  wb_sel_o <= sel_reg;
-
-  biu_do  <= data_out_reg;
-  biu_err <= err_reg;
-
-  wb_cti_o <= (others => '0');
-  wb_bte_o <= (others => '0');
-
-  -- Wishbone clock domain
-
-  -- synchronize asynchronous active high reset
-  processing_5 : process (wb_clk_i, biu_rst)
+  p_rst_sync : process (wb_clk_i, biu_rst)
   begin
     if (biu_rst = '1') then
-      wb_rst_sync <= "11";
-    elsif (rising_edge(wb_clk_i)) then
-      wb_rst_sync <= "01";
+      bus_rst_sync <= "11";
+    elsif rising_edge(wb_clk_i) then
+      bus_rst_sync <= '0' & bus_rst_sync(1);
     end if;
   end process;
 
-  wb_rst <= wb_rst_sync(0);
+  bus_rst <= bus_rst_sync(0);
 
-  -- synchronize the start strobe
-  processing_6 : process (wb_clk_i, wb_rst)
+  p_wb : process (wb_clk_i, bus_rst)
   begin
-    if (wb_rst = '1') then
-      str_sync_wbff1  <= '0';
-      str_sync_wbff2  <= '0';
-      str_sync_wbff2q <= '0';
-    elsif (rising_edge(wb_clk_i)) then
-      str_sync_wbff1  <= str_sync;
-      str_sync_wbff2  <= str_sync_wbff1;
-      str_sync_wbff2q <= str_sync_wbff2;  -- used to detect toggles
-    end if;
-  end process;
+    if (bus_rst = '1') then
+      str_sync_bff1  <= '0';
+      str_sync_bff2  <= '0';
+      str_sync_bff2q <= '0';
+      biu_err        <= '0';
+      biu_do         <= (others => '0');
+      rdy_sync       <= '0';
+      wb_state       <= STATE_IDLE;
+    elsif rising_edge(wb_clk_i) then
+      str_sync_bff1  <= str_sync;
+      str_sync_bff2  <= str_sync_bff1;
+      str_sync_bff2q <= str_sync_bff2;
 
-  start_toggle <= to_stdlogic(str_sync_wbff2 /= str_sync_wbff2q);
-
-  -- Error indicator register
-  processing_7 : process (wb_clk_i, wb_rst)
-  begin
-    if (wb_rst = '1') then
-      err_reg <= '0';
-    elsif (rising_edge(wb_clk_i)) then
-      if (wb_resp = '1') then
-        err_reg <= wb_err_i;
-      end if;
-    end if;
-  end process;
-
-  -- Byte- or word-swap the WB->dbg data, as necessary (combinatorial)
-  -- We assume bits not required by SEL are don't care.  We reuse assignments
-  -- where possible to keep the MUX smaller.  (combinatorial)
-  processing_8 : process (sel_reg)
-  begin
-    case (sel_reg) is
-      when "1111" =>
-        swapped_data_out <= wb_dat_i;
-      when "0011" =>
-        swapped_data_out <= wb_dat_i;
-      when "1100" =>
-        swapped_data_out <= (X"0" & wb_dat_i(31 downto 16));
-      when "0001" =>
-        swapped_data_out <= wb_dat_i;
-      when "0010" =>
-        swapped_data_out <= (X"0" & wb_dat_i(15 downto 8));
-      when "0100" =>
-        swapped_data_out <= (X"0" & wb_dat_i(31 downto 16));
-      when "1000" =>
-        swapped_data_out <= (X"0" & wb_dat_i(31 downto 24));
-      when others =>
-        -- Shouldn't be possible
-        swapped_data_out <= wb_dat_i;
-    end case;
-  end process;
-
-  -- WB->dbg data register
-  processing_9 : process (wb_clk_i, wb_rst)
-  begin
-    if (wb_rst = '1') then
-      data_out_reg <= X"0";
-    elsif (rising_edge(wb_clk_i)) then
-      if (wb_resp = '1') then
-        data_out_reg <= swapped_data_out;
-      end if;
-    end if;
-  end process;
-
-  -- Create a toggle-active ready signal to send to the TCK domain
-  processing_10 : process (wb_clk_i, wb_rst)
-  begin
-    if (wb_rst = '1') then
-      rdy_sync <= '0';
-    elsif (rising_edge(wb_clk_i)) then
-      if (wb_resp = '1') then
+      if (xfer_ack = '1') then
+        biu_err <= xfer_err;
+        if (wb_ack_i = '1' and wr_reg = '0') then biu_do <= rdata_aligned; end if;
         rdy_sync <= not rdy_sync;
       end if;
-    end if;
-  end process;
 
-  -- Small state machine to create WB accesses
-  -- Not much more that an 'in_progress' bit, but easier to read
-  -- Handles single-cycle and multi-cycle accesses.
-
-  wb_resp <= wb_ack_i or wb_err_i;
-
-  processing_11 : process (wb_clk_i, wb_rst)
-  begin
-    if (wb_rst = '1') then
-      wb_cyc_o     <= '0';
-      wb_stb_o     <= '0';
-      wb_fsm_state <= IDLE;
-    elsif (rising_edge(wb_clk_i)) then
-      case ((wb_fsm_state)) is
-        when IDLE =>
-          if (start_toggle = '1') then
-            wb_cyc_o     <= '1';
-            wb_stb_o     <= '1';
-            wb_fsm_state <= TRANSFER;
+      case wb_state is
+        when STATE_IDLE =>
+          if (start_toggle = '1' and wb_ack_i = '0' and wb_err_i = '0') then
+            wb_state <= STATE_TRANSFER;
           end if;
-        when TRANSFER =>
-          if (wb_resp = '1') then
-            wb_cyc_o     <= '0';
-            wb_stb_o     <= '0';
-            wb_fsm_state <= IDLE;
+        when STATE_TRANSFER =>
+          if (wb_ack_i = '1' or wb_err_i = '1') then
+            wb_state <= STATE_IDLE;
           end if;
         when others =>
-          null;
+          wb_state <= STATE_IDLE;
       end case;
     end if;
   end process;
-end rtl;
+
+  start_toggle <= '1' when (str_sync_bff2 /= str_sync_bff2q) else '0';
+  wb_cyc_int   <= '1' when (wb_state = STATE_TRANSFER or (wb_state = STATE_IDLE and start_toggle = '1')) else '0';
+  wb_cyc_o     <= wb_cyc_int;
+  wb_stb_o     <= wb_cyc_int;
+  xfer_ack     <= '1' when (wb_cyc_int = '1' and (wb_ack_i = '1' or wb_err_i = '1')) else '0';
+  xfer_err     <= wb_err_i;
+  bus_rdata_in <= wb_dat_i;
+
+  wb_cti_o     <= "000";
+  wb_bte_o     <= "00";
+  wb_we_o      <= wr_reg;
+  wb_adr_o     <= addr_reg;
+  wb_sel_o     <= strb_reg;
+  wb_dat_o     <= wdata_reg;
+
+end architecture rtl;

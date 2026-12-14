@@ -10,12 +10,11 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              BackBone Bus Interface                          //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
-
 // Copyright (c) 2018-2019 by the author(s)
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -40,7 +39,6 @@
 // Author(s):
 //   Nathan Yawn <nathan.yawn@opencores.org>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
-///
 
 // Define IDCODE Value
 `define IDCODE_VALUE 32'h14951185

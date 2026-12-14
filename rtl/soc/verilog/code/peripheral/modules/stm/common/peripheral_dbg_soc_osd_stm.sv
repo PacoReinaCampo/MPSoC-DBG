@@ -43,7 +43,7 @@ import peripheral_dbg_soc_dii_channel::dii_flit;
 module peripheral_dbg_soc_osd_stm #(
   parameter REG_ADDR_WIDTH = 5,   // the address width of the core register file
   parameter VALWIDTH       = 64,
-  parameter MAX_PKT_LEN    = 'hx
+  parameter MAX_PKT_LEN    = 12
 ) (
   input clk,
   input rst,

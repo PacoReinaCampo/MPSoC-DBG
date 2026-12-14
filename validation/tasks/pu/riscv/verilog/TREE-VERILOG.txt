@@ -1,0 +1,34 @@
+code
+└── tests
+    ├── ahb4
+    │   ├── jtag_vpi.sv
+    │   ├── peripheral_dbg_ram_b3_ahb4.sv
+    │   ├── peripheral_dbg_testbench.sv
+    │   └── tap_top.sv
+    ├── apb4
+    │   ├── jtag_vpi.sv
+    │   ├── peripheral_dbg_ram_b3_apb4.sv
+    │   ├── peripheral_dbg_testbench.sv
+    │   └── tap_top.sv
+    ├── axi4
+    │   ├── jtag_vpi.sv
+    │   ├── peripheral_dbg_ram_b3_axi4.sv
+    │   ├── peripheral_dbg_testbench.sv
+    │   └── tap_top.sv
+    ├── bb
+    │   ├── jtag_vpi.sv
+    │   ├── peripheral_dbg_ram_b3_bb.sv
+    │   ├── peripheral_dbg_testbench.sv
+    │   └── tap_top.sv
+    ├── tl
+    │   ├── jtag_vpi.sv
+    │   ├── peripheral_dbg_ram_b3_tl.sv
+    │   ├── peripheral_dbg_testbench.sv
+    │   └── tap_top.sv
+    └── wb
+        ├── jtag_vpi.sv
+        ├── peripheral_dbg_ram_b3_wb.sv
+        ├── peripheral_dbg_testbench.sv
+        └── tap_top.sv
+
+7 directories, 24 files

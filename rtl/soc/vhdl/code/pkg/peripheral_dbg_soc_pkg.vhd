@@ -10,12 +10,10 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Package                                                       --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
--- Copyright (c) 2019-2020 by the author(s)
+-- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
 -- of this software and associated documentation files (the "Software"), to deal
@@ -37,52 +35,84 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Philipp Wagner <philipp.wagner@tum.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use ieee.math_real.all;
 
 package peripheral_dbg_soc_pkg is
 
-  ------------------------------------------------------------------------------
-  -- Constants
-  ------------------------------------------------------------------------------
-  constant WIDTH : integer := 64;
+  function clog2 (n : positive) return natural;
+  function max_int (a, b : integer) return integer;
 
-  constant DEPTH : integer := 8;
+  constant OSD_DII_WIDTH    : integer := 16;
+  constant OSD_MAX_PKT_LEN  : integer := 12;
+  constant OSD_SUBNET_BITS  : integer := 6;
+  constant OSD_LOCAL_SUBNET : integer := 0;
 
-  constant SYSTEM_VENDOR_ID : integer := 2;
-  constant SYSTEM_DEVICE_ID : integer := 2;
-  constant NUM_MODULES      : integer := 0;
+  -- Register access sizes
+  constant ACCESS_SIZE_16 : std_logic_vector(1 downto 0) := "00";
+  constant ACCESS_SIZE_32 : std_logic_vector(1 downto 0) := "01";
+  constant ACCESS_SIZE_64 : std_logic_vector(1 downto 0) := "10";
 
-  constant SUBNET_BITS              : integer := 6;
-  constant LOCAL_SUBNET             : integer := 0;
-  constant DEBUG_ROUTER_BUFFER_SIZE : integer := 4;
+  -- OSD packet types
+  constant TYPE_REG   : std_logic_vector(1 downto 0) := "00";
+  constant TYPE_PLAIN : std_logic_vector(1 downto 0) := "01";
+  constant TYPE_EVENT : std_logic_vector(1 downto 0) := "10";
 
-  constant BUFFER_SIZE : integer := 4;
+  -- Event subtypes
+  constant TYPE_SUB_EVENT_LAST     : std_logic_vector(3 downto 0) := "0000";
+  constant TYPE_SUB_EVENT_CONT     : std_logic_vector(3 downto 0) := "0001";
+  constant TYPE_SUB_EVENT_OVERFLOW : std_logic_vector(3 downto 0) := "0101";
 
-  constant FULLPACKET : std_logic := '0';
+  -- Regaccess subtypes
+  constant TYPE_SUB_REQ_READ_REG_16  : std_logic_vector(3 downto 0) := "0000";
+  constant TYPE_SUB_REQ_READ_REG_32  : std_logic_vector(3 downto 0) := "0001";
+  constant TYPE_SUB_REQ_READ_REG_64  : std_logic_vector(3 downto 0) := "0010";
+  constant TYPE_SUB_REQ_WRITE_REG_16 : std_logic_vector(3 downto 0) := "0100";
+  constant TYPE_SUB_REQ_WRITE_REG_32 : std_logic_vector(3 downto 0) := "0101";
+  constant TYPE_SUB_REQ_WRITE_REG_64 : std_logic_vector(3 downto 0) := "0110";
 
-  -- Width of memory addresses
-  constant ADDR_WIDTH : integer := 64;
+  constant TYPE_SUB_RESP_READ_REG_SUCCESS_16 : std_logic_vector(3 downto 0) := "1000";
+  constant TYPE_SUB_RESP_READ_REG_SUCCESS_32 : std_logic_vector(3 downto 0) := "1001";
+  constant TYPE_SUB_RESP_READ_REG_SUCCESS_64 : std_logic_vector(3 downto 0) := "1010";
+  constant TYPE_SUB_RESP_READ_REG_ERROR      : std_logic_vector(3 downto 0) := "1011";
+  constant TYPE_SUB_RESP_WRITE_REG_SUCCESS   : std_logic_vector(3 downto 0) := "1100";
+  constant TYPE_SUB_RESP_WRITE_REG_ERROR     : std_logic_vector(3 downto 0) := "1101";
 
-  -- System word length
-  constant DATA_WIDTH : integer := 64;
+  -- Base register addresses
+  constant REG_MOD_VENDOR  : std_logic_vector(15 downto 0) := X"0000";
+  constant REG_MOD_TYPE    : std_logic_vector(15 downto 0) := X"0001";
+  constant REG_MOD_VERSION : std_logic_vector(15 downto 0) := X"0002";
+  constant REG_MOD_CS      : std_logic_vector(15 downto 0) := X"0003";
+  constant REG_MOD_EVDEST  : std_logic_vector(15 downto 0) := X"0004";
 
-  constant LOG2_BUFFER_SIZE : integer := integer(log2(real(BUFFER_SIZE)));
+  type slv16_vector is array (natural range <>) of std_logic_vector(15 downto 0);
 
-  -- Regaccess
-  constant MOD_VENDOR             : integer := 4;  -- module vendor
-  constant MOD_TYPE               : integer := 4;  -- module type
-  constant MOD_VERSION            : integer := 4;  -- module version
-  constant MOD_EVENT_DEST_DEFAULT : integer := 4;  -- default event destination
-  constant MAX_REG_SIZE           : integer := 64;
+end package peripheral_dbg_soc_pkg;
 
-  constant CAN_STALL : std_logic := '0';
+package body peripheral_dbg_soc_pkg is
 
-  -- The maximum number of payload words the packet could consist of.
-  -- The actual number of payload words is given by data_num_words.
-  constant MAX_DATA_NUM_WORDS : integer := DATA_WIDTH;
-end peripheral_dbg_soc_pkg;
+  function clog2 (n : positive) return natural is
+    variable v : natural := n - 1;
+    variable r : natural := 0;
+  begin
+    while v > 0 loop
+      v := v / 2;
+      r := r + 1;
+    end loop;
+    return r;
+  end function;
+
+  function max_int (a, b : integer) return integer is
+  begin
+    if a > b then
+      return a;
+    else
+      return b;
+    end if;
+  end function;
+
+end package body peripheral_dbg_soc_pkg;

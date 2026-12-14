@@ -85,7 +85,7 @@ begin
 
   -- Combinatorial assignments
   BYTES_AVAIL <= counter;
-  BYTES_FREE  <= std_logic_vector(X"8"-unsigned(counter));
+  BYTES_FREE  <= std_logic_vector(to_unsigned(8, 4) - unsigned(counter));
   push_ok     <= not to_stdlogic(counter = X"8");
   pop_ok      <= not to_stdlogic(counter = X"0");
 
@@ -196,9 +196,9 @@ begin
       counter <= X"0";
     elsif (rising_edge(CLK)) then
       if (EN = '1' and PUSH_POPn = '1' and push_ok = '1') then
-        counter <= std_logic_vector(unsigned(counter)+X"1");
+        counter <= std_logic_vector(unsigned(counter) + 1);
       elsif (EN = '1' and PUSH_POPn = '0' and pop_ok = '1') then
-        counter <= std_logic_vector(unsigned(counter)-X"1");
+        counter <= std_logic_vector(unsigned(counter) - 1);
       end if;
     end if;
   end process;
@@ -224,7 +224,7 @@ begin
       when X"8" =>
         DATA_OUT <= reg7;
       when others =>
-        DATA_OUT <= "XXXXXXXX";
+        DATA_OUT <= X"00";
     end case;
   end process;
 end rtl;

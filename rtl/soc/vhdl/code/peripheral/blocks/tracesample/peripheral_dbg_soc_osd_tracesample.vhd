@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Debug Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,77 +35,77 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
-use work.peripheral_dbg_pu_pkg.all;
-
 entity peripheral_dbg_soc_osd_tracesample is
   generic (
-    WIDTH : integer := 64
-    );
+    WIDTH : integer := 32
+  );
   port (
-    clk          : in std_logic;
-    rst          : in std_logic;
-    sample_data  : in std_logic_vector(WIDTH-1 downto 0);
-    sample_valid : in std_logic;
-
-    fifo_data     : out std_logic_vector(WIDTH-1 downto 0);
-    fifo_overflow : out std_logic;
-    fifo_valid    : out std_logic;
-    fifo_ready    : in  std_logic
-    );
-end peripheral_dbg_soc_osd_tracesample;
+    clk          : in  std_logic;
+    rst          : in  std_logic;
+    sample_data  : in  std_logic_vector(WIDTH-1 downto 0);
+    sample_valid : in  std_logic;
+    fifo_data    : out std_logic_vector(WIDTH-1 downto 0);
+    fifo_overflow: out std_logic;
+    fifo_valid   : out std_logic;
+    fifo_ready   : in  std_logic
+  );
+end entity peripheral_dbg_soc_osd_tracesample;
 
 architecture rtl of peripheral_dbg_soc_osd_tracesample is
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal ov_counter : std_logic_vector(15 downto 0);
 
-  signal passthrough : std_logic;
-
-  signal ov_increment : std_logic;
-  signal ov_saturate  : std_logic;
-  signal ov_complete  : std_logic;
-  signal ov_again     : std_logic;
+  signal ov_counter  : unsigned(15 downto 0);
+  signal ov_active   : std_logic;
+  signal ov_saturate : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  passthrough <= to_stdlogic(ov_counter = std_logic_vector(to_unsigned(0, 16)));
 
-  fifo_data(15 downto 0) <= sample_data(15 downto 0)
-                            when passthrough = '1' else ov_counter;
+  ov_active   <= '1' when (ov_counter > 0) else '0';
+  ov_saturate <= '1' when (ov_counter = X"FFFF") else '0';
 
-  generating_0 : if (WIDTH > 16) generate
-    fifo_data(WIDTH-1 downto 16) <= sample_data(WIDTH-1 downto 16);
-  end generate;
-
-
-  fifo_overflow <= not passthrough;
-  fifo_valid    <= sample_valid
-                when passthrough = '1' else '1';
-
-  ov_increment <= (sample_valid and not fifo_ready);
-  ov_saturate  <= reduce_and(ov_counter);
-  ov_complete  <= not passthrough and fifo_ready and not sample_valid;
-  ov_again     <= not passthrough and fifo_ready and sample_valid;
-
-  processing_0 : process (clk)
+  p_ov : process (clk)
   begin
-    if (rising_edge(clk)) then
-      if (rst = '1' or ov_complete = '1') then
-        ov_counter <= std_logic_vector(to_unsigned(0, 16));
-      elsif (ov_again = '1') then
-        ov_counter <= std_logic_vector(to_unsigned(1, 16));
-      elsif (ov_increment = '1' and ov_saturate = '0') then
-        ov_counter <= std_logic_vector(unsigned(ov_counter)-to_unsigned(1, 16));
+    if rising_edge(clk) then
+      if (rst = '1') then
+        ov_counter <= (others => '0');
+      else
+        if (ov_active = '0') then
+          if (sample_valid = '1' and fifo_ready = '0') then
+            ov_counter <= to_unsigned(1, 16);
+          end if;
+        else
+          if (fifo_ready = '1') then
+            if (sample_valid = '1') then
+              ov_counter <= to_unsigned(1, 16);
+            else
+              ov_counter <= (others => '0');
+            end if;
+          elsif (sample_valid = '1' and ov_saturate = '0') then
+            ov_counter <= ov_counter + 1;
+          end if;
+        end if;
       end if;
     end if;
   end process;
-end rtl;
+
+  p_out : process (ov_active, ov_counter, sample_data, sample_valid)
+  begin
+    if (ov_active = '1') then
+      fifo_data              <= (others => '0');
+      fifo_data(15 downto 0) <= std_logic_vector(ov_counter);
+      fifo_overflow          <= '1';
+      fifo_valid             <= '1';
+    else
+      fifo_data     <= sample_data;
+      fifo_overflow <= '0';
+      fifo_valid    <= sample_valid;
+    end if;
+  end process;
+
+end architecture rtl;

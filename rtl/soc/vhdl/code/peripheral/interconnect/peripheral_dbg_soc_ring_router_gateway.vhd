@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,405 +35,169 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use ieee.math_real.all;
+use work.peripheral_dbg_soc_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_ring_router_gateway is
   generic (
-    XLEN        : integer := 64;
-    BUFFER_SIZE : integer := 4
-    );
+    BUFFER_SIZE  : integer := 4;
+    SUBNET_BITS  : integer := 6;
+    LOCAL_SUBNET : integer := 0
+  );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    id : in std_logic_vector(XLEN-1 downto 0);
-
-    ring_in0_data  : in  std_logic_vector(XLEN-1 downto 0);
-    ring_in0_last  : in  std_logic;
-    ring_in0_valid : in  std_logic;
-    ring_in0_ready : out std_logic;
-
-    ring_in1_data  : in  std_logic_vector(XLEN-1 downto 0);
-    ring_in1_last  : in  std_logic;
-    ring_in1_valid : in  std_logic;
-    ring_in1_ready : out std_logic;
-
-    ring_out0_data  : out std_logic_vector(XLEN-1 downto 0);
-    ring_out0_last  : out std_logic;
-    ring_out0_valid : out std_logic;
+    clk             : in  std_logic;
+    rst             : in  std_logic;
+    id              : in  std_logic_vector(15 downto 0);
+    ring_in0        : in  dii_flit;
+    ring_in0_ready  : out std_logic;
+    ring_in1        : in  dii_flit;
+    ring_in1_ready  : out std_logic;
+    ring_out0       : out dii_flit;
     ring_out0_ready : in  std_logic;
-
-    ring_out1_data  : out std_logic_vector(XLEN-1 downto 0);
-    ring_out1_last  : out std_logic;
-    ring_out1_valid : out std_logic;
+    ring_out1       : out dii_flit;
     ring_out1_ready : in  std_logic;
-
-    local_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    local_in_last  : in  std_logic;
-    local_in_valid : in  std_logic;
-    local_in_ready : out std_logic;
-
-    local_out_data  : out std_logic_vector(XLEN-1 downto 0);
-    local_out_last  : out std_logic;
-    local_out_valid : out std_logic;
+    local_in        : in  dii_flit;
+    local_in_ready  : out std_logic;
+    local_out       : out dii_flit;
     local_out_ready : in  std_logic;
-
-    ext_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-    ext_in_last  : in  std_logic;
-    ext_in_valid : in  std_logic;
-    ext_in_ready : out std_logic;
-
-    ext_out_data  : out std_logic_vector(XLEN-1 downto 0);
-    ext_out_last  : out std_logic;
-    ext_out_valid : out std_logic;
-    ext_out_ready : in  std_logic
-    );
-end peripheral_dbg_soc_ring_router_gateway;
+    ext_in          : in  dii_flit;
+    ext_in_ready    : out std_logic;
+    ext_out         : out dii_flit;
+    ext_out_ready   : in  std_logic
+  );
+end entity peripheral_dbg_soc_ring_router_gateway;
 
 architecture rtl of peripheral_dbg_soc_ring_router_gateway is
 
-  ------------------------------------------------------------------------------
-  -- Components
-  ------------------------------------------------------------------------------
-
-  component peripheral_dbg_soc_ring_router_gateway_demux
+  component peripheral_dbg_soc_dii_buffer is
     generic (
-      XLEN : integer := 64
-      );
+      BUF_SIZE   : integer := 4;
+      FULLPACKET : integer := 0
+    );
     port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      id : in std_logic_vector(XLEN-1 downto 0);
-
-      in_ring_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_ring_last  : in  std_logic;
-      in_ring_valid : in  std_logic;
-      in_ring_ready : out std_logic;
-
-      out_local_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_local_last  : out std_logic;
-      out_local_valid : out std_logic;
-      out_local_ready : in  std_logic;
-
-      out_ext_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_ext_last  : out std_logic;
-      out_ext_valid : out std_logic;
-      out_ext_ready : in  std_logic;
-
-      out_ring_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_ring_last  : out std_logic;
-      out_ring_valid : out std_logic;
-      out_ring_ready : in  std_logic
-      );
-  end component;
-
-  component peripheral_dbg_soc_ring_router_mux_rr
-    generic (
-      XLEN : integer := 64
-      );
-    port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      in0_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in0_last  : in  std_logic;
-      in0_valid : in  std_logic;
-      in0_ready : out std_logic;
-
-      in1_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in1_last  : in  std_logic;
-      in1_valid : in  std_logic;
-      in1_ready : out std_logic;
-
-      out_mux_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_mux_last  : out std_logic;
-      out_mux_valid : out std_logic;
-      out_mux_ready : in  std_logic
-      );
-  end component;
-
-  component peripheral_dbg_soc_ring_router_gateway_mux
-    generic (
-      XLEN : integer := 64
-      );
-    port (
-      clk : in std_logic;
-      rst : in std_logic;
-
-      in_ring_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_ring_last  : in  std_logic;
-      in_ring_valid : in  std_logic;
-      in_ring_ready : out std_logic;
-
-      in_local_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_local_last  : in  std_logic;
-      in_local_valid : in  std_logic;
-      in_local_ready : out std_logic;
-
-      in_ext_data  : in  std_logic_vector(XLEN-1 downto 0);
-      in_ext_last  : in  std_logic;
-      in_ext_valid : in  std_logic;
-      in_ext_ready : out std_logic;
-
-      out_mux_data  : out std_logic_vector(XLEN-1 downto 0);
-      out_mux_last  : out std_logic;
-      out_mux_valid : out std_logic;
-      out_mux_ready : in  std_logic
-      );
-  end component;
-
-  component peripheral_dbg_soc_dii_buffer
-    generic (
-      XLEN        : integer   := 64;
-      BUFFER_SIZE : integer   := 4;
-      FULLPACKET  : std_logic := '0'
-      );
-    port (
-      -- length of the buffer
-      clk         : in  std_logic;
-      rst         : in  std_logic;
-      packet_size : out std_logic_vector(integer(log2(real(BUFFER_SIZE))) downto 0);
-
-      flit_in_data  : in  std_logic_vector(XLEN-1 downto 0);
-      flit_in_last  : in  std_logic;
-      flit_in_valid : in  std_logic;
-      flit_in_ready : out std_logic;
-
-      flit_out_data  : out std_logic_vector(XLEN-1 downto 0);
-      flit_out_last  : out std_logic;
-      flit_out_valid : out std_logic;
+      clk            : in  std_logic;
+      rst            : in  std_logic;
+      packet_size    : out std_logic_vector(clog2(BUF_SIZE + 1)-1 downto 0);
+      flit_in        : in  dii_flit;
+      flit_in_ready  : out std_logic;
+      flit_out       : out dii_flit;
       flit_out_ready : in  std_logic
-      );
+    );
   end component;
 
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal ring_fwd0_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_fwd0_last  : std_logic;
-  signal ring_fwd0_valid : std_logic;
-  signal ring_fwd0_ready : std_logic;
+  component peripheral_dbg_soc_ring_router_gateway_demux is
+    generic (
+      SUBNET_BITS  : integer := 6;
+      LOCAL_SUBNET : integer := 0
+    );
+    port (
+      clk             : in  std_logic;
+      rst             : in  std_logic;
+      id              : in  std_logic_vector(15 downto 0);
+      in_ring         : in  dii_flit;
+      in_ring_ready   : out std_logic;
+      out_local       : out dii_flit;
+      out_local_ready : in  std_logic;
+      out_ext         : out dii_flit;
+      out_ext_ready   : in  std_logic;
+      out_ring        : out dii_flit;
+      out_ring_ready  : in  std_logic
+    );
+  end component;
 
-  signal ring_fwd1_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_fwd1_last  : std_logic;
-  signal ring_fwd1_valid : std_logic;
-  signal ring_fwd1_ready : std_logic;
+  component peripheral_dbg_soc_ring_router_gateway_mux is
+    port (
+      clk            : in  std_logic;
+      rst            : in  std_logic;
+      in_ring        : in  dii_flit;
+      in_ring_ready  : out std_logic;
+      in_local       : in  dii_flit;
+      in_local_ready : out std_logic;
+      in_ext         : in  dii_flit;
+      in_ext_ready   : out std_logic;
+      out_mux        : out dii_flit;
+      out_mux_ready  : in  std_logic
+    );
+  end component;
 
-  signal ring_local0_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_local0_last  : std_logic;
-  signal ring_local0_valid : std_logic;
-  signal ring_local0_ready : std_logic;
+  component peripheral_dbg_soc_ring_router_mux_rr is
+    port (
+      clk           : in  std_logic;
+      rst           : in  std_logic;
+      in0           : in  dii_flit;
+      in0_ready     : out std_logic;
+      in1           : in  dii_flit;
+      in1_ready     : out std_logic;
+      out_mux       : out dii_flit;
+      out_mux_ready : in  std_logic
+    );
+  end component;
 
-  signal ring_local1_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_local1_last  : std_logic;
-  signal ring_local1_valid : std_logic;
-  signal ring_local1_ready : std_logic;
-
-  signal ring_ext0_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_ext0_last  : std_logic;
-  signal ring_ext0_valid : std_logic;
-  signal ring_ext0_ready : std_logic;
-
-  signal ring_ext1_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_ext1_last  : std_logic;
-  signal ring_ext1_valid : std_logic;
-  signal ring_ext1_ready : std_logic;
-
-  signal ring_muxed_data  : std_logic_vector(XLEN-1 downto 0);
-  signal ring_muxed_last  : std_logic;
-  signal ring_muxed_valid : std_logic;
-  signal ring_muxed_ready : std_logic;
+  signal buf_in0, buf_in1             : dii_flit;
+  signal buf_in0_rdy, buf_in1_rdy     : std_logic;
+  signal loc_from0, loc_from1         : dii_flit;
+  signal loc_from0_rdy, loc_from1_rdy : std_logic;
+  signal ext_from0, ext_from1         : dii_flit;
+  signal ext_from0_rdy, ext_from1_rdy : std_logic;
+  signal fwd0, fwd1                   : dii_flit;
+  signal fwd0_rdy, fwd1_rdy           : std_logic;
+  signal ext_to_local, ext_to_ring    : dii_flit;
+  signal ext_to_local_rdy, ext_to_ring_rdy : std_logic;
+  signal loc_to_ext, loc_to_ring      : dii_flit;
+  signal loc_to_ext_rdy, loc_to_ring_rdy : std_logic;
+  signal loc_merged, ext_merged       : dii_flit;
+  signal loc_merged_rdy, ext_merged_rdy : std_logic;
+  signal dummy_rdy1, dummy_rdy2       : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
+
+  u_buf0 : peripheral_dbg_soc_dii_buffer
+    generic map (BUF_SIZE => BUFFER_SIZE, FULLPACKET => 0)
+    port map (clk => clk, rst => rst, packet_size => open, flit_in => ring_in0, flit_in_ready => ring_in0_ready, flit_out => buf_in0, flit_out_ready => buf_in0_rdy);
+
+  u_buf1 : peripheral_dbg_soc_dii_buffer
+    generic map (BUF_SIZE => BUFFER_SIZE, FULLPACKET => 0)
+    port map (clk => clk, rst => rst, packet_size => open, flit_in => ring_in1, flit_in_ready => ring_in1_ready, flit_out => buf_in1, flit_out_ready => buf_in1_rdy);
+
   u_demux0 : peripheral_dbg_soc_ring_router_gateway_demux
-    generic map (
-      XLEN => XLEN
-      )
-    port map (
-      clk => clk,
-      rst => rst,
-
-      id => id,
-
-      in_ring_data  => ring_in0_data,
-      in_ring_last  => ring_in0_last,
-      in_ring_valid => ring_in0_valid,
-      in_ring_ready => ring_in0_ready,
-
-      out_local_data  => ring_local0_data,
-      out_local_last  => ring_local0_last,
-      out_local_valid => ring_local0_valid,
-      out_local_ready => ring_local0_ready,
-
-      out_ring_data  => ring_fwd0_data,
-      out_ring_last  => ring_fwd0_last,
-      out_ring_valid => ring_fwd0_valid,
-      out_ring_ready => ring_fwd0_ready,
-
-      out_ext_data  => ring_ext0_data,
-      out_ext_last  => ring_ext0_last,
-      out_ext_valid => ring_ext0_valid,
-      out_ext_ready => ring_ext0_ready
-      );
+    generic map (SUBNET_BITS => SUBNET_BITS, LOCAL_SUBNET => LOCAL_SUBNET)
+    port map (clk => clk, rst => rst, id => id, in_ring => buf_in0, in_ring_ready => buf_in0_rdy, out_local => loc_from0, out_local_ready => loc_from0_rdy, out_ext => ext_from0, out_ext_ready => ext_from0_rdy, out_ring => fwd0, out_ring_ready => fwd0_rdy);
 
   u_demux1 : peripheral_dbg_soc_ring_router_gateway_demux
-    generic map (
-      XLEN => XLEN
-      )
-    port map (
-      clk => clk,
-      rst => rst,
+    generic map (SUBNET_BITS => SUBNET_BITS, LOCAL_SUBNET => LOCAL_SUBNET)
+    port map (clk => clk, rst => rst, id => id, in_ring => buf_in1, in_ring_ready => buf_in1_rdy, out_local => loc_from1, out_local_ready => loc_from1_rdy, out_ext => ext_from1, out_ext_ready => ext_from1_rdy, out_ring => fwd1, out_ring_ready => fwd1_rdy);
 
-      id => id,
+  -- Demux ext_in to local vs ring
+  u_ext_demux : peripheral_dbg_soc_ring_router_gateway_demux
+    generic map (SUBNET_BITS => SUBNET_BITS, LOCAL_SUBNET => LOCAL_SUBNET)
+    port map (clk => clk, rst => rst, id => id, in_ring => ext_in, in_ring_ready => ext_in_ready, out_local => ext_to_local, out_local_ready => ext_to_local_rdy, out_ext => open, out_ext_ready => '1', out_ring => ext_to_ring, out_ring_ready => ext_to_ring_rdy);
 
-      in_ring_data  => ring_in1_data,
-      in_ring_last  => ring_in1_last,
-      in_ring_valid => ring_in1_valid,
-      in_ring_ready => ring_in1_ready,
+  -- Demux local_in to ext vs ring
+  u_loc_demux : peripheral_dbg_soc_ring_router_gateway_demux
+    generic map (SUBNET_BITS => SUBNET_BITS, LOCAL_SUBNET => LOCAL_SUBNET)
+    port map (clk => clk, rst => rst, id => id, in_ring => local_in, in_ring_ready => local_in_ready, out_local => open, out_local_ready => '1', out_ext => loc_to_ext, out_ext_ready => loc_to_ext_rdy, out_ring => loc_to_ring, out_ring_ready => loc_to_ring_rdy);
 
-      out_local_data  => ring_local1_data,
-      out_local_last  => ring_local1_last,
-      out_local_valid => ring_local1_valid,
-      out_local_ready => ring_local1_ready,
+  u_loc_rr0 : peripheral_dbg_soc_ring_router_mux_rr
+    port map (clk => clk, rst => rst, in0 => loc_from0, in0_ready => loc_from0_rdy, in1 => loc_from1, in1_ready => loc_from1_rdy, out_mux => loc_merged, out_mux_ready => loc_merged_rdy);
 
-      out_ring_data  => ring_fwd1_data,
-      out_ring_last  => ring_fwd1_last,
-      out_ring_valid => ring_fwd1_valid,
-      out_ring_ready => ring_fwd1_ready,
+  u_loc_rr1 : peripheral_dbg_soc_ring_router_mux_rr
+    port map (clk => clk, rst => rst, in0 => loc_merged, in0_ready => loc_merged_rdy, in1 => ext_to_local, in1_ready => ext_to_local_rdy, out_mux => local_out, out_mux_ready => local_out_ready);
 
-      out_ext_data  => ring_ext1_data,
-      out_ext_last  => ring_ext1_last,
-      out_ext_valid => ring_ext1_valid,
-      out_ext_ready => ring_ext1_ready
-      );
+  u_ext_rr0 : peripheral_dbg_soc_ring_router_mux_rr
+    port map (clk => clk, rst => rst, in0 => ext_from0, in0_ready => ext_from0_rdy, in1 => ext_from1, in1_ready => ext_from1_rdy, out_mux => ext_merged, out_mux_ready => ext_merged_rdy);
 
-  u_mux_local : peripheral_dbg_soc_ring_router_mux_rr
-    generic map (
-      XLEN => XLEN
-      )
-    port map (
-      clk => clk,
-      rst => rst,
+  u_ext_rr1 : peripheral_dbg_soc_ring_router_mux_rr
+    port map (clk => clk, rst => rst, in0 => ext_merged, in0_ready => ext_merged_rdy, in1 => loc_to_ext, in1_ready => loc_to_ext_rdy, out_mux => ext_out, out_mux_ready => ext_out_ready);
 
-      in0_data  => ring_local0_data,
-      in0_last  => ring_local0_last,
-      in0_valid => ring_local0_valid,
-      in0_ready => ring_local0_ready,
+  u_mux0 : peripheral_dbg_soc_ring_router_gateway_mux
+    port map (clk => clk, rst => rst, in_ring => fwd0, in_ring_ready => fwd0_rdy, in_local => loc_to_ring, in_local_ready => loc_to_ring_rdy, in_ext => ext_to_ring, in_ext_ready => ext_to_ring_rdy, out_mux => ring_out0, out_mux_ready => ring_out0_ready);
 
-      in1_data  => ring_local1_data,
-      in1_last  => ring_local1_last,
-      in1_valid => ring_local1_valid,
-      in1_ready => ring_local1_ready,
+  u_mux1 : peripheral_dbg_soc_ring_router_gateway_mux
+    port map (clk => clk, rst => rst, in_ring => fwd1, in_ring_ready => fwd1_rdy, in_local => DII_FLIT_ZERO, in_local_ready => dummy_rdy1, in_ext => DII_FLIT_ZERO, in_ext_ready => dummy_rdy2, out_mux => ring_out1, out_mux_ready => ring_out1_ready);
 
-      out_mux_data  => local_out_data,
-      out_mux_last  => local_out_last,
-      out_mux_valid => local_out_valid,
-      out_mux_ready => local_out_ready
-      );
-
-  u_mux_ext : peripheral_dbg_soc_ring_router_mux_rr
-    generic map (
-      XLEN => XLEN
-      )
-    port map (
-      clk => clk,
-      rst => rst,
-
-      in0_data      => ring_ext0_data,
-      in0_last      => ring_ext0_last,
-      in0_valid     => ring_ext0_valid,
-      in0_ready     => ring_ext0_ready,
-      in1_data      => ring_ext1_data,
-      in1_last      => ring_ext1_last,
-      in1_valid     => ring_ext1_valid,
-      in1_ready     => ring_ext1_ready,
-      out_mux_data  => ext_out_data,
-      out_mux_last  => ext_out_last,
-      out_mux_valid => ext_out_valid,
-      out_mux_ready => ext_out_ready
-      );
-
-  u_mux_ring0 : peripheral_dbg_soc_ring_router_gateway_mux
-    generic map (
-      XLEN => XLEN
-      )
-    port map (
-      clk => clk,
-      rst => rst,
-
-      in_ring_data  => ring_fwd0_data,
-      in_ring_last  => ring_fwd0_last,
-      in_ring_valid => ring_fwd0_valid,
-      in_ring_ready => ring_fwd0_ready,
-
-      in_local_data  => local_in_data,
-      in_local_last  => local_in_last,
-      in_local_valid => local_in_valid,
-      in_local_ready => local_in_ready,
-
-      in_ext_data  => ext_in_data,
-      in_ext_last  => ext_in_last,
-      in_ext_valid => ext_in_valid,
-      in_ext_ready => ext_in_ready,
-
-      out_mux_data  => ring_muxed_data,
-      out_mux_last  => ring_muxed_last,
-      out_mux_valid => ring_muxed_valid,
-      out_mux_ready => ring_muxed_ready
-      );
-
-  u_buffer0 : peripheral_dbg_soc_dii_buffer
-    generic map (
-      XLEN        => XLEN,
-      BUFFER_SIZE => BUFFER_SIZE,
-      FULLPACKET  => '0'
-      )
-    port map (
-      clk => clk,
-      rst => rst,
-
-      packet_size => open,
-
-      flit_in_data  => ring_muxed_data,
-      flit_in_last  => ring_muxed_last,
-      flit_in_valid => ring_muxed_valid,
-      flit_in_ready => ring_muxed_ready,
-
-      flit_out_data  => ring_out0_data,
-      flit_out_last  => ring_out0_last,
-      flit_out_valid => ring_out0_valid,
-      flit_out_ready => ring_out0_ready
-      );
-
-  u_buffer1 : peripheral_dbg_soc_dii_buffer
-    generic map (
-      XLEN        => XLEN,
-      BUFFER_SIZE => BUFFER_SIZE,
-      FULLPACKET  => '0'
-      )
-    port map (
-      clk => clk,
-      rst => rst,
-
-      packet_size => open,
-
-      flit_in_data  => ring_fwd1_data,
-      flit_in_last  => ring_fwd1_last,
-      flit_in_valid => ring_fwd1_valid,
-      flit_in_ready => ring_fwd1_ready,
-
-      flit_out_data  => ring_out1_data,
-      flit_out_last  => ring_out1_last,
-      flit_out_valid => ring_out1_valid,
-      flit_out_ready => ring_out1_ready
-      );
-end rtl;
+end architecture rtl;

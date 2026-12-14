@@ -10,9 +10,9 @@
 //                                                                            //
 //                                                                            //
 //              MPSoC-RISCV CPU                                               //
-//              Degub Interface                                               //
+//              Debug Interface                                               //
 //              PU-OR1K                                                       //
-//              WishBone Bus Interface                                        //
+//              AMBA4 AXI4 Bus Interface                        //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 // Copyright (c) 2018-2019 by the author(s)
@@ -49,10 +49,6 @@ module peripheral_dbg_pu_or1k_syncflop (
   output D_OUT
 );
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Variables
-  //////////////////////////////////////////////////////////////////////////////
-
   reg  sync1;
   reg  sync2;
   reg  syncprev;
@@ -61,16 +57,10 @@ module peripheral_dbg_pu_or1k_syncflop (
   wire syncxor;
   wire srinput;
 
-  //////////////////////////////////////////////////////////////////////////////
-  // Body
-  //////////////////////////////////////////////////////////////////////////////
-
-  // Combinatorial assignments
   assign syncxor = sync2 ^ syncprev;
   assign srinput = syncxor | D_SET;
   assign D_OUT   = srflop | syncxor;
 
-  // First DFF (always enabled)
   always @(posedge DEST_CLK or posedge RESET) begin
     if (RESET) begin
       sync1 <= 1'b0;
@@ -79,7 +69,6 @@ module peripheral_dbg_pu_or1k_syncflop (
     end
   end
 
-  // Second DFF (always enabled)
   always @(posedge DEST_CLK or posedge RESET) begin
     if (RESET) begin
       sync2 <= 1'b0;
@@ -88,7 +77,6 @@ module peripheral_dbg_pu_or1k_syncflop (
     end
   end
 
-  // Third DFF (always enabled, used to detect toggles)
   always @(posedge DEST_CLK or posedge RESET) begin
     if (RESET) begin
       syncprev <= 1'b0;
@@ -97,7 +85,6 @@ module peripheral_dbg_pu_or1k_syncflop (
     end
   end
 
-  // Set/Reset FF (holds detected toggles)
   always @(posedge DEST_CLK or posedge RESET) begin
     if (RESET) begin
       srflop <= 1'b0;

@@ -11,6 +11,8 @@ code
 │   │   │   ├── peripheral_dbg_soc_osd_regaccess_demux.vhd
 │   │   │   ├── peripheral_dbg_soc_osd_regaccess_layer.vhd
 │   │   │   └── peripheral_dbg_soc_osd_regaccess.vhd
+│   │   ├── timestamp
+│   │   │   └── peripheral_dbg_soc_osd_timestamp.vhd
 │   │   └── tracesample
 │   │       └── peripheral_dbg_soc_osd_tracesample.vhd
 │   ├── interconnect
@@ -23,21 +25,75 @@ code
 │   │   ├── peripheral_dbg_soc_ring_router_mux_rr.vhd
 │   │   ├── peripheral_dbg_soc_ring_router_mux.vhd
 │   │   └── peripheral_dbg_soc_ring_router.vhd
+│   ├── interfaces
+│   │   ├── common
+│   │   │   ├── peripheral_dbg_soc_dii_channel_flat.vhd
+│   │   │   └── peripheral_dbg_soc_dii_channel.vhd
+│   │   ├── or1k
+│   │   │   └── peripheral_dbg_soc_mor1kx_trace_exec.vhd
+│   │   └── riscv
+│   │       └── peripheral_dbg_soc_mriscv_trace_exec.vhd
 │   ├── modules
 │   │   ├── ctm
-│   │   │   ├── peripheral_dbg_soc_osd_ctm_template.vhd
-│   │   │   └── peripheral_dbg_soc_osd_ctm.vhd
+│   │   │   ├── common
+│   │   │   │   └── peripheral_dbg_soc_osd_ctm.vhd
+│   │   │   ├── or1k
+│   │   │   │   └── peripheral_dbg_soc_osd_ctm_mor1kx.vhd
+│   │   │   └── riscv
+│   │   │       └── peripheral_dbg_soc_osd_ctm_mriscv.vhd
+│   │   ├── dem_uart
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_16550.vhd
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_ahb4.vhd
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_apb4.vhd
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_axi4.vhd
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_bb.vhd
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart_tl.vhd
+│   │   │   ├── peripheral_dbg_soc_osd_dem_uart.vhd
+│   │   │   └── peripheral_dbg_soc_osd_dem_uart_wb.vhd
 │   │   ├── him
 │   │   │   └── peripheral_dbg_soc_osd_him.vhd
+│   │   ├── mam
+│   │   │   ├── ahb4
+│   │   │   │   ├── peripheral_dbg_soc_mam_adapter_ahb4.vhd
+│   │   │   │   ├── peripheral_dbg_soc_osd_mam_ahb4.vhd
+│   │   │   │   └── peripheral_dbg_soc_osd_mam_if_ahb4.vhd
+│   │   │   ├── apb4
+│   │   │   │   ├── peripheral_dbg_soc_mam_adapter_apb4.vhd
+│   │   │   │   ├── peripheral_dbg_soc_osd_mam_apb4.vhd
+│   │   │   │   └── peripheral_dbg_soc_osd_mam_if_apb4.vhd
+│   │   │   ├── axi4
+│   │   │   │   ├── peripheral_dbg_soc_mam_adapter_axi4.vhd
+│   │   │   │   ├── peripheral_dbg_soc_osd_mam_axi4.vhd
+│   │   │   │   └── peripheral_dbg_soc_osd_mam_if_axi4.vhd
+│   │   │   ├── bb
+│   │   │   │   ├── peripheral_dbg_soc_mam_adapter_bb.vhd
+│   │   │   │   ├── peripheral_dbg_soc_osd_mam_bb.vhd
+│   │   │   │   └── peripheral_dbg_soc_osd_mam_if_bb.vhd
+│   │   │   ├── common
+│   │   │   │   └── peripheral_dbg_soc_osd_mam.vhd
+│   │   │   ├── tl
+│   │   │   │   ├── peripheral_dbg_soc_mam_adapter_tl.vhd
+│   │   │   │   ├── peripheral_dbg_soc_osd_mam_if_tl.vhd
+│   │   │   │   └── peripheral_dbg_soc_osd_mam_tl.vhd
+│   │   │   └── wb
+│   │   │       ├── peripheral_dbg_soc_mam_adapter_wb.vhd
+│   │   │       ├── peripheral_dbg_soc_osd_mam_if_wb.vhd
+│   │   │       └── peripheral_dbg_soc_osd_mam_wb.vhd
 │   │   ├── scm
 │   │   │   └── peripheral_dbg_soc_osd_scm.vhd
 │   │   └── stm
-│   │       ├── peripheral_dbg_soc_osd_stm_template.vhd
-│   │       └── peripheral_dbg_soc_osd_stm.vhd
+│   │       ├── common
+│   │       │   └── peripheral_dbg_soc_osd_stm.vhd
+│   │       ├── or1k
+│   │       │   └── mor1kx
+│   │       │       └── peripheral_dbg_soc_osd_stm_mor1kx.vhd
+│   │       └── riscv
+│   │           └── mriscv
+│   │               └── peripheral_dbg_soc_osd_stm_mriscv.vhd
 │   └── top
 │       └── peripheral_dbg_soc_interface.vhd
 └── pkg
     ├── peripheral_dbg_pu_pkg.vhd
     └── peripheral_dbg_soc_pkg.vhd
 
-14 directories, 26 files
+36 directories, 60 files

@@ -6,6 +6,7 @@ code
     │   │   │   └── tap_top.sv
     │   │   └── jtag_vpi
     │   │       └── jtag_vpi.sv
+    │   ├── peripheral_dbg_testbench.sv
     │   └── sample
     │       ├── jtag_tap
     │       │   └── tap_top.sv
@@ -20,6 +21,7 @@ code
     │   │   │   └── tap_top.sv
     │   │   └── jtag_vpi
     │   │       └── jtag_vpi.sv
+    │   ├── peripheral_dbg_testbench.sv
     │   └── sample
     │       ├── jtag_tap
     │       │   └── tap_top.sv
@@ -34,6 +36,7 @@ code
     │   │   │   └── tap_top.sv
     │   │   └── jtag_vpi
     │   │       └── jtag_vpi.sv
+    │   ├── peripheral_dbg_testbench.sv
     │   └── sample
     │       ├── jtag_tap
     │       │   └── tap_top.sv
@@ -48,6 +51,7 @@ code
     │   │   │   └── tap_top.sv
     │   │   └── jtag_vpi
     │   │       └── jtag_vpi.sv
+    │   ├── peripheral_dbg_testbench.sv
     │   └── sample
     │       ├── jtag_tap
     │       │   └── tap_top.sv
@@ -62,6 +66,7 @@ code
     │   │   │   └── tap_top.sv
     │   │   └── jtag_vpi
     │   │       └── jtag_vpi.sv
+    │   ├── peripheral_dbg_testbench.sv
     │   └── sample
     │       ├── jtag_tap
     │       │   └── tap_top.sv
@@ -76,6 +81,7 @@ code
         │   │   └── tap_top.sv
         │   └── jtag_vpi
         │       └── jtag_vpi.sv
+        ├── peripheral_dbg_testbench.sv
         └── sample
             ├── jtag_tap
             │   └── tap_top.sv
@@ -85,4 +91,4 @@ code
             └── ram
                 └── peripheral_dbg_ram_b3_wb.sv
 
-49 directories, 36 files
+49 directories, 42 files

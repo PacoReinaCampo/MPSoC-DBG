@@ -38,183 +38,182 @@
 //   Philipp Wagner <philipp.wagner@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import soc_optimsoc_functions::*;
-
 module peripheral_dbg_soc_mam_adapter_tl #(
-  // address width
-  parameter PLEN = 32,
-
-  // data width
-  parameter XLEN = 32,
-
-  parameter USE_DEBUG = 1,
-
-  // byte select width
-  localparam SW = (XLEN == 32) ? 4 : (XLEN == 16) ? 2 : (XLEN == 8) ? 1 : 'hx,
-
-  // +--------------+--------------+
-  // | word address | byte in word |
-  // +--------------+--------------+
-  //     WORD_AW         BYTE_AW
-  //        +---- PLEN ----+
-
-  localparam BYTE_AW = SW >> 1,
-  localparam WORD_AW = PLEN - BYTE_AW
+  parameter  PLEN      = 32,
+  parameter  XLEN      = 32,
+  parameter  USE_DEBUG = 1,
+  localparam SW        = XLEN / 8
 ) (
-  // AHB4 SLAVE interface: input side (to the CPU etc.)
-  input            biu_in_hsel_i,
-  input [PLEN-1:0] biu_in_haddr_i,
-  input [XLEN-1:0] biu_in_hwdata_i,
-  input            biu_in_hwrite_i,
-  input [     2:0] biu_in_hsize_i,
-  input [     2:0] biu_in_hburst_i,
-  input [SW  -1:0] biu_in_hprot_i,
-  input [     1:0] biu_in_htrans_i,
-  input            biu_in_hmastlock_i,
+  // TileLink SLAVE interface: input side (from CPU)
+  input             tl_in_clk_i,
+  input             tl_in_rst_i,
+  input  [     2:0] tl_in_a_opcode_i,
+  input  [     2:0] tl_in_a_param_i,
+  input  [     2:0] tl_in_a_size_i,
+  input  [     3:0] tl_in_a_source_i,
+  input  [PLEN-1:0] tl_in_a_address_i,
+  input  [SW  -1:0] tl_in_a_mask_i,
+  input  [XLEN-1:0] tl_in_a_data_i,
+  input             tl_in_a_corrupt_i,
+  input             tl_in_a_valid_i,
+  output            tl_in_a_ready_o,
+  output [     2:0] tl_in_d_opcode_o,
+  output [     1:0] tl_in_d_param_o,
+  output [     2:0] tl_in_d_size_o,
+  output [     3:0] tl_in_d_source_o,
+  output            tl_in_d_sink_o,
+  output            tl_in_d_denied_o,
+  output [XLEN-1:0] tl_in_d_data_o,
+  output            tl_in_d_corrupt_o,
+  output            tl_in_d_valid_o,
+  input             tl_in_d_ready_i,
 
-  output [XLEN-1:0] biu_in_hrdata_o,
-  output            biu_in_hready_o,
-  output            biu_in_hresp_o,
+  // TileLink MASTER interface: output side (to memory)
+  output            tl_out_clk_i,
+  output            tl_out_rst_i,
+  output [     2:0] tl_out_a_opcode_i,
+  output [     2:0] tl_out_a_param_i,
+  output [     2:0] tl_out_a_size_i,
+  output [     3:0] tl_out_a_source_i,
+  output [PLEN-1:0] tl_out_a_address_i,
+  output [SW  -1:0] tl_out_a_mask_i,
+  output [XLEN-1:0] tl_out_a_data_i,
+  output            tl_out_a_corrupt_i,
+  output            tl_out_a_valid_i,
+  input             tl_out_a_ready_o,
+  input  [     2:0] tl_out_d_opcode_o,
+  input  [     1:0] tl_out_d_param_o,
+  input  [     2:0] tl_out_d_size_o,
+  input  [     3:0] tl_out_d_source_o,
+  input             tl_out_d_sink_o,
+  input             tl_out_d_denied_o,
+  input  [XLEN-1:0] tl_out_d_data_o,
+  input             tl_out_d_corrupt_o,
+  input             tl_out_d_valid_o,
+  output            tl_out_d_ready_i,
 
-  input biu_in_clk_i,
-  input biu_in_rst_i,
-
-  // AHB4 SLAVE interface: output side (to the memory)
-  output            biu_out_hsel_i,
-  output [PLEN-1:0] biu_out_haddr_i,
-  output [XLEN-1:0] biu_out_hwdata_i,
-  output            biu_out_hwrite_i,
-  output [     2:0] biu_out_hsize_i,
-  output [     2:0] biu_out_hburst_i,
-  output [SW  -1:0] biu_out_hprot_i,
-  output [     1:0] biu_out_htrans_i,
-  output            biu_out_hmastlock_i,
-
-  input [XLEN-1:0] biu_out_hrdata_o,
-  input            biu_out_hready_o,
-  input            biu_out_hresp_o,
-
-  output biu_out_clk_i,
-  output biu_out_rst_i,
-
-  // MAM AHB4 MASTER interface (incoming)
-  input            biu_mam_hsel_o,
-  input [PLEN-1:0] biu_mam_haddr_o,
-  input [XLEN-1:0] biu_mam_hwdata_o,
-  input            biu_mam_hwrite_o,
-  input [     2:0] biu_mam_hsize_o,
-  input [     2:0] biu_mam_hburst_o,
-  input [SW  -1:0] biu_mam_hprot_o,
-  input [     1:0] biu_mam_htrans_o,
-  input            biu_mam_hmastlock_o,
-
-  output [XLEN-1:0] biu_mam_hrdata_i,
-  output            biu_mam_hready_i,
-  output            biu_mam_hresp_i
+  // MAM TileLink MASTER interface (incoming)
+  input  [     2:0] tl_mam_a_opcode_o,
+  input  [     2:0] tl_mam_a_param_o,
+  input  [     2:0] tl_mam_a_size_o,
+  input  [     3:0] tl_mam_a_source_o,
+  input  [PLEN-1:0] tl_mam_a_address_o,
+  input  [SW  -1:0] tl_mam_a_mask_o,
+  input  [XLEN-1:0] tl_mam_a_data_o,
+  input             tl_mam_a_corrupt_o,
+  input             tl_mam_a_valid_o,
+  output            tl_mam_a_ready_i,
+  output [     2:0] tl_mam_d_opcode_i,
+  output [     1:0] tl_mam_d_param_i,
+  output [     2:0] tl_mam_d_size_i,
+  output [     3:0] tl_mam_d_source_i,
+  output            tl_mam_d_sink_i,
+  output            tl_mam_d_denied_i,
+  output [XLEN-1:0] tl_mam_d_data_i,
+  output            tl_mam_d_corrupt_i,
+  output            tl_mam_d_valid_i,
+  input             tl_mam_d_ready_o
 );
 
-  // we use a common clock for all this module!
-  assign biu_out_clk_i = biu_in_clk_i;
-  assign biu_out_rst_i = biu_in_rst_i;
+  assign tl_out_clk_i = tl_in_clk_i;
+  assign tl_out_rst_i = tl_in_rst_i;
 
-  if (USE_DEBUG == 1) begin
+  generate
+    if (USE_DEBUG == 1) begin : gen_dbg
+      localparam [1:0] STATE_IDLE = 2'd0;
+      localparam [1:0] STATE_MAM  = 2'd1;
+      localparam [1:0] STATE_CPU  = 2'd2;
 
-    localparam STATE_ARB_WIDTH = 2;
-    localparam STATE_ARB_IDLE = 0;
-    localparam STATE_ARB_ACCESS_MAM = 1;
-    localparam STATE_ARB_ACCESS_CPU = 2;
+      reg [1:0] arb_state;
+      wire mam_active = tl_mam_a_valid_o || tl_mam_d_ready_o;
+      wire cpu_active = tl_in_a_valid_i  || tl_in_d_ready_i;
+      wire access_cpu = (arb_state == STATE_CPU) || ((arb_state == STATE_IDLE) && !mam_active);
 
-    reg [STATE_ARB_WIDTH-1:0] fsm_arb_state;
-    reg [STATE_ARB_WIDTH-1:0] fsm_arb_state_next;
-
-    reg                       grant_access_cpu;
-    reg                       grant_access_mam;
-    reg                       access_cpu;
-
-    // arbiter FSM: MAM has higher priority than CPU
-    always @(posedge biu_in_clk_i) begin
-      if (biu_in_rst_i) begin
-        fsm_arb_state <= STATE_ARB_IDLE;
-      end else begin
-        fsm_arb_state <= fsm_arb_state_next;
-
-        if (grant_access_cpu) begin
-          access_cpu <= 1'b1;
-        end else if (grant_access_mam) begin
-          access_cpu <= 1'b0;
+      always @(posedge tl_in_clk_i) begin
+        if (tl_in_rst_i) begin
+          arb_state <= STATE_IDLE;
+        end else begin
+          case (arb_state)
+            STATE_IDLE: begin
+              if (mam_active)      arb_state <= STATE_MAM;
+              else if (cpu_active) arb_state <= STATE_CPU;
+            end
+            STATE_MAM: begin
+              if (!mam_active) arb_state <= cpu_active ? STATE_CPU : STATE_IDLE;
+            end
+            STATE_CPU: begin
+              if (!cpu_active) arb_state <= mam_active ? STATE_MAM : STATE_IDLE;
+            end
+            default: arb_state <= STATE_IDLE;
+          endcase
         end
       end
+
+      assign tl_out_a_opcode_i  = access_cpu ? tl_in_a_opcode_i  : tl_mam_a_opcode_o;
+      assign tl_out_a_param_i   = access_cpu ? tl_in_a_param_i   : tl_mam_a_param_o;
+      assign tl_out_a_size_i    = access_cpu ? tl_in_a_size_i    : tl_mam_a_size_o;
+      assign tl_out_a_source_i  = access_cpu ? tl_in_a_source_i  : tl_mam_a_source_o;
+      assign tl_out_a_address_i = access_cpu ? tl_in_a_address_i : tl_mam_a_address_o;
+      assign tl_out_a_mask_i    = access_cpu ? tl_in_a_mask_i    : tl_mam_a_mask_o;
+      assign tl_out_a_data_i    = access_cpu ? tl_in_a_data_i    : tl_mam_a_data_o;
+      assign tl_out_a_corrupt_i = access_cpu ? tl_in_a_corrupt_i : tl_mam_a_corrupt_o;
+      assign tl_out_a_valid_i   = access_cpu ? tl_in_a_valid_i   : tl_mam_a_valid_o;
+      assign tl_out_d_ready_i   = access_cpu ? tl_in_d_ready_i   : tl_mam_d_ready_o;
+
+      assign tl_in_a_ready_o    = access_cpu ? tl_out_a_ready_o  : 1'b0;
+      assign tl_in_d_opcode_o   = access_cpu ? tl_out_d_opcode_o : 3'd0;
+      assign tl_in_d_param_o    = access_cpu ? tl_out_d_param_o  : 2'd0;
+      assign tl_in_d_size_o     = access_cpu ? tl_out_d_size_o   : 3'd0;
+      assign tl_in_d_source_o   = access_cpu ? tl_out_d_source_o : 4'd0;
+      assign tl_in_d_sink_o     = access_cpu ? tl_out_d_sink_o   : 1'b0;
+      assign tl_in_d_denied_o   = access_cpu ? tl_out_d_denied_o : 1'b0;
+      assign tl_in_d_data_o     = access_cpu ? tl_out_d_data_o   : {XLEN{1'b0}};
+      assign tl_in_d_corrupt_o  = access_cpu ? tl_out_d_corrupt_o : 1'b0;
+      assign tl_in_d_valid_o    = access_cpu ? tl_out_d_valid_o  : 1'b0;
+
+      assign tl_mam_a_ready_i   = ~access_cpu ? tl_out_a_ready_o  : 1'b0;
+      assign tl_mam_d_opcode_i  = ~access_cpu ? tl_out_d_opcode_o : 3'd0;
+      assign tl_mam_d_param_i   = ~access_cpu ? tl_out_d_param_o  : 2'd0;
+      assign tl_mam_d_size_i    = ~access_cpu ? tl_out_d_size_o   : 3'd0;
+      assign tl_mam_d_source_i  = ~access_cpu ? tl_out_d_source_o : 4'd0;
+      assign tl_mam_d_sink_i    = ~access_cpu ? tl_out_d_sink_o   : 1'b0;
+      assign tl_mam_d_denied_i  = ~access_cpu ? tl_out_d_denied_o : 1'b0;
+      assign tl_mam_d_data_i    = ~access_cpu ? tl_out_d_data_o   : {XLEN{1'b0}};
+      assign tl_mam_d_corrupt_i = ~access_cpu ? tl_out_d_corrupt_o : 1'b0;
+      assign tl_mam_d_valid_i   = ~access_cpu ? tl_out_d_valid_o  : 1'b0;
+    end else begin : gen_bypass
+      assign tl_out_a_opcode_i  = tl_in_a_opcode_i;
+      assign tl_out_a_param_i   = tl_in_a_param_i;
+      assign tl_out_a_size_i    = tl_in_a_size_i;
+      assign tl_out_a_source_i  = tl_in_a_source_i;
+      assign tl_out_a_address_i = tl_in_a_address_i;
+      assign tl_out_a_mask_i    = tl_in_a_mask_i;
+      assign tl_out_a_data_i    = tl_in_a_data_i;
+      assign tl_out_a_corrupt_i = tl_in_a_corrupt_i;
+      assign tl_out_a_valid_i   = tl_in_a_valid_i;
+      assign tl_out_d_ready_i   = tl_in_d_ready_i;
+
+      assign tl_in_a_ready_o    = tl_out_a_ready_o;
+      assign tl_in_d_opcode_o   = tl_out_d_opcode_o;
+      assign tl_in_d_param_o    = tl_out_d_param_o;
+      assign tl_in_d_size_o     = tl_out_d_size_o;
+      assign tl_in_d_source_o   = tl_out_d_source_o;
+      assign tl_in_d_sink_o     = tl_out_d_sink_o;
+      assign tl_in_d_denied_o   = tl_out_d_denied_o;
+      assign tl_in_d_data_o     = tl_out_d_data_o;
+      assign tl_in_d_corrupt_o  = tl_out_d_corrupt_o;
+      assign tl_in_d_valid_o    = tl_out_d_valid_o;
+
+      assign tl_mam_a_ready_i   = 1'b0;
+      assign tl_mam_d_opcode_i  = 3'd0;
+      assign tl_mam_d_param_i   = 2'd0;
+      assign tl_mam_d_size_i    = 3'd0;
+      assign tl_mam_d_source_i  = 4'd0;
+      assign tl_mam_d_sink_i    = 1'b0;
+      assign tl_mam_d_denied_i  = 1'b0;
+      assign tl_mam_d_data_i    = {XLEN{1'b0}};
+      assign tl_mam_d_corrupt_i = 1'b0;
+      assign tl_mam_d_valid_i   = 1'b0;
     end
-
-    always @(*) begin
-      grant_access_cpu   = 1'b0;
-      grant_access_mam   = 1'b0;
-      fsm_arb_state_next = STATE_ARB_IDLE;
-
-      case (fsm_arb_state)
-        STATE_ARB_IDLE: begin
-          if (biu_mam_hmastlock_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else if (biu_in_hmastlock_i == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_CPU;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-
-        STATE_ARB_ACCESS_MAM: begin
-          grant_access_mam = 1'b1;
-
-          if (biu_mam_hmastlock_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-        // CPU may finish cycle before switching to MAM. May need changes if instant MAM access required
-        STATE_ARB_ACCESS_CPU: begin
-          grant_access_cpu = 1'b1;
-          if (biu_in_hmastlock_i == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_CPU;
-          end else if (biu_mam_hmastlock_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-      endcase
-    end
-
-    // MUX of signals TO the memory
-    assign biu_out_hsel_i      = access_cpu ? biu_in_hsel_i : biu_mam_hsel_o;
-    assign biu_out_haddr_i     = access_cpu ? biu_in_haddr_i : biu_mam_haddr_o;
-    assign biu_out_hwdata_i    = access_cpu ? biu_in_hwdata_i : biu_mam_hwdata_o;
-    assign biu_out_hwrite_i    = access_cpu ? biu_in_hwrite_i : biu_mam_hwrite_o;
-    assign biu_out_hburst_i    = access_cpu ? biu_in_hburst_i : biu_mam_hburst_o;
-    assign biu_out_hprot_i     = access_cpu ? biu_in_hprot_i : biu_mam_hprot_o;
-    assign biu_out_htrans_i    = access_cpu ? biu_in_htrans_i : biu_mam_htrans_o;
-    assign biu_out_hmastlock_i = access_cpu ? biu_in_hmastlock_i : biu_mam_hmastlock_o;
-
-    // MUX of signals FROM the memory
-    assign biu_in_hrdata_o     = access_cpu ? biu_out_hrdata_o : {XLEN{1'b0}};
-    assign biu_in_hready_o     = access_cpu ? biu_out_hready_o : 1'b0;
-    assign biu_in_hresp_o      = access_cpu ? biu_out_hresp_o : 1'b0;
-
-    assign biu_mam_hrdata_i    = ~access_cpu ? biu_out_hrdata_o : {XLEN{1'b0}};
-    assign biu_mam_hready_i    = ~access_cpu ? biu_out_hready_o : 1'b0;
-    assign biu_mam_hresp_i     = ~access_cpu ? biu_out_hresp_o : 1'b0;
-  end else begin
-    assign biu_out_hsel_i      = biu_in_hsel_i;
-    assign biu_out_haddr_i     = biu_in_haddr_i;
-    assign biu_out_hwdata_i    = biu_in_hwdata_i;
-    assign biu_out_htrans_i    = biu_in_htrans_i;
-    assign biu_out_hburst_i    = biu_in_hburst_i;
-    assign biu_out_hprot_i     = biu_in_hprot_i;
-    assign biu_out_hwrite_i    = biu_in_hwrite_i;
-    assign biu_out_hmastlock_i = biu_in_hmastlock_i;
-
-    assign biu_in_hrdata_o     = biu_out_hrdata_o;
-    assign biu_in_hready_o     = biu_out_hready_o;
-    assign biu_in_hresp_o      = biu_out_hresp_o;
-  end
+  endgenerate
 endmodule

@@ -10,11 +10,9 @@
 --                                                                            --
 --                                                                            --
 --              MPSoC-RISCV CPU                                               --
---              Degub Interface                                               --
---              AMBA4 AHB-Lite Bus Interface                                  --
+--              Debug on Chip Interface                                       --
 --                                                                            --
 --------------------------------------------------------------------------------
-
 -- Copyright (c) 2018-2019 by the author(s)
 --
 -- Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -37,118 +35,98 @@
 --
 --------------------------------------------------------------------------------
 -- Author(s):
+--   Stefan Wallentowitz <stefan@wallentowitz.de>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
-use work.peripheral_dbg_pu_pkg.all;
-use work.peripheral_dbg_soc_pkg.all;
+use work.peripheral_dbg_soc_dii_channel.all;
 
 entity peripheral_dbg_soc_ring_router_gateway_demux is
   generic (
-    XLEN : integer := 64
-    );
+    SUBNET_BITS  : integer := 6;
+    LOCAL_SUBNET : integer := 0
+  );
   port (
-    clk : in std_logic;
-    rst : in std_logic;
-
-    id : in std_logic_vector(XLEN-1 downto 0);
-
-    in_ring_data  : in  std_logic_vector(XLEN-1 downto 0);
-    in_ring_last  : in  std_logic;
-    in_ring_valid : in  std_logic;
-    in_ring_ready : out std_logic;
-
-    out_local_data  : out std_logic_vector(XLEN-1 downto 0);
-    out_local_last  : out std_logic;
-    out_local_valid : out std_logic;
+    clk             : in  std_logic;
+    rst             : in  std_logic;
+    id              : in  std_logic_vector(15 downto 0);
+    in_ring         : in  dii_flit;
+    in_ring_ready   : out std_logic;
+    out_local       : out dii_flit;
     out_local_ready : in  std_logic;
-
-    out_ext_data  : out std_logic_vector(XLEN-1 downto 0);
-    out_ext_last  : out std_logic;
-    out_ext_valid : out std_logic;
-    out_ext_ready : in  std_logic;
-
-    out_ring_data  : out std_logic_vector(XLEN-1 downto 0);
-    out_ring_last  : out std_logic;
-    out_ring_valid : out std_logic;
-    out_ring_ready : in  std_logic
-    );
-end peripheral_dbg_soc_ring_router_gateway_demux;
+    out_ext         : out dii_flit;
+    out_ext_ready   : in  std_logic;
+    out_ring        : out dii_flit;
+    out_ring_ready  : in  std_logic
+  );
+end entity peripheral_dbg_soc_ring_router_gateway_demux;
 
 architecture rtl of peripheral_dbg_soc_ring_router_gateway_demux is
-  ------------------------------------------------------------------------------
-  -- Variables
-  ------------------------------------------------------------------------------
-  signal worm       : std_logic;
-  signal worm_local : std_logic;
-  signal worm_ext   : std_logic;
 
-  signal is_local : std_logic;
-  signal is_ext   : std_logic;
-
+  type state_t is (STATE_IDLE, STATE_LOCAL, STATE_EXT, STATE_RING);
+  signal state        : state_t;
+  signal is_ext       : std_logic;
+  signal is_local     : std_logic;
   signal switch_local : std_logic;
   signal switch_ext   : std_logic;
-
-  signal ring_ready : std_logic;
+  signal switch_ring  : std_logic;
+  signal rdy_int      : std_logic;
 
 begin
-  ------------------------------------------------------------------------------
-  -- Module Body
-  ------------------------------------------------------------------------------
-  out_local_data <= in_ring_data;
-  out_local_last <= in_ring_last;
-  out_ext_data   <= in_ring_data;
-  out_ext_last   <= in_ring_last;
-  out_ring_data  <= in_ring_data;
-  out_ring_last  <= in_ring_last;
 
-  is_local <= to_stdlogic(in_ring_data = id);
-  is_ext   <= to_stdlogic(in_ring_data /= std_logic_vector(to_unsigned(LOCAL_SUBNET, XLEN)));
+  is_ext   <= '1' when (unsigned(in_ring.data(15 downto 16 - SUBNET_BITS)) /= to_unsigned(LOCAL_SUBNET, SUBNET_BITS)) else '0';
+  is_local <= '1' when (in_ring.data = id and is_ext = '0') else '0';
 
-  processing_0 : process (clk)
+  switch_ext   <= '1' when ((state = STATE_IDLE and in_ring.valid = '1' and is_ext = '1') or state = STATE_EXT) else '0';
+  switch_local <= '1' when ((state = STATE_IDLE and in_ring.valid = '1' and is_local = '1') or state = STATE_LOCAL) else '0';
+  switch_ring  <= '1' when ((state = STATE_IDLE and in_ring.valid = '1' and is_ext = '0' and is_local = '0') or state = STATE_RING) else '0';
+
+  p_comb : process (switch_ext, switch_local, switch_ring, in_ring, out_ext_ready, out_local_ready, out_ring_ready)
   begin
-    if (rising_edge(clk)) then
+    out_ext   <= DII_FLIT_ZERO;
+    out_local <= DII_FLIT_ZERO;
+    out_ring  <= DII_FLIT_ZERO;
+    rdy_int   <= '0';
+    if (switch_ext = '1') then
+      out_ext <= in_ring;
+      rdy_int <= out_ext_ready;
+    elsif (switch_local = '1') then
+      out_local <= in_ring;
+      rdy_int   <= out_local_ready;
+    elsif (switch_ring = '1') then
+      out_ring <= in_ring;
+      rdy_int  <= out_ring_ready;
+    end if;
+  end process;
+
+  in_ring_ready <= rdy_int;
+
+  p_seq : process (clk)
+  begin
+    if rising_edge(clk) then
       if (rst = '1') then
-        worm       <= '0';
-        worm_local <= 'X';
-        worm_ext   <= 'X';
-      elsif (worm = '0') then
-        worm_local <= is_local;
-        worm_ext   <= is_ext;
-        if (ring_ready = '1' and in_ring_valid = '1' and in_ring_last = '0') then
-          worm <= '1';
-        end if;
-      elsif (ring_ready = '1' and in_ring_valid = '1' and in_ring_last = '1') then
-        worm <= '0';
+        state <= STATE_IDLE;
+      else
+        case state is
+          when STATE_IDLE =>
+            if (in_ring.valid = '1' and rdy_int = '1' and in_ring.last = '0') then
+              if (is_ext = '1') then
+                state <= STATE_EXT;
+              elsif (is_local = '1') then
+                state <= STATE_LOCAL;
+              else
+                state <= STATE_RING;
+              end if;
+            end if;
+          when STATE_EXT | STATE_LOCAL | STATE_RING =>
+            if (in_ring.valid = '1' and rdy_int = '1' and in_ring.last = '1') then
+              state <= STATE_IDLE;
+            end if;
+        end case;
       end if;
     end if;
   end process;
-  switch_local <= worm_local
-                  when worm = '1' else is_local;
-  switch_ext <= worm_ext
-                when worm = '1' else is_ext;
 
-  processing_1 : process (switch_local, switch_ext)
-  begin
-    out_local_valid <= '0';
-    out_ext_valid   <= '0';
-    out_ring_valid  <= '0';
-    ring_ready      <= '0';
-
-    if (switch_local = '1') then
-      out_local_valid <= in_ring_valid;
-      ring_ready      <= out_local_ready;
-    elsif (switch_ext = '1') then
-      out_ext_valid <= in_ring_valid;
-      ring_ready    <= out_ext_ready;
-    else
-      out_ring_valid <= in_ring_valid;
-      ring_ready     <= out_ring_ready;
-    end if;
-  end process;
-
-  in_ring_ready <= ring_ready;
-end rtl;
+end architecture rtl;

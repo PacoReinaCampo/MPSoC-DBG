@@ -38,183 +38,116 @@
 //   Philipp Wagner <philipp.wagner@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import soc_optimsoc_functions::*;
-
 module peripheral_dbg_soc_mam_adapter_apb4 #(
-  // address width
-  parameter PLEN = 32,
-
-  // data width
-  parameter XLEN = 32,
-
-  parameter USE_DEBUG = 1,
-
-  // byte select width
-  localparam SW = (XLEN == 32) ? 4 : (XLEN == 16) ? 2 : (XLEN == 8) ? 1 : 'hx,
-
-  // +--------------+--------------+
-  // | word address | byte in word |
-  // +--------------+--------------+
-  //     WORD_AW         BYTE_AW
-  //        +---- PLEN ----+
-
-  localparam BYTE_AW = SW >> 1,
-  localparam WORD_AW = PLEN - BYTE_AW
+  parameter  PLEN      = 32,
+  parameter  XLEN      = 32,
+  parameter  USE_DEBUG = 1,
+  localparam SW        = XLEN / 8
 ) (
-  // AHB4 SLAVE interface: input side (to the CPU etc.)
-  input            apb4_in_hsel_i,
-  input [PLEN-1:0] apb4_in_haddr_i,
-  input [XLEN-1:0] apb4_in_hwdata_i,
-  input            apb4_in_hwrite_i,
-  input [     2:0] apb4_in_hsize_i,
-  input [     2:0] apb4_in_hburst_i,
-  input [SW  -1:0] apb4_in_hprot_i,
-  input [     1:0] apb4_in_htrans_i,
-  input            apb4_in_hmastlock_i,
+  // APB4 SLAVE interface: input side (from CPU)
+  input             apb4_in_clk_i,
+  input             apb4_in_rst_i,
+  input             apb4_in_psel_i,
+  input             apb4_in_penable_i,
+  input  [PLEN-1:0] apb4_in_paddr_i,
+  input             apb4_in_pwrite_i,
+  input  [XLEN-1:0] apb4_in_pwdata_i,
+  input  [SW  -1:0] apb4_in_pstrb_i,
+  input  [     2:0] apb4_in_pprot_i,
+  output [XLEN-1:0] apb4_in_prdata_o,
+  output            apb4_in_pready_o,
+  output            apb4_in_pslverr_o,
 
-  output [XLEN-1:0] apb4_in_hrdata_o,
-  output            apb4_in_hready_o,
-  output            apb4_in_hresp_o,
+  // APB4 MASTER interface: output side (to memory)
+  output            apb4_out_clk_i,
+  output            apb4_out_rst_i,
+  output            apb4_out_psel_i,
+  output            apb4_out_penable_i,
+  output [PLEN-1:0] apb4_out_paddr_i,
+  output            apb4_out_pwrite_i,
+  output [XLEN-1:0] apb4_out_pwdata_i,
+  output [SW  -1:0] apb4_out_pstrb_i,
+  output [     2:0] apb4_out_pprot_i,
+  input  [XLEN-1:0] apb4_out_prdata_o,
+  input             apb4_out_pready_o,
+  input             apb4_out_pslverr_o,
 
-  input apb4_in_clk_i,
-  input apb4_in_rst_i,
-
-  // AHB4 SLAVE interface: output side (to the memory)
-  output            apb4_out_hsel_i,
-  output [PLEN-1:0] apb4_out_haddr_i,
-  output [XLEN-1:0] apb4_out_hwdata_i,
-  output            apb4_out_hwrite_i,
-  output [     2:0] apb4_out_hsize_i,
-  output [     2:0] apb4_out_hburst_i,
-  output [SW  -1:0] apb4_out_hprot_i,
-  output [     1:0] apb4_out_htrans_i,
-  output            apb4_out_hmastlock_i,
-
-  input [XLEN-1:0] apb4_out_hrdata_o,
-  input            apb4_out_hready_o,
-  input            apb4_out_hresp_o,
-
-  output apb4_out_clk_i,
-  output apb4_out_rst_i,
-
-  // MAM AHB4 MASTER interface (incoming)
-  input            apb4_mam_hsel_o,
-  input [PLEN-1:0] apb4_mam_haddr_o,
-  input [XLEN-1:0] apb4_mam_hwdata_o,
-  input            apb4_mam_hwrite_o,
-  input [     2:0] apb4_mam_hsize_o,
-  input [     2:0] apb4_mam_hburst_o,
-  input [SW  -1:0] apb4_mam_hprot_o,
-  input [     1:0] apb4_mam_htrans_o,
-  input            apb4_mam_hmastlock_o,
-
-  output [XLEN-1:0] apb4_mam_hrdata_i,
-  output            apb4_mam_hready_i,
-  output            apb4_mam_hresp_i
+  // MAM APB4 MASTER interface (incoming)
+  input             apb4_mam_psel_o,
+  input             apb4_mam_penable_o,
+  input  [PLEN-1:0] apb4_mam_paddr_o,
+  input             apb4_mam_pwrite_o,
+  input  [XLEN-1:0] apb4_mam_pwdata_o,
+  input  [SW  -1:0] apb4_mam_pstrb_o,
+  input  [     2:0] apb4_mam_pprot_o,
+  output [XLEN-1:0] apb4_mam_prdata_i,
+  output            apb4_mam_pready_i,
+  output            apb4_mam_pslverr_i
 );
 
-  // we use a common clock for all this module!
   assign apb4_out_clk_i = apb4_in_clk_i;
   assign apb4_out_rst_i = apb4_in_rst_i;
 
-  if (USE_DEBUG == 1) begin
+  generate
+    if (USE_DEBUG == 1) begin : gen_dbg
+      localparam [1:0] STATE_IDLE = 2'd0;
+      localparam [1:0] STATE_MAM  = 2'd1;
+      localparam [1:0] STATE_CPU  = 2'd2;
 
-    localparam STATE_ARB_WIDTH = 2;
-    localparam STATE_ARB_IDLE = 0;
-    localparam STATE_ARB_ACCESS_MAM = 1;
-    localparam STATE_ARB_ACCESS_CPU = 2;
+      reg [1:0] arb_state;
+      wire access_cpu = (arb_state == STATE_CPU) || ((arb_state == STATE_IDLE) && !apb4_mam_psel_o);
 
-    reg [STATE_ARB_WIDTH-1:0] fsm_arb_state;
-    reg [STATE_ARB_WIDTH-1:0] fsm_arb_state_next;
-
-    reg                       grant_access_cpu;
-    reg                       grant_access_mam;
-    reg                       access_cpu;
-
-    // arbiter FSM: MAM has higher priority than CPU
-    always @(posedge apb4_in_clk_i) begin
-      if (apb4_in_rst_i) begin
-        fsm_arb_state <= STATE_ARB_IDLE;
-      end else begin
-        fsm_arb_state <= fsm_arb_state_next;
-
-        if (grant_access_cpu) begin
-          access_cpu <= 1'b1;
-        end else if (grant_access_mam) begin
-          access_cpu <= 1'b0;
+      always @(posedge apb4_in_clk_i) begin
+        if (apb4_in_rst_i) begin
+          arb_state <= STATE_IDLE;
+        end else begin
+          case (arb_state)
+            STATE_IDLE: begin
+              if (apb4_mam_psel_o)     arb_state <= STATE_MAM;
+              else if (apb4_in_psel_i) arb_state <= STATE_CPU;
+            end
+            STATE_MAM: begin
+              if (!apb4_mam_psel_o) arb_state <= apb4_in_psel_i ? STATE_CPU : STATE_IDLE;
+            end
+            STATE_CPU: begin
+              if (!apb4_in_psel_i) arb_state <= apb4_mam_psel_o ? STATE_MAM : STATE_IDLE;
+            end
+            default: arb_state <= STATE_IDLE;
+          endcase
         end
       end
+
+      assign apb4_out_psel_i    = access_cpu ? apb4_in_psel_i    : apb4_mam_psel_o;
+      assign apb4_out_penable_i = access_cpu ? apb4_in_penable_i : apb4_mam_penable_o;
+      assign apb4_out_paddr_i   = access_cpu ? apb4_in_paddr_i   : apb4_mam_paddr_o;
+      assign apb4_out_pwrite_i  = access_cpu ? apb4_in_pwrite_i  : apb4_mam_pwrite_o;
+      assign apb4_out_pwdata_i  = access_cpu ? apb4_in_pwdata_i  : apb4_mam_pwdata_o;
+      assign apb4_out_pstrb_i   = access_cpu ? apb4_in_pstrb_i   : apb4_mam_pstrb_o;
+      assign apb4_out_pprot_i   = access_cpu ? apb4_in_pprot_i   : apb4_mam_pprot_o;
+
+      assign apb4_in_prdata_o   = access_cpu ? apb4_out_prdata_o  : {XLEN{1'b0}};
+      assign apb4_in_pready_o   = access_cpu ? apb4_out_pready_o  : 1'b0;
+      assign apb4_in_pslverr_o  = access_cpu ? apb4_out_pslverr_o : 1'b0;
+
+      assign apb4_mam_prdata_i  = ~access_cpu ? apb4_out_prdata_o  : {XLEN{1'b0}};
+      assign apb4_mam_pready_i  = ~access_cpu ? apb4_out_pready_o  : 1'b0;
+      assign apb4_mam_pslverr_i = ~access_cpu ? apb4_out_pslverr_o : 1'b0;
+    end else begin : gen_bypass
+      assign apb4_out_psel_i    = apb4_in_psel_i;
+      assign apb4_out_penable_i = apb4_in_penable_i;
+      assign apb4_out_paddr_i   = apb4_in_paddr_i;
+      assign apb4_out_pwrite_i  = apb4_in_pwrite_i;
+      assign apb4_out_pwdata_i  = apb4_in_pwdata_i;
+      assign apb4_out_pstrb_i   = apb4_in_pstrb_i;
+      assign apb4_out_pprot_i   = apb4_in_pprot_i;
+
+      assign apb4_in_prdata_o   = apb4_out_prdata_o;
+      assign apb4_in_pready_o   = apb4_out_pready_o;
+      assign apb4_in_pslverr_o  = apb4_out_pslverr_o;
+
+      assign apb4_mam_prdata_i  = {XLEN{1'b0}};
+      assign apb4_mam_pready_i  = 1'b0;
+      assign apb4_mam_pslverr_i = 1'b0;
     end
-
-    always @(*) begin
-      grant_access_cpu   = 1'b0;
-      grant_access_mam   = 1'b0;
-      fsm_arb_state_next = STATE_ARB_IDLE;
-
-      case (fsm_arb_state)
-        STATE_ARB_IDLE: begin
-          if (apb4_mam_hmastlock_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else if (apb4_in_hmastlock_i == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_CPU;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-
-        STATE_ARB_ACCESS_MAM: begin
-          grant_access_mam = 1'b1;
-
-          if (apb4_mam_hmastlock_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-        // CPU may finish cycle before switching to MAM. May need changes if instant MAM access required
-        STATE_ARB_ACCESS_CPU: begin
-          grant_access_cpu = 1'b1;
-          if (apb4_in_hmastlock_i == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_CPU;
-          end else if (apb4_mam_hmastlock_o == 1'b1) begin
-            fsm_arb_state_next = STATE_ARB_ACCESS_MAM;
-          end else begin
-            fsm_arb_state_next = STATE_ARB_IDLE;
-          end
-        end
-      endcase
-    end
-
-    // MUX of signals TO the memory
-    assign apb4_out_hsel_i      = access_cpu ? apb4_in_hsel_i : apb4_mam_hsel_o;
-    assign apb4_out_haddr_i     = access_cpu ? apb4_in_haddr_i : apb4_mam_haddr_o;
-    assign apb4_out_hwdata_i    = access_cpu ? apb4_in_hwdata_i : apb4_mam_hwdata_o;
-    assign apb4_out_hwrite_i    = access_cpu ? apb4_in_hwrite_i : apb4_mam_hwrite_o;
-    assign apb4_out_hburst_i    = access_cpu ? apb4_in_hburst_i : apb4_mam_hburst_o;
-    assign apb4_out_hprot_i     = access_cpu ? apb4_in_hprot_i : apb4_mam_hprot_o;
-    assign apb4_out_htrans_i    = access_cpu ? apb4_in_htrans_i : apb4_mam_htrans_o;
-    assign apb4_out_hmastlock_i = access_cpu ? apb4_in_hmastlock_i : apb4_mam_hmastlock_o;
-
-    // MUX of signals FROM the memory
-    assign apb4_in_hrdata_o     = access_cpu ? apb4_out_hrdata_o : {XLEN{1'b0}};
-    assign apb4_in_hready_o     = access_cpu ? apb4_out_hready_o : 1'b0;
-    assign apb4_in_hresp_o      = access_cpu ? apb4_out_hresp_o : 1'b0;
-
-    assign apb4_mam_hrdata_i    = ~access_cpu ? apb4_out_hrdata_o : {XLEN{1'b0}};
-    assign apb4_mam_hready_i    = ~access_cpu ? apb4_out_hready_o : 1'b0;
-    assign apb4_mam_hresp_i     = ~access_cpu ? apb4_out_hresp_o : 1'b0;
-  end else begin
-    assign apb4_out_hsel_i      = apb4_in_hsel_i;
-    assign apb4_out_haddr_i     = apb4_in_haddr_i;
-    assign apb4_out_hwdata_i    = apb4_in_hwdata_i;
-    assign apb4_out_htrans_i    = apb4_in_htrans_i;
-    assign apb4_out_hburst_i    = apb4_in_hburst_i;
-    assign apb4_out_hprot_i     = apb4_in_hprot_i;
-    assign apb4_out_hwrite_i    = apb4_in_hwrite_i;
-    assign apb4_out_hmastlock_i = apb4_in_hmastlock_i;
-
-    assign apb4_in_hrdata_o     = apb4_out_hrdata_o;
-    assign apb4_in_hready_o     = apb4_out_hready_o;
-    assign apb4_in_hresp_o      = apb4_out_hresp_o;
-  end
+  endgenerate
 endmodule

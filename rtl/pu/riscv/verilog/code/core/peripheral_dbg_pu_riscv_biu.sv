@@ -52,9 +52,9 @@ module peripheral_dbg_pu_riscv_biu #(
   input  logic                      tck_i,
   input  logic                      tlr_i,
   input  logic [               3:0] cpu_select_i,
-  input  logic [CPU_ADDR_WIDTH-1:0] data_i,        // Assume short words are in UPPER order bits!
+  input  logic [CPU_DATA_WIDTH-1:0] data_i,        // Assume short words are in UPPER order bits!
   output logic [CPU_DATA_WIDTH-1:0] data_o,
-  input  logic [CPU_DATA_WIDTH-1:0] addr_i,
+  input  logic [CPU_ADDR_WIDTH-1:0] addr_i,
   input  logic                      strobe_i,
   input  logic                      rd_wrn_i,
   output logic                      rdy_o,
@@ -119,7 +119,7 @@ module peripheral_dbg_pu_riscv_biu #(
   // Body
   //////////////////////////////////////////////////////////////////////////////
 
-  assign valid_selection = (cpu_select_i < X * Y * Z * CORES_PER_TILE) ? 1'b1 : 1'b0;
+  assign valid_selection = ({28'd0, cpu_select_i} < (X * Y * Z * CORES_PER_TILE)) ? 1'b1 : 1'b0;
 
   //////////////////////////////////////////////////////
   // TCK clock domain
@@ -129,8 +129,8 @@ module peripheral_dbg_pu_riscv_biu #(
   // Latch input data on 'start' strobe, if ready.
   always @(posedge tck_i or posedge tlr_i) begin
     if (tlr_i) begin
-      addr_reg    <= 32'h0;
-      data_in_reg <= 32'h0;
+      addr_reg    <= '0;
+      data_in_reg <= '0;
       wr_reg      <= 1'b0;
     end else begin
       if (strobe_i && rdy_o) begin
@@ -177,20 +177,20 @@ module peripheral_dbg_pu_riscv_biu #(
   assign data_o = data_out_reg;
 
   generate
-    for (i = 0; i < X; i = i + 1) begin
-      for (j = 0; j < Y; j = j + 1) begin
-        for (k = 0; k < Z; k = k + 1) begin
-          for (t = 0; t < CORES_PER_TILE; t = t + 1) begin
+    for (i = 0; i < X; i = i + 1) begin : gen_out_x
+      for (j = 0; j < Y; j = j + 1) begin : gen_out_y
+        for (k = 0; k < Z; k = k + 1) begin : gen_out_z
+          for (t = 0; t < CORES_PER_TILE; t = t + 1) begin : gen_out_t
             always @(*) begin
-              if (cpu_select_i == i * j * k * t) begin
+              if ({28'd0, cpu_select_i} == (((i * Y + j) * Z + k) * CORES_PER_TILE + t)) begin
                 cpu_data_o[i][j][k][t] = data_in_reg;
                 cpu_we_o[i][j][k][t]   = wr_reg;
                 cpu_addr_o[i][j][k][t] = addr_reg;
                 cpu_stb_o[i][j][k][t]  = cpu_stb_int;
               end else begin
-                cpu_data_o[i][j][k][t] = 'h0;
+                cpu_data_o[i][j][k][t] = '0;
                 cpu_we_o[i][j][k][t]   = 1'b0;
-                cpu_addr_o[i][j][k][t] = 'h0;
+                cpu_addr_o[i][j][k][t] = '0;
                 cpu_stb_o[i][j][k][t]  = 1'b0;
               end
             end
@@ -200,24 +200,23 @@ module peripheral_dbg_pu_riscv_biu #(
     end
   endgenerate
 
-  generate
-    for (i = 0; i < X; i = i + 1) begin
-      for (j = 0; j < Y; j = j + 1) begin
-        for (k = 0; k < Z; k = k + 1) begin
-          for (t = 0; t < CORES_PER_TILE; t = t + 1) begin
-            always @(*) begin
-              cpu_data_int = 'h0;
-              cpu_ack_int  = 1'b0;
-              if (cpu_select_i == i * j * k * t) begin
-                cpu_data_int = cpu_data_i[i][j][k][t];
-                cpu_ack_int  = cpu_ack_i[i][j][k][t];
-              end
+  always @(*) begin : proc_cpu_in_mux
+    integer ix, iy, iz, it;
+    cpu_data_int = '0;
+    cpu_ack_int  = 1'b0;
+    for (ix = 0; ix < X; ix = ix + 1) begin
+      for (iy = 0; iy < Y; iy = iy + 1) begin
+        for (iz = 0; iz < Z; iz = iz + 1) begin
+          for (it = 0; it < CORES_PER_TILE; it = it + 1) begin
+            if ({28'd0, cpu_select_i} == (((ix * Y + iy) * Z + iz) * CORES_PER_TILE + it)) begin
+              cpu_data_int = cpu_data_i[ix][iy][iz][it];
+              cpu_ack_int  = cpu_ack_i[ix][iy][iz][it];
             end
           end
         end
       end
     end
-  endgenerate
+  end
 
   // CPU clock domain
 
@@ -239,7 +238,7 @@ module peripheral_dbg_pu_riscv_biu #(
   // CPU->dbg data register
   always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin
     if (~cpu_rstn_i) begin
-      data_out_reg <= 32'h0;
+      data_out_reg <= '0;
     end else if (data_o_en) begin
       data_out_reg <= cpu_data_int;
     end
@@ -266,27 +265,27 @@ module peripheral_dbg_pu_riscv_biu #(
   end
 
   // Determination of next state (combinatorial)
-  always @(cpu_fsm_state or start_toggle or cpu_ack_int) begin
+  always @(*) begin
     case (cpu_fsm_state)
       STATE_IDLE: begin
         if (start_toggle && !cpu_ack_int) begin
-          next_fsm_state <= STATE_TRANSFER;  // Don't go to next state for 1-cycle transfer
+          next_fsm_state = STATE_TRANSFER;  // Don't go to next state for 1-cycle transfer
         end else begin
-          next_fsm_state <= STATE_IDLE;
+          next_fsm_state = STATE_IDLE;
         end
       end
       STATE_TRANSFER: begin
         if (cpu_ack_int) begin
-          next_fsm_state <= STATE_IDLE;
+          next_fsm_state = STATE_IDLE;
         end else begin
-          next_fsm_state <= STATE_TRANSFER;
+          next_fsm_state = STATE_TRANSFER;
         end
       end
     endcase
   end
 
   // Outputs of state machine (combinatorial)
-  always @(cpu_fsm_state or start_toggle or cpu_ack_int or wr_reg) begin
+  always @(*) begin
     rdy_sync_en = 1'b0;
     data_o_en   = 1'b0;
     cpu_stb_int = 1'b0;
@@ -296,8 +295,9 @@ module peripheral_dbg_pu_riscv_biu #(
           cpu_stb_int = 1'b1;
           if (cpu_ack_int) begin
             rdy_sync_en = 1'b1;
-          end else if (cpu_ack_int && !wr_reg) begin  // latch read data
-            data_o_en = 1'b1;
+            if (!wr_reg) begin  // latch read data
+              data_o_en = 1'b1;
+            end
           end
         end
       end

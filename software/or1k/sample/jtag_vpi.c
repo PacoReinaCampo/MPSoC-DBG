@@ -29,11 +29,13 @@ int connfd = 0;
 int init_jtag_server(int port) {
   struct sockaddr_in serv_addr;
   int flags;
+  int opt = 1;
 
   printf("Listening on port %d\n", port);
 
   listenfd = socket(AF_INET, SOCK_STREAM, 0);
-  memset(&serv_addr, '0', sizeof(serv_addr));
+  setsockopt(listenfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+  memset(&serv_addr, 0, sizeof(serv_addr));
 
   serv_addr.sin_family = AF_INET;
   serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);

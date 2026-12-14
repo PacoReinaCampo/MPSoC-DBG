@@ -1,0 +1,293 @@
+--------------------------------------------------------------------------------
+--                                            __ _      _     _               --
+--                                           / _(_)    | |   | |              --
+--                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |              --
+--               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |              --
+--              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |              --
+--               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|              --
+--                  | |                                                       --
+--                  |_|                                                       --
+--                                                                            --
+--                                                                            --
+--              MPSoC-RISCV CPU                                               --
+--              Debug Interface                                               --
+--              SoC OpenSoCDebug                                              --
+--              BackBone Bus Interface                                        --
+--                                                                            --
+--------------------------------------------------------------------------------
+-- Copyright (c) 2018-2025 by the author(s)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+--
+--------------------------------------------------------------------------------
+-- Author(s):
+--   Paco Reina Campo <pacoreinacampo@queenfield.tech>
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.peripheral_dbg_soc_dii_channel.all;
+
+package peripheral_procedures_model_pkg is
+
+  type word2_t is array (0 to 1) of std_logic_vector(31 downto 0);
+
+  procedure dii_send_flit(
+    signal clk_s   : in  std_logic;
+    signal flit_o  : out dii_flit;
+    signal rdy_i   : in  std_logic;
+    constant d_val : in  std_logic_vector(15 downto 0);
+    constant l_val : in  std_logic
+  );
+
+  procedure dii_recv_flit(
+    signal clk_s   : in  std_logic;
+    signal flit_i  : in  dii_flit;
+    signal rdy_o   : out std_logic;
+    variable d_val : out std_logic_vector(15 downto 0);
+    variable l_val : out std_logic
+  );
+
+  procedure dii_reg_read16(
+    signal clk_s     : in  std_logic;
+    signal flit_o    : out dii_flit;
+    signal in_rdy_i  : in  std_logic;
+    signal flit_i    : in  dii_flit;
+    signal out_rdy_o : out std_logic;
+    constant dest_id : in  std_logic_vector(15 downto 0);
+    constant reg_adr : in  std_logic_vector(15 downto 0);
+    variable rdata   : out std_logic_vector(15 downto 0)
+  );
+
+  procedure dii_mam_write(
+    signal clk_s     : in  std_logic;
+    signal flit_o    : out dii_flit;
+    signal in_rdy_i  : in  std_logic;
+    signal flit_i    : in  dii_flit;
+    signal out_rdy_o : out std_logic;
+    constant addr    : in  std_logic_vector(31 downto 0);
+    constant words   : in  word2_t;
+    constant nwords  : in  integer
+  );
+
+  procedure dii_mam_read(
+    signal clk_s     : in  std_logic;
+    signal flit_o    : out dii_flit;
+    signal in_rdy_i  : in  std_logic;
+    signal flit_i    : in  dii_flit;
+    signal out_rdy_o : out std_logic;
+    constant addr    : in  std_logic_vector(31 downto 0);
+    variable words   : out word2_t;
+    constant nwords  : in  integer
+  );
+
+  procedure check_word(constant lbl : in string; constant got_v : in std_logic_vector; constant exp_v : in std_logic_vector);
+end package peripheral_procedures_model_pkg;
+
+package body peripheral_procedures_model_pkg is
+
+  procedure dii_send_flit(
+    signal clk_s   : in  std_logic;
+    signal flit_o  : out dii_flit;
+    signal rdy_i   : in  std_logic;
+    constant d_val : in  std_logic_vector(15 downto 0);
+    constant l_val : in  std_logic
+  ) is
+    variable guard : integer := 0;
+  begin
+    wait until falling_edge(clk_s);
+    flit_o.data  <= d_val;
+    flit_o.last  <= l_val;
+    flit_o.valid <= '1';
+    wait until rising_edge(clk_s);
+    while rdy_i /= '1' and guard < 200 loop
+      wait until rising_edge(clk_s);
+      guard := guard + 1;
+    end loop;
+    assert rdy_i = '1' report "DII send timeout" severity failure;
+    wait until falling_edge(clk_s);
+    flit_o.valid <= '0';
+  end procedure;
+
+  procedure dii_recv_flit(
+    signal clk_s   : in  std_logic;
+    signal flit_i  : in  dii_flit;
+    signal rdy_o   : out std_logic;
+    variable d_val : out std_logic_vector(15 downto 0);
+    variable l_val : out std_logic
+  ) is
+    variable guard : integer := 0;
+  begin
+    wait until falling_edge(clk_s);
+    rdy_o <= '1';
+    wait until rising_edge(clk_s);
+    while flit_i.valid /= '1' and guard < 200 loop
+      wait until rising_edge(clk_s);
+      guard := guard + 1;
+    end loop;
+    assert flit_i.valid = '1' report "DII recv timeout" severity failure;
+    d_val := flit_i.data;
+    l_val := flit_i.last;
+    wait until falling_edge(clk_s);
+    rdy_o <= '0';
+  end procedure;
+
+  procedure dii_reg_read16(
+    signal clk_s     : in  std_logic;
+    signal flit_o    : out dii_flit;
+    signal in_rdy_i  : in  std_logic;
+    signal flit_i    : in  dii_flit;
+    signal out_rdy_o : out std_logic;
+    constant dest_id : in  std_logic_vector(15 downto 0);
+    constant reg_adr : in  std_logic_vector(15 downto 0);
+    variable rdata   : out std_logic_vector(15 downto 0)
+  ) is
+    variable t0, t1, t2 : std_logic_vector(15 downto 0);
+    variable l          : std_logic;
+  begin
+    dii_send_flit(clk_s, flit_o, in_rdy_i, dest_id, '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, reg_adr, '1');
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t0, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t1, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t2, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, rdata, l);
+  end procedure;
+
+  procedure dii_mam_write(
+    signal clk_s     : in  std_logic;
+    signal flit_o    : out dii_flit;
+    signal in_rdy_i  : in  std_logic;
+    signal flit_i    : in  dii_flit;
+    signal out_rdy_o : out std_logic;
+    constant addr    : in  std_logic_vector(31 downto 0);
+    constant words   : in  word2_t;
+    constant nwords  : in  integer
+  ) is
+    variable hdr        : std_logic_vector(15 downto 0);
+    variable t0, t1, t2 : std_logic_vector(15 downto 0);
+    variable l          : std_logic;
+  begin
+    if nwords > 1 then
+      hdr := X"E0" & std_logic_vector(to_unsigned(nwords, 8));
+    else
+      hdr := X"A00F";
+    end if;
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"0001", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"8000", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, hdr, '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(31 downto 16), '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(15 downto 0),  '0');
+    for w in 0 to nwords - 1 loop
+      dii_send_flit(clk_s, flit_o, in_rdy_i, words(w)(31 downto 16), '0');
+      if w = nwords - 1 then
+        dii_send_flit(clk_s, flit_o, in_rdy_i, words(w)(15 downto 0), '1');
+      else
+        dii_send_flit(clk_s, flit_o, in_rdy_i, words(w)(15 downto 0), '0');
+      end if;
+    end loop;
+    -- Receive 3-flit sync ACK
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t0, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t1, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t2, l);
+  end procedure;
+
+  procedure dii_mam_read(
+    signal clk_s     : in  std_logic;
+    signal flit_o    : out dii_flit;
+    signal in_rdy_i  : in  std_logic;
+    signal flit_i    : in  dii_flit;
+    signal out_rdy_o : out std_logic;
+    constant addr    : in  std_logic_vector(31 downto 0);
+    variable words   : out word2_t;
+    constant nwords  : in  integer
+  ) is
+    variable hdr        : std_logic_vector(15 downto 0);
+    variable t0, t1, t2 : std_logic_vector(15 downto 0);
+    variable hi, lo     : std_logic_vector(15 downto 0);
+    variable l          : std_logic;
+  begin
+    words := (others => (others => '0'));
+    if nwords > 1 then
+      hdr := X"40" & std_logic_vector(to_unsigned(nwords, 8));
+    else
+      hdr := X"0000";
+    end if;
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"0001", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, X"8000", '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, hdr, '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(31 downto 16), '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(15 downto 0),  '1');
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t0, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t1, l);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, t2, l);
+    for w in 0 to nwords - 1 loop
+      dii_recv_flit(clk_s, flit_i, out_rdy_o, hi, l);
+      dii_recv_flit(clk_s, flit_i, out_rdy_o, lo, l);
+      words(w) := hi & lo;
+    end loop;
+  end procedure;
+
+  procedure check_word(constant lbl : in string; constant got_v : in std_logic_vector; constant exp_v : in std_logic_vector) is
+  begin
+    assert got_v = exp_v report lbl & " mismatch" severity failure;
+  end procedure;
+end package body peripheral_procedures_model_pkg;
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity peripheral_dbg_ram_b3_bb is
+  port (
+    bb_clk_i  : in  std_logic;
+    bb_rst_i  : in  std_logic;
+    bb_addr_i : in  std_logic_vector(31 downto 0);
+    bb_din_i  : in  std_logic_vector(31 downto 0);
+    bb_en_i   : in  std_logic;
+    bb_we_i   : in  std_logic;
+    bb_dout_o : out std_logic_vector(31 downto 0)
+  );
+end entity peripheral_dbg_ram_b3_bb;
+
+architecture rtl of peripheral_dbg_ram_b3_bb is
+  type mem_t is array (0 to 255) of std_logic_vector(31 downto 0);
+  signal mem : mem_t := (others => (others => '0'));
+begin
+  process (bb_clk_i)
+    variable idx : integer;
+  begin
+    if rising_edge(bb_clk_i) then
+      if bb_rst_i = '1' then
+        bb_dout_o <= (others => '0');
+        mem       <= (others => (others => '0'));
+      elsif bb_en_i = '1' then
+        idx := to_integer(unsigned(bb_addr_i(9 downto 2)));
+        if bb_we_i = '1' then
+          mem(idx) <= bb_din_i;
+        else
+          bb_dout_o <= mem(idx);
+        end if;
+      end if;
+    end if;
+  end process;
+end architecture rtl;

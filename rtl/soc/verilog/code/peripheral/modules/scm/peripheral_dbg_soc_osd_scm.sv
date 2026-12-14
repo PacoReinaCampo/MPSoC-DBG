@@ -41,9 +41,9 @@
 import peripheral_dbg_soc_dii_channel::dii_flit;
 
 module peripheral_dbg_soc_osd_scm #(
-  parameter SYSTEM_VENDOR_ID = 'x,
-  parameter SYSTEM_DEVICE_ID = 'x,
-  parameter NUM_MOD          = 'x,
+  parameter SYSTEM_VENDOR_ID = 0,
+  parameter SYSTEM_DEVICE_ID = 0,
+  parameter NUM_MOD          = 0,
   parameter MAX_PKT_LEN      = 12
 ) (
   input clk,

@@ -38,7 +38,7 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-package opensocdebug;
+package peripheral_dbg_soc_mriscv_trace_exec_pkg;
 
   typedef struct packed {
     logic [31:0] insn;
@@ -53,4 +53,4 @@ package opensocdebug;
     logic        wben;
   } peripheral_dbg_soc_mriscv_trace_exec;
 
-endpackage  // opensocdebug
+endpackage  // peripheral_dbg_soc_mriscv_trace_exec_pkg
