@@ -68,14 +68,13 @@ module peripheral_dbg_pu_riscv_top_bb #(
   input      debug_select_i,
 
   // BackBone Bus Interface Master Interface
-  input bb_clk_i,
-  input bb_rst_i,
-  output [ADDR_WIDTH-1:0] bb_addr_o,
-  output [DATA_WIDTH-1:0] bb_din_o,
-  output bb_en_o,
-  output bb_we_o,
-  output [DATA_WIDTH/8-1:0] bb_be_o,
-  input [DATA_WIDTH-1:0] bb_dout_i,
+  input                     bb_clk_i,
+  input                     bb_rst_i,
+  output [ADDR_WIDTH  -1:0] bb_addr_o,
+  output [DATA_WIDTH  -1:0] bb_din_o,
+  output                    bb_en_o,
+  output [DATA_WIDTH/8-1:0] bb_we_o,
+  input  [DATA_WIDTH  -1:0] bb_dout_i,
 
   // BackBone Bus Interface JSP Slave Interface
   input bb_jsp_clk_i,
@@ -152,13 +151,12 @@ module peripheral_dbg_pu_riscv_top_bb #(
     .data_register_i(input_shift_reg[`DBG_TOP_DATAREG_LEN-1-:DATAREG_LEN]),
     .module_select_i(module_selects[`DBG_TOP_BUSIF_DEBUG_MODULE]),
     .top_inhibit_o  (module_inhibit[`DBG_TOP_BUSIF_DEBUG_MODULE]),
-    .bb_clk_i(bb_clk_i),
-    .bb_rst_i(bb_rst_i),
+    .bb_clk_i (bb_clk_i),
+    .bb_rst_i (bb_rst_i),
     .bb_addr_o(bb_addr_o),
-    .bb_din_o(bb_din_o),
-    .bb_en_o(bb_en_o),
-    .bb_we_o(bb_we_o),
-    .bb_be_o(bb_be_o),
+    .bb_din_o (bb_din_o),
+    .bb_en_o  (bb_en_o),
+    .bb_we_o  (bb_we_o),
     .bb_dout_i(bb_dout_i)
   );
 

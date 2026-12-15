@@ -187,7 +187,7 @@ begin
   bus_we     <= bb_we_i;
   bus_addr   <= bb_addr_i;
   bus_wdata  <= bb_din_i;
-  bb_dout_o  <= bus_rdata;
+  bb_dout_o  <= bus_rdata when (bb_en_i = '1' and bb_we_i = '0') else (others => '0');
 
 
   data_o <= jtag_rdata;

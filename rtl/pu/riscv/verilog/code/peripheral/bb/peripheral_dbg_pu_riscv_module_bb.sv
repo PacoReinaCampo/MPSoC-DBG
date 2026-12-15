@@ -62,14 +62,13 @@ module peripheral_dbg_pu_riscv_module_bb #(
   output                       top_inhibit_o,
 
   // BackBone Bus Interface master
-  input bb_clk_i,
-  input bb_rst_i,
-  output [ADDR_WIDTH-1:0] bb_addr_o,
-  output [DATA_WIDTH-1:0] bb_din_o,
-  output bb_en_o,
-  output bb_we_o,
-  output [DATA_WIDTH/8-1:0] bb_be_o,
-  input [DATA_WIDTH-1:0] bb_dout_i
+  input                     bb_clk_i,
+  input                     bb_rst_i,
+  output [ADDR_WIDTH  -1:0] bb_addr_o,
+  output [DATA_WIDTH  -1:0] bb_din_o,
+  output                    bb_en_o,
+  output [DATA_WIDTH/8-1:0] bb_we_o,
+  input  [DATA_WIDTH  -1:0] bb_dout_i
 );
 
   logic                  biu_clk;
@@ -124,13 +123,12 @@ module peripheral_dbg_pu_riscv_module_bb #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-    .bb_clk_i(bb_clk_i),
-    .bb_rst_i(bb_rst_i),
+    .bb_clk_i (bb_clk_i),
+    .bb_rst_i (bb_rst_i),
     .bb_addr_o(bb_addr_o),
-    .bb_din_o(bb_din_o),
-    .bb_en_o(bb_en_o),
-    .bb_we_o(bb_we_o),
-    .bb_be_o(bb_be_o),
+    .bb_din_o (bb_din_o),
+    .bb_en_o  (bb_en_o),
+    .bb_we_o  (bb_we_o),
     .bb_dout_i(bb_dout_i)
   );
 endmodule

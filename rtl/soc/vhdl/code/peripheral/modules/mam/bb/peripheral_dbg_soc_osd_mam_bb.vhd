@@ -79,7 +79,7 @@ entity peripheral_dbg_soc_osd_mam_bb is
     addr_o          : out std_logic_vector(ADDR_WIDTH-1 downto 0);
     din_o           : out std_logic_vector(DATA_WIDTH-1 downto 0);
     en_o            : out std_logic;
-    we_o            : out std_logic;
+    we_o            : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
     dout_i          : in  std_logic_vector(DATA_WIDTH-1 downto 0)
   );
 end entity peripheral_dbg_soc_osd_mam_bb;

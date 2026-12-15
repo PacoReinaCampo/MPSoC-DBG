@@ -53,15 +53,14 @@ module peripheral_dbg_pu_or1k_jsp_biu (
   input        debug_select_i,
 
   // BackBone Bus Interface slave signals
-  input bb_clk_i,
-  input bb_rst_i,
-  input [31:0] bb_addr_i,
-  input [31:0] bb_din_i,
-  input bb_en_i,
-  input bb_we_i,
-  input [3:0] bb_be_i,
+  input         bb_clk_i,
+  input         bb_rst_i,
+  input  [31:0] bb_addr_i,
+  input  [31:0] bb_din_i,
+  input         bb_en_i,
+  input  [ 3:0] bb_we_i,
   output [31:0] bb_dout_o,
-  output int_o
+  output        int_o
 );
 
   localparam [1:0] STATE_WR_IDLE  = 2'h0;
@@ -147,16 +146,16 @@ module peripheral_dbg_pu_or1k_jsp_biu (
   wire [ 7:0] reg_scr;
   wire        fifo_access;
 
-  // Bus-specific slave bridge
+  // Bus-specific slave bridge (BackBone Bus)
   assign bus_clk   = bb_clk_i;
   assign bus_rst   = bb_rst_i;
   assign bus_cyc   = bb_en_i;
   assign bus_stb   = bb_en_i;
-  assign bus_we    = bb_we_i;
+  assign bus_we    = |bb_we_i;
   assign bus_adr   = bb_addr_i;
-  assign bus_sel   = bb_be_i;
+  assign bus_sel   = (|bb_we_i) ? bb_we_i : 4'b1111;
   assign bus_wdata = bb_din_i;
-  assign bb_dout_o = bus_rdata;
+  assign bb_dout_o = (bb_en_i && ~(|bb_we_i)) ? bus_rdata : 32'h0000_0000;
 
 
   // TCK clock domain

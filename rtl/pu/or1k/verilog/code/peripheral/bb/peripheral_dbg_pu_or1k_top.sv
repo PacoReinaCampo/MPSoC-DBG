@@ -66,14 +66,13 @@ module peripheral_dbg_pu_or1k_top #(
   input      debug_select_i,
 
   // BackBone Bus Interface master
-  input bb_clk_i,
-  input bb_rst_i,
+  input         bb_clk_i,
+  input         bb_rst_i,
   output [31:0] bb_addr_o,
   output [31:0] bb_din_o,
-  output bb_en_o,
-  output bb_we_o,
-  output [3:0] bb_be_o,
-  input [31:0] bb_dout_i,
+  output        bb_en_o,
+  output [ 3:0] bb_we_o,
+  input  [31:0] bb_dout_i,
 
   // CPU signals
   input         cpu0_clk_i,
@@ -99,13 +98,12 @@ module peripheral_dbg_pu_or1k_top #(
   output        cpu1_rst_o,
 
   // BackBone Bus Interface JSP slave
-  input [31:0] bb_jsp_addr_i,
-  input [31:0] bb_jsp_din_i,
-  input bb_jsp_en_i,
-  input bb_jsp_we_i,
-  input [3:0] bb_jsp_be_i,
+  input  [31:0] bb_jsp_addr_i,
+  input  [31:0] bb_jsp_din_i,
+  input         bb_jsp_en_i,
+  input  [ 3:0] bb_jsp_we_i,
   output [31:0] bb_jsp_dout_o,
-  output int_o
+  output        int_o
 );
 
   wire                                  tdo_bb;
@@ -161,13 +159,12 @@ module peripheral_dbg_pu_or1k_top #(
         .module_select_i(module_selects[`DBG_TOP_BB_DEBUG_MODULE]),
         .top_inhibit_o  (module_inhibit[`DBG_TOP_BB_DEBUG_MODULE]),
         .rst_i          (rst_i),
-        .bb_clk_i(bb_clk_i),
-        .bb_rst_i(bb_rst_i),
+        .bb_clk_i (bb_clk_i),
+        .bb_rst_i (bb_rst_i),
         .bb_addr_o(bb_addr_o),
-        .bb_din_o(bb_din_o),
-        .bb_en_o(bb_en_o),
-        .bb_we_o(bb_we_o),
-        .bb_be_o(bb_be_o),
+        .bb_din_o (bb_din_o),
+        .bb_en_o  (bb_en_o),
+        .bb_we_o  (bb_we_o),
         .bb_dout_i(bb_dout_i)
       );
     end else begin : gen_no_bb
@@ -262,15 +259,14 @@ module peripheral_dbg_pu_or1k_top #(
         .module_select_i(module_selects[`DBG_TOP_JSP_DEBUG_MODULE]),
         .top_inhibit_o  (module_inhibit[`DBG_TOP_JSP_DEBUG_MODULE]),
         .rst_i          (rst_i),
-        .bb_clk_i(bb_clk_i),
-        .bb_rst_i(bb_rst_i),
+        .bb_clk_i (bb_clk_i),
+        .bb_rst_i (bb_rst_i),
         .bb_addr_i(bb_jsp_addr_i),
-        .bb_din_i(bb_jsp_din_i),
-        .bb_en_i(bb_jsp_en_i),
-        .bb_we_i(bb_jsp_we_i),
-        .bb_be_i(bb_jsp_be_i),
+        .bb_din_i (bb_jsp_din_i),
+        .bb_en_i  (bb_jsp_en_i),
+        .bb_we_i  (bb_jsp_we_i),
         .bb_dout_o(bb_jsp_dout_o),
-        .int_o(int_o)
+        .int_o    (int_o)
       );
     end else begin : gen_no_jsp
       assign tdo_jsp                                   = 1'b0;

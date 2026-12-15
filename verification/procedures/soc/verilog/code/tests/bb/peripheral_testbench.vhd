@@ -61,7 +61,8 @@ architecture test of peripheral_procedures_testbench is
   signal uart_in_ready  : std_logic;
   signal uart_out_ready : std_logic := '0';
   signal mam_addr, mam_din, mam_dout, out_addr, out_din, out_dout : std_logic_vector(31 downto 0);
-  signal mam_en, mam_we, out_clk, out_rst, out_en, out_we : std_logic;
+  signal mam_en, out_clk, out_rst, out_en : std_logic;
+  signal mam_we, out_we : std_logic_vector(3 downto 0);
 begin
   clk <= not clk after 5 ns;
 
@@ -79,7 +80,7 @@ begin
     generic map (AW => 32, DW => 32, USE_DEBUG => 1)
     port map (
       bb_in_clk_i => clk, bb_in_rst_i => rst,
-      bb_in_addr_i => (others => '0'), bb_in_din_i => (others => '0'), bb_in_en_i => '0', bb_in_we_i => '0', bb_in_dout_o => open,
+      bb_in_addr_i => (others => '0'), bb_in_din_i => (others => '0'), bb_in_en_i => '0', bb_in_we_i => "0000", bb_in_dout_o => open,
       bb_out_clk_i => out_clk, bb_out_rst_i => out_rst,
       bb_out_addr_i => out_addr, bb_out_din_i => out_din, bb_out_en_i => out_en, bb_out_we_i => out_we, bb_out_dout_o => out_dout,
       bb_mam_addr_o => mam_addr, bb_mam_din_o => mam_din, bb_mam_en_o => mam_en, bb_mam_we_o => mam_we, bb_mam_dout_i => mam_dout
@@ -98,7 +99,7 @@ begin
       debug_in => uart_in, debug_out => uart_out,
       debug_in_ready => uart_in_ready, debug_out_ready => uart_out_ready,
       id => X"0002", irq => open,
-      bb_addr_i => "0000", bb_din_i => (others => '0'), bb_en_i => '0', bb_we_i => '0', bb_dout_o => open
+      bb_addr_i => "0000", bb_din_i => (others => '0'), bb_en_i => '0', bb_we_i => "0000", bb_dout_o => open
     );
 
   stimulus : process

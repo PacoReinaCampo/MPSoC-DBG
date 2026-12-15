@@ -76,7 +76,7 @@ module peripheral_dbg_soc_osd_mam_bb #(
   output [ADDR_WIDTH-1:0] addr_o,
   output [DATA_WIDTH-1:0] din_o,
   output                  en_o,
-  output                  we_o,
+  output [SW        -1:0] we_o,
   input  [DATA_WIDTH-1:0] dout_i
 );
 

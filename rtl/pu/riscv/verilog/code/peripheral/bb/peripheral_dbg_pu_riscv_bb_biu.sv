@@ -59,14 +59,13 @@ module peripheral_dbg_pu_riscv_bb_biu #(
   input      [           3:0] biu_word_size,
 
   // BackBone Bus Interface Master signals
-  input bb_clk_i,
-  input bb_rst_i,
-  output [ADDR_WIDTH-1:0] bb_addr_o,
-  output [DATA_WIDTH-1:0] bb_din_o,
-  output bb_en_o,
-  output bb_we_o,
-  output [DATA_WIDTH/8-1:0] bb_be_o,
-  input [DATA_WIDTH-1:0] bb_dout_i
+  input                     bb_clk_i,
+  input                     bb_rst_i,
+  output [ADDR_WIDTH  -1:0] bb_addr_o,
+  output [DATA_WIDTH  -1:0] bb_din_o,
+  output                    bb_en_o,
+  output [DATA_WIDTH/8-1:0] bb_we_o,
+  input  [DATA_WIDTH  -1:0] bb_dout_i
 );
 
   logic [ADDR_WIDTH  -1:0] addr_reg;
@@ -246,11 +245,10 @@ module peripheral_dbg_pu_riscv_bb_biu #(
     end
   end
 
-  localparam [1:0] STATE_IDLE = 2'd0;
-  localparam [1:0] STATE_REQ  = 2'd1;
-  localparam [1:0] STATE_READ = 2'd2;
+  localparam STATE_IDLE = 1'b0;
+  localparam STATE_REQ  = 1'b1;
 
-  logic [1:0] bb_state;
+  logic bb_state;
 
   always @(posedge bb_clk_i or posedge biu_rst) begin
     if (biu_rst) begin
@@ -283,22 +281,20 @@ module peripheral_dbg_pu_riscv_bb_biu #(
 
       case (bb_state)
         STATE_IDLE: if (start_toggle) bb_state <= STATE_REQ;
-        STATE_REQ:  bb_state <= wr_reg ? STATE_IDLE : STATE_READ;
-        STATE_READ: bb_state <= STATE_IDLE;
+        STATE_REQ:  bb_state <= STATE_IDLE;
         default:    bb_state <= STATE_IDLE;
       endcase
     end
   end
 
   assign start_toggle = (str_sync_bff2 != str_sync_bff2q);
-  assign xfer_ack     = ((bb_state == STATE_REQ) && wr_reg) || (bb_state == STATE_READ);
+  assign xfer_ack     = (bb_state == STATE_REQ);
   assign xfer_err     = 1'b0;
   assign bus_rdata_in = bb_dout_i;
 
   assign bb_addr_o    = addr_reg;
   assign bb_din_o     = wdata_reg;
   assign bb_en_o      = (bb_state == STATE_REQ);
-  assign bb_we_o      = (bb_state == STATE_REQ) && wr_reg;
-  assign bb_be_o      = strb_reg;
+  assign bb_we_o      = ((bb_state == STATE_REQ) && wr_reg) ? strb_reg : {DATA_WIDTH/8{1'b0}};
 
 endmodule

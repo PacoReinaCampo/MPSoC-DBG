@@ -264,7 +264,7 @@ entity peripheral_dbg_ram_b3_bb is
     bb_addr_i : in  std_logic_vector(31 downto 0);
     bb_din_i  : in  std_logic_vector(31 downto 0);
     bb_en_i   : in  std_logic;
-    bb_we_i   : in  std_logic;
+    bb_we_i   : in  std_logic_vector(3 downto 0);
     bb_dout_o : out std_logic_vector(31 downto 0)
   );
 end entity peripheral_dbg_ram_b3_bb;
@@ -278,16 +278,17 @@ begin
   begin
     if rising_edge(bb_clk_i) then
       if bb_rst_i = '1' then
-        bb_dout_o <= (others => '0');
-        mem       <= (others => (others => '0'));
+        mem <= (others => (others => '0'));
       elsif bb_en_i = '1' then
         idx := to_integer(unsigned(bb_addr_i(9 downto 2)));
-        if bb_we_i = '1' then
-          mem(idx) <= bb_din_i;
-        else
-          bb_dout_o <= mem(idx);
-        end if;
+        if bb_we_i(0) = '1' then mem(idx)( 7 downto  0) <= bb_din_i( 7 downto  0); end if;
+        if bb_we_i(1) = '1' then mem(idx)(15 downto  8) <= bb_din_i(15 downto  8); end if;
+        if bb_we_i(2) = '1' then mem(idx)(23 downto 16) <= bb_din_i(23 downto 16); end if;
+        if bb_we_i(3) = '1' then mem(idx)(31 downto 24) <= bb_din_i(31 downto 24); end if;
       end if;
     end if;
   end process;
+
+  bb_dout_o <= mem(to_integer(unsigned(bb_addr_i(9 downto 2))))
+               when (bb_en_i = '1' and bb_we_i = "0000") else (others => '0');
 end architecture rtl;

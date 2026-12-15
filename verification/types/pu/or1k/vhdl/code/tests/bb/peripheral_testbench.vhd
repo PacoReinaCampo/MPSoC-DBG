@@ -60,8 +60,8 @@ architecture test of peripheral_types_testbench is
   signal jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr : std_logic;
   signal dbg_if_tdo, dbg_if_select : std_logic;
   signal bb_addr, bb_din, bb_dout : std_logic_vector(31 downto 0);
-  signal bb_en, bb_we             : std_logic;
-  signal bb_be                    : std_logic_vector(3 downto 0);
+  signal bb_en                    : std_logic;
+  signal bb_we                    : std_logic_vector(3 downto 0);
 begin
   sys_clock  <= not sys_clock after 10 ns;
   sys_resetn <= not sys_reset;
@@ -94,13 +94,11 @@ begin
       bb_din_o      => bb_din,
       bb_en_o       => bb_en,
       bb_we_o       => bb_we,
-      bb_be_o       => bb_be,
       bb_dout_i     => bb_dout,
       bb_jsp_addr_i => (others => '0'),
       bb_jsp_din_i  => (others => '0'),
       bb_jsp_en_i   => '0',
-      bb_jsp_we_i   => '0',
-      bb_jsp_be_i   => "0000",
+      bb_jsp_we_i   => "0000",
       bb_jsp_dout_o => open,
       int_o         => open
     );
@@ -109,7 +107,7 @@ begin
     port map (
       bb_clk_i => sys_clock, bb_rst_i => sys_reset,
       bb_addr_i => bb_addr, bb_din_i => bb_din,
-      bb_en_i => bb_en, bb_we_i => bb_we, bb_be_i => bb_be, bb_dout_o => bb_dout
+      bb_en_i => bb_en, bb_we_i => bb_we, bb_dout_o => bb_dout
     );
 
   stimulus : process

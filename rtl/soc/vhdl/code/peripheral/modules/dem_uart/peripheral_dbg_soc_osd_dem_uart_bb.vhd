@@ -58,7 +58,7 @@ entity peripheral_dbg_soc_osd_dem_uart_bb is
     bb_addr_i       : in  std_logic_vector(3 downto 0);
     bb_din_i        : in  std_logic_vector(DW-1 downto 0);
     bb_en_i         : in  std_logic;
-    bb_we_i         : in  std_logic;
+    bb_we_i         : in  std_logic_vector(DW/8-1 downto 0);
     bb_dout_o       : out std_logic_vector(DW-1 downto 0)
   );
 end entity peripheral_dbg_soc_osd_dem_uart_bb;
@@ -159,11 +159,11 @@ begin
 
   bus_req   <= bb_en_i;
   bus_addr  <= bb_addr_i(2 downto 0);
-  bus_write <= bb_we_i;
+  bus_write <= '1' when bb_we_i /= (bb_we_i'range => '0') else '0';
   bus_wdata <= bb_din_i(7 downto 0);
 
   gen_rep : for i in 0 to (DW / 8) - 1 generate
-    bb_dout_o((i + 1) * 8 - 1 downto i * 8) <= bus_rdata;
+    bb_dout_o((i + 1) * 8 - 1 downto i * 8) <= bus_rdata when (bb_en_i = '1' and bb_we_i = (bb_we_i'range => '0')) else (others => '0');
   end generate;
 
 end architecture rtl;

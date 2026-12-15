@@ -39,16 +39,17 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_mam_adapter_bb #(
-  parameter AW        = 32,
-  parameter DW        = 32,
-  parameter USE_DEBUG = 1
+  parameter  AW        = 32,
+  parameter  DW        = 32,
+  parameter  USE_DEBUG = 1,
+  localparam SW        = DW / 8
 ) (
   input           bb_in_clk_i,
   input           bb_in_rst_i,
   input  [AW-1:0] bb_in_addr_i,
   input  [DW-1:0] bb_in_din_i,
   input           bb_in_en_i,
-  input           bb_in_we_i,
+  input  [SW-1:0] bb_in_we_i,
   output [DW-1:0] bb_in_dout_o,
 
   output          bb_out_clk_i,
@@ -56,13 +57,13 @@ module peripheral_dbg_soc_mam_adapter_bb #(
   output [AW-1:0] bb_out_addr_i,
   output [DW-1:0] bb_out_din_i,
   output          bb_out_en_i,
-  output          bb_out_we_i,
+  output [SW-1:0] bb_out_we_i,
   input  [DW-1:0] bb_out_dout_o,
 
   input  [AW-1:0] bb_mam_addr_o,
   input  [DW-1:0] bb_mam_din_o,
   input           bb_mam_en_o,
-  input           bb_mam_we_o,
+  input  [SW-1:0] bb_mam_we_o,
   output [DW-1:0] bb_mam_dout_i
 );
 
@@ -71,24 +72,15 @@ module peripheral_dbg_soc_mam_adapter_bb #(
 
   generate
     if (USE_DEBUG == 1) begin : gen_dbg
-      reg  data_is_cpu;
       wire addr_is_cpu = !bb_mam_en_o;
-
-      always @(posedge bb_in_clk_i) begin
-        if (bb_in_rst_i) begin
-          data_is_cpu <= 1'b1;
-        end else begin
-          data_is_cpu <= addr_is_cpu;
-        end
-      end
 
       assign bb_out_addr_i = addr_is_cpu ? bb_in_addr_i : bb_mam_addr_o;
       assign bb_out_din_i  = addr_is_cpu ? bb_in_din_i  : bb_mam_din_o;
       assign bb_out_en_i   = addr_is_cpu ? bb_in_en_i   : bb_mam_en_o;
       assign bb_out_we_i   = addr_is_cpu ? bb_in_we_i   : bb_mam_we_o;
 
-      assign bb_in_dout_o  = data_is_cpu  ? bb_out_dout_o : {DW{1'b0}};
-      assign bb_mam_dout_i = ~data_is_cpu ? bb_out_dout_o : {DW{1'b0}};
+      assign bb_in_dout_o  = addr_is_cpu  ? bb_out_dout_o : {DW{1'b0}};
+      assign bb_mam_dout_i = ~addr_is_cpu ? bb_out_dout_o : {DW{1'b0}};
     end else begin : gen_bypass
       assign bb_out_addr_i = bb_in_addr_i;
       assign bb_out_din_i  = bb_in_din_i;

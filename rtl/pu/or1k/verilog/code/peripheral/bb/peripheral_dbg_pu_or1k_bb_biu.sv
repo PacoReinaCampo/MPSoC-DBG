@@ -56,14 +56,13 @@ module peripheral_dbg_pu_or1k_bb_biu (
   input      [ 2:0] word_size_i,
 
   // BackBone Bus Interface master signals
-  input bb_clk_i,
-  input bb_rst_i,
+  input         bb_clk_i,
+  input         bb_rst_i,
   output [31:0] bb_addr_o,
   output [31:0] bb_din_o,
-  output bb_en_o,
-  output bb_we_o,
-  output [3:0] bb_be_o,
-  input [31:0] bb_dout_i
+  output        bb_en_o,
+  output [ 3:0] bb_we_o,
+  input  [31:0] bb_dout_i
 );
 
   reg  [ 3:0] sel_reg;
@@ -193,12 +192,11 @@ module peripheral_dbg_pu_or1k_bb_biu (
     endcase
   end
 
-  localparam [1:0] STATE_IDLE = 2'd0;
-  localparam [1:0] STATE_REQ  = 2'd1;
-  localparam [1:0] STATE_READ = 2'd2;
+  localparam STATE_IDLE = 1'b0;
+  localparam STATE_REQ  = 1'b1;
 
-  reg [1:0] bb_state;
-  wire      bus_rst = rst_i | bb_rst_i;
+  reg  bb_state;
+  wire bus_rst = rst_i | bb_rst_i;
 
   always @(posedge bb_clk_i or posedge bus_rst) begin
     if (bus_rst) begin
@@ -229,17 +227,11 @@ module peripheral_dbg_pu_or1k_bb_biu (
         end
         STATE_REQ: begin
           err_reg <= 1'b0;
-          if (wr_reg) begin
-            rdy_sync <= ~rdy_sync;
-            bb_state <= STATE_IDLE;
-          end else begin
-            bb_state <= STATE_READ;
+          if (!wr_reg) begin
+            data_out_reg <= swapped_data_out;
           end
-        end
-        STATE_READ: begin
-          data_out_reg <= swapped_data_out;
-          rdy_sync     <= ~rdy_sync;
-          bb_state     <= STATE_IDLE;
+          rdy_sync <= ~rdy_sync;
+          bb_state <= STATE_IDLE;
         end
         default: bb_state <= STATE_IDLE;
       endcase
@@ -249,7 +241,6 @@ module peripheral_dbg_pu_or1k_bb_biu (
   assign bb_addr_o = addr_reg;
   assign bb_din_o  = data_in_reg;
   assign bb_en_o   = (bb_state == STATE_REQ);
-  assign bb_we_o   = (bb_state == STATE_REQ) && wr_reg;
-  assign bb_be_o   = sel_reg;
+  assign bb_we_o   = ((bb_state == STATE_REQ) && wr_reg) ? sel_reg : 4'b0000;
 
 endmodule

@@ -65,7 +65,7 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
   output     [ADDR_WIDTH  -1:0] addr_o,
   output     [DATA_WIDTH  -1:0] din_o,
   output                        en_o,
-  output                        we_o,
+  output     [SW          -1:0] we_o,
   input      [DATA_WIDTH  -1:0] dout_i
 );
 
@@ -74,13 +74,14 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
     STATE_WWAIT,
     STATE_WRITE,
     STATE_READ_REQ,
-    STATE_READ_CAP,
     STATE_READ_WAIT
   } state_t;
 
   state_t                state;
   reg [ADDR_WIDTH  -1:0] addr_reg;
   reg [DATA_WIDTH  -1:0] wdata_reg;
+  reg [SW          -1:0] wstrb_reg;
+  reg                    burst_reg;
   reg [DATA_WIDTH  -1:0] rdata_reg;
   reg [            12:0] beats_reg;
 
@@ -89,6 +90,8 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
       state     <= STATE_IDLE;
       addr_reg  <= {ADDR_WIDTH{1'b0}};
       wdata_reg <= {DATA_WIDTH{1'b0}};
+      wstrb_reg <= {SW{1'b0}};
+      burst_reg <= 1'b0;
       rdata_reg <= {DATA_WIDTH{1'b0}};
       beats_reg <= 13'd0;
     end else begin
@@ -96,10 +99,12 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
         STATE_IDLE: begin
           if (req_valid) begin
             addr_reg  <= req_addr;
+            burst_reg <= req_burst;
             beats_reg <= req_burst ? req_beats : 13'd1;
             if (req_we) begin
               if (write_valid) begin
                 wdata_reg <= write_data;
+                wstrb_reg <= req_burst ? {SW{1'b1}} : write_strb;
                 state     <= STATE_WRITE;
               end else begin
                 state <= STATE_WWAIT;
@@ -112,6 +117,7 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
         STATE_WWAIT: begin
           if (write_valid) begin
             wdata_reg <= write_data;
+            wstrb_reg <= burst_reg ? {SW{1'b1}} : write_strb;
             state     <= STATE_WRITE;
           end
         end
@@ -123,6 +129,7 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
             beats_reg <= beats_reg - 13'd1;
             if (write_valid) begin
               wdata_reg <= write_data;
+              wstrb_reg <= burst_reg ? {SW{1'b1}} : write_strb;
               state     <= STATE_WRITE;
             end else begin
               state <= STATE_WWAIT;
@@ -130,9 +137,6 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
           end
         end
         STATE_READ_REQ: begin
-          state <= STATE_READ_CAP;
-        end
-        STATE_READ_CAP: begin
           rdata_reg <= dout_i;
           state     <= STATE_READ_WAIT;
         end
@@ -162,5 +166,5 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
   assign addr_o      = addr_reg;
   assign din_o       = wdata_reg;
   assign en_o        = (state == STATE_WRITE) || (state == STATE_READ_REQ);
-  assign we_o        = (state == STATE_WRITE);
+  assign we_o        = (state == STATE_WRITE) ? wstrb_reg : {SW{1'b0}};
 endmodule

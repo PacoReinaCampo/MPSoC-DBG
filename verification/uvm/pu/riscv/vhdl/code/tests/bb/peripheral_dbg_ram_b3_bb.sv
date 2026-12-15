@@ -40,18 +40,18 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_ram_b3_bb #(
-  parameter DW        = 32,
-  parameter AW        = 32,
-  parameter MEM_WORDS = 256
+  parameter  DW        = 32,
+  parameter  AW        = 32,
+  parameter  MEM_WORDS = 256,
+  localparam SW        = DW / 8
 ) (
-  input               bb_clk_i,
-  input               bb_rst_i,
-  input      [AW-1:0] bb_addr_i,
-  input      [DW-1:0] bb_din_i,
-  input               bb_en_i,
-  input               bb_we_i,
-  input      [   3:0] bb_be_i,
-  output reg [DW-1:0] bb_dout_o
+  input           bb_clk_i,
+  input           bb_rst_i,
+  input  [AW-1:0] bb_addr_i,
+  input  [DW-1:0] bb_din_i,
+  input           bb_en_i,
+  input  [SW-1:0] bb_we_i,
+  output [DW-1:0] bb_dout_o
 );
   reg [DW-1:0] mem [0:MEM_WORDS-1];
   wire [7:0] idx = bb_addr_i[9:2];
@@ -59,17 +59,14 @@ module peripheral_dbg_ram_b3_bb #(
 
   always @(posedge bb_clk_i) begin
     if (bb_rst_i) begin
-      bb_dout_o <= 32'h0;
-      for (i = 0; i < MEM_WORDS; i = i + 1) mem[i] = 32'h0;
+      for (i = 0; i < MEM_WORDS; i = i + 1) mem[i] = {DW{1'b0}};
     end else if (bb_en_i) begin
-      if (bb_we_i) begin
-        if (bb_be_i[0]) mem[idx][ 7: 0] <= bb_din_i[ 7: 0];
-        if (bb_be_i[1]) mem[idx][15: 8] <= bb_din_i[15: 8];
-        if (bb_be_i[2]) mem[idx][23:16] <= bb_din_i[23:16];
-        if (bb_be_i[3]) mem[idx][31:24] <= bb_din_i[31:24];
-      end else begin
-        bb_dout_o <= mem[idx];
-      end
+      if (bb_we_i[0]) mem[idx][ 7: 0] <= bb_din_i[ 7: 0];
+      if (bb_we_i[1]) mem[idx][15: 8] <= bb_din_i[15: 8];
+      if (bb_we_i[2]) mem[idx][23:16] <= bb_din_i[23:16];
+      if (bb_we_i[3]) mem[idx][31:24] <= bb_din_i[31:24];
     end
   end
+
+  assign bb_dout_o = (bb_en_i && (bb_we_i == {SW{1'b0}})) ? mem[idx] : {DW{1'b0}};
 endmodule

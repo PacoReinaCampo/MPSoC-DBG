@@ -70,7 +70,7 @@ entity peripheral_dbg_soc_osd_mam_if_bb is
     addr_o      : out std_logic_vector(ADDR_WIDTH-1 downto 0);
     din_o       : out std_logic_vector(DATA_WIDTH-1 downto 0);
     en_o        : out std_logic;
-    we_o        : out std_logic;
+    we_o        : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
     dout_i      : in  std_logic_vector(DATA_WIDTH-1 downto 0)
   );
 end entity peripheral_dbg_soc_osd_mam_if_bb;
@@ -84,13 +84,14 @@ architecture rtl of peripheral_dbg_soc_osd_mam_if_bb is
     STATE_WWAIT,
     STATE_WRITE,
     STATE_READ_REQ,
-    STATE_READ_CAP,
     STATE_READ_WAIT
   );
 
   signal state     : state_t;
   signal addr_reg  : std_logic_vector(ADDR_WIDTH-1 downto 0);
   signal wdata_reg : std_logic_vector(DATA_WIDTH-1 downto 0);
+  signal wstrb_reg : std_logic_vector(SW-1 downto 0);
+  signal burst_reg : std_logic;
   signal rdata_reg : std_logic_vector(DATA_WIDTH-1 downto 0);
   signal beats_reg : unsigned(12 downto 0);
 
@@ -103,13 +104,16 @@ begin
         state     <= STATE_IDLE;
         addr_reg  <= (others => '0');
         wdata_reg <= (others => '0');
+        wstrb_reg <= (others => '0');
+        burst_reg <= '0';
         rdata_reg <= (others => '0');
         beats_reg <= (others => '0');
       else
         case state is
           when STATE_IDLE =>
             if req_valid = '1' then
-              addr_reg <= req_addr;
+              addr_reg  <= req_addr;
+              burst_reg <= req_burst;
               if req_burst = '1' then
                 beats_reg <= unsigned(req_beats);
               else
@@ -118,7 +122,12 @@ begin
               if req_we = '1' then
                 if write_valid = '1' then
                   wdata_reg <= write_data;
-                  state     <= STATE_WRITE;
+                  if req_burst = '1' then
+                    wstrb_reg <= (others => '1');
+                  else
+                    wstrb_reg <= write_strb;
+                  end if;
+                  state <= STATE_WRITE;
                 else
                   state <= STATE_WWAIT;
                 end if;
@@ -130,7 +139,12 @@ begin
           when STATE_WWAIT =>
             if write_valid = '1' then
               wdata_reg <= write_data;
-              state     <= STATE_WRITE;
+              if burst_reg = '1' then
+                wstrb_reg <= (others => '1');
+              else
+                wstrb_reg <= write_strb;
+              end if;
+              state <= STATE_WRITE;
             end if;
 
           when STATE_WRITE =>
@@ -141,16 +155,18 @@ begin
               beats_reg <= beats_reg - 1;
               if write_valid = '1' then
                 wdata_reg <= write_data;
-                state     <= STATE_WRITE;
+                if burst_reg = '1' then
+                  wstrb_reg <= (others => '1');
+                else
+                  wstrb_reg <= write_strb;
+                end if;
+                state <= STATE_WRITE;
               else
                 state <= STATE_WWAIT;
               end if;
             end if;
 
           when STATE_READ_REQ =>
-            state <= STATE_READ_CAP;
-
-          when STATE_READ_CAP =>
             rdata_reg <= dout_i;
             state     <= STATE_READ_WAIT;
 
@@ -179,6 +195,6 @@ begin
   addr_o      <= addr_reg;
   din_o       <= wdata_reg;
   en_o        <= '1' when (state = STATE_WRITE) or (state = STATE_READ_REQ) else '0';
-  we_o        <= '1' when state = STATE_WRITE else '0';
+  we_o        <= wstrb_reg when state = STATE_WRITE else (others => '0');
 
 end architecture rtl;

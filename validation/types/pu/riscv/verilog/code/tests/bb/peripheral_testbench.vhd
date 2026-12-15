@@ -71,8 +71,8 @@ architecture test of peripheral_types_testbench is
   signal jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr : std_logic;
   signal dbg_if_tdo, dbg_if_select : std_logic;
   signal bb_addr, bb_din, bb_dout : std_logic_vector(31 downto 0);
-  signal bb_en, bb_we             : std_logic;
-  signal bb_be                    : std_logic_vector(3 downto 0);
+  signal bb_en                    : std_logic;
+  signal bb_we                    : std_logic_vector(3 downto 0);
   signal cpu_addr_o  : xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_ADDR_WIDTH-1 downto 0);
   signal cpu_data_i  : xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0) := (others => (others => (others => (others => (others => '0')))));
   signal cpu_data_o  : xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0);
@@ -115,7 +115,6 @@ begin
       bb_din_o      => bb_din,
       bb_en_o       => bb_en,
       bb_we_o       => bb_we,
-      bb_be_o       => bb_be,
       bb_dout_i     => bb_dout,
       bb_jsp_clk_i  => sys_clock,
       bb_jsp_rst_i  => sys_reset,
@@ -135,7 +134,7 @@ begin
     port map (
       bb_clk_i => sys_clock, bb_rst_i => sys_reset,
       bb_addr_i => bb_addr, bb_din_i => bb_din,
-      bb_en_i => bb_en, bb_we_i => bb_we, bb_be_i => bb_be, bb_dout_o => bb_dout
+      bb_en_i => bb_en, bb_we_i => bb_we, bb_dout_o => bb_dout
     );
 
   stimulus : process

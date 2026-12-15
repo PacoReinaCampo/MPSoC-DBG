@@ -56,7 +56,8 @@ module peripheral_dbg_testbench;
   always #5 clk = ~clk;
 
   logic [31:0] mam_addr, mam_din, mam_dout, out_addr, out_din, out_dout;
-  logic        mam_en, mam_we, out_clk, out_rst, out_en, out_we;
+  logic        mam_en, out_clk, out_rst, out_en;
+  logic [ 3:0] mam_we, out_we;
 
   peripheral_dbg_soc_osd_mam_bb #(
     .DATA_WIDTH(32), .ADDR_WIDTH(32), .REGIONS(1), .BASE_ADDR0(0), .MEM_SIZE0(1024)
@@ -70,7 +71,7 @@ module peripheral_dbg_testbench;
 
   peripheral_dbg_soc_mam_adapter_bb #(.AW(32), .DW(32), .USE_DEBUG(1)) u_adapter (
     .bb_in_clk_i(clk), .bb_in_rst_i(rst),
-    .bb_in_addr_i(32'h0), .bb_in_din_i(32'h0), .bb_in_en_i(1'b0), .bb_in_we_i(1'b0), .bb_in_dout_o(),
+    .bb_in_addr_i(32'h0), .bb_in_din_i(32'h0), .bb_in_en_i(1'b0), .bb_in_we_i(4'h0), .bb_in_dout_o(),
     .bb_out_clk_i(out_clk), .bb_out_rst_i(out_rst),
     .bb_out_addr_i(out_addr), .bb_out_din_i(out_din), .bb_out_en_i(out_en), .bb_out_we_i(out_we), .bb_out_dout_o(out_dout),
     .bb_mam_addr_o(mam_addr), .bb_mam_din_o(mam_din), .bb_mam_en_o(mam_en), .bb_mam_we_o(mam_we), .bb_mam_dout_i(mam_dout)
@@ -86,7 +87,7 @@ module peripheral_dbg_testbench;
     .debug_in(uart_in), .debug_out(uart_out),
     .debug_in_ready(uart_in_ready), .debug_out_ready(uart_out_ready),
     .id(16'h0002), .irq(),
-    .bb_addr_i(4'h0), .bb_din_i(32'h0), .bb_en_i(1'b0), .bb_we_i(1'b0), .bb_dout_o()
+    .bb_addr_i(4'h0), .bb_din_i(32'h0), .bb_en_i(1'b0), .bb_we_i(4'h0), .bb_dout_o()
   );
 
   task send_mam_flit(input [15:0] d, input l);

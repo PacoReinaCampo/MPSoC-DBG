@@ -72,8 +72,7 @@ entity peripheral_dbg_pu_or1k_module_bb is
     bb_addr_o          : out std_logic_vector(31 downto 0);
     bb_din_o           : out std_logic_vector(31 downto 0);
     bb_en_o            : out std_logic;
-    bb_we_o            : out std_logic;
-    bb_be_o            : out std_logic_vector(3 downto 0);
+    bb_we_o            : out std_logic_vector(3 downto 0);
     bb_dout_i          : in  std_logic_vector(31 downto 0)
   );
 end entity peripheral_dbg_pu_or1k_module_bb;
@@ -110,8 +109,7 @@ architecture rtl of peripheral_dbg_pu_or1k_module_bb is
       bb_addr_o          : out std_logic_vector(31 downto 0);
       bb_din_o           : out std_logic_vector(31 downto 0);
       bb_en_o            : out std_logic;
-      bb_we_o            : out std_logic;
-      bb_be_o            : out std_logic_vector(3 downto 0);
+      bb_we_o            : out std_logic_vector(3 downto 0);
       bb_dout_i          : in  std_logic_vector(31 downto 0)
     );
   end component;
@@ -397,7 +395,6 @@ begin
       bb_din_o           => bb_din_o,
       bb_en_o            => bb_en_o,
       bb_we_o            => bb_we_o,
-      bb_be_o            => bb_be_o,
       bb_dout_i          => bb_dout_i
     );
 

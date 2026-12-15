@@ -69,8 +69,7 @@ entity peripheral_dbg_pu_riscv_bb_biu is
     bb_addr_o        : out std_logic_vector(ADDR_WIDTH-1 downto 0);
     bb_din_o         : out std_logic_vector(DATA_WIDTH-1 downto 0);
     bb_en_o          : out std_logic;
-    bb_we_o          : out std_logic;
-    bb_be_o          : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
+    bb_we_o          : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
     bb_dout_i        : in  std_logic_vector(DATA_WIDTH-1 downto 0)
   );
 end entity peripheral_dbg_pu_riscv_bb_biu;
@@ -103,10 +102,9 @@ architecture rtl of peripheral_dbg_pu_riscv_bb_biu is
   signal wdata_aligned  : std_logic_vector(DATA_WIDTH-1 downto 0);
   signal rdata_aligned  : std_logic_vector(DATA_WIDTH-1 downto 0);
 
-  constant STATE_IDLE : std_logic_vector(1 downto 0) := "00";
-  constant STATE_REQ  : std_logic_vector(1 downto 0) := "01";
-  constant STATE_READ : std_logic_vector(1 downto 0) := "10";
-  signal bb_state : std_logic_vector(1 downto 0);
+  constant STATE_IDLE : std_logic := '0';
+  constant STATE_REQ  : std_logic := '1';
+  signal bb_state : std_logic;
 
 begin
 
@@ -326,9 +324,6 @@ begin
         when STATE_IDLE =>
           if (start_toggle = '1') then bb_state <= STATE_REQ; end if;
         when STATE_REQ =>
-          if (wr_reg = '1') then bb_state <= STATE_IDLE;
-          else                   bb_state <= STATE_READ; end if;
-        when STATE_READ =>
           bb_state <= STATE_IDLE;
         when others =>
           bb_state <= STATE_IDLE;
@@ -337,14 +332,13 @@ begin
   end process;
 
   start_toggle <= '1' when (str_sync_bff2 /= str_sync_bff2q) else '0';
-  xfer_ack     <= '1' when ((bb_state = STATE_REQ and wr_reg = '1') or bb_state = STATE_READ) else '0';
+  xfer_ack     <= '1' when (bb_state = STATE_REQ) else '0';
   xfer_err     <= '0';
   bus_rdata_in <= bb_dout_i;
 
   bb_addr_o <= addr_reg;
   bb_din_o  <= wdata_reg;
   bb_en_o   <= '1' when (bb_state = STATE_REQ) else '0';
-  bb_we_o   <= '1' when (bb_state = STATE_REQ and wr_reg = '1') else '0';
-  bb_be_o   <= strb_reg;
+  bb_we_o   <= strb_reg when (bb_state = STATE_REQ and wr_reg = '1') else (others => '0');
 
 end architecture rtl;

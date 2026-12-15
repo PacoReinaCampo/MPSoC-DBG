@@ -62,8 +62,8 @@ module peripheral_dbg_testbench;
   wire cpu0_stall_o, cpu0_rst_o;
 
   wire [31:0] bb_addr, bb_din, bb_dout;
-  wire        bb_en, bb_we;
-  wire [ 3:0] bb_be;
+  wire        bb_en;
+  wire [ 3:0] bb_we;
 
   always #10 sys_clock = ~sys_clock;
 
@@ -95,13 +95,11 @@ module peripheral_dbg_testbench;
     .bb_din_o (bb_din),
     .bb_en_o  (bb_en),
     .bb_we_o  (bb_we),
-    .bb_be_o  (bb_be),
     .bb_dout_i(bb_dout),
     .bb_jsp_addr_i(32'h0),
     .bb_jsp_din_i (32'h0),
     .bb_jsp_en_i  (1'b0),
-    .bb_jsp_we_i  (1'b0),
-    .bb_jsp_be_i  (4'h0),
+    .bb_jsp_we_i  (4'h0),
     .bb_jsp_dout_o(),
     .int_o        ()
   );
@@ -113,7 +111,6 @@ module peripheral_dbg_testbench;
     .bb_din_i (bb_din),
     .bb_en_i  (bb_en),
     .bb_we_i  (bb_we),
-    .bb_be_i  (bb_be),
     .bb_dout_o(bb_dout)
   );
 

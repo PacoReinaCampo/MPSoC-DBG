@@ -140,7 +140,7 @@ module peripheral_dbg_pu_riscv_jsp_bb_biu (
   assign bus_we     = bb_we_i;
   assign bus_addr   = bb_addr_i;
   assign bus_wdata  = bb_din_i;
-  assign bb_dout_o  = bus_rdata;
+  assign bb_dout_o  = (bb_en_i && !bb_we_i) ? bus_rdata : 8'h00;
 
 
   // TCK clock domain

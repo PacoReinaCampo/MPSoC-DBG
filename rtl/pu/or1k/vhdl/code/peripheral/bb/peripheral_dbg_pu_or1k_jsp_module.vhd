@@ -72,8 +72,7 @@ entity peripheral_dbg_pu_or1k_jsp_module is
     bb_addr_i          : in  std_logic_vector(31 downto 0);
     bb_din_i           : in  std_logic_vector(31 downto 0);
     bb_en_i            : in  std_logic;
-    bb_we_i            : in  std_logic;
-    bb_be_i            : in  std_logic_vector(3 downto 0);
+    bb_we_i            : in  std_logic_vector(3 downto 0);
     bb_dout_o          : out std_logic_vector(31 downto 0);
     int_o              : out std_logic
   );
@@ -107,8 +106,7 @@ architecture rtl of peripheral_dbg_pu_or1k_jsp_module is
       bb_addr_i          : in  std_logic_vector(31 downto 0);
       bb_din_i           : in  std_logic_vector(31 downto 0);
       bb_en_i            : in  std_logic;
-      bb_we_i            : in  std_logic;
-      bb_be_i            : in  std_logic_vector(3 downto 0);
+      bb_we_i            : in  std_logic_vector(3 downto 0);
       bb_dout_o          : out std_logic_vector(31 downto 0);
       int_o              : out std_logic
     );
@@ -280,7 +278,6 @@ begin
       bb_din_i           => bb_din_i,
       bb_en_i            => bb_en_i,
       bb_we_i            => bb_we_i,
-      bb_be_i            => bb_be_i,
       bb_dout_o          => bb_dout_o,
       int_o              => int_o
     );

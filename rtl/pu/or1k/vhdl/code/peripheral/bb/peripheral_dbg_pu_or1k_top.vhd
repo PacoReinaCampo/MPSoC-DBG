@@ -76,8 +76,7 @@ entity peripheral_dbg_pu_or1k_top is
     bb_addr_o          : out std_logic_vector(31 downto 0);
     bb_din_o           : out std_logic_vector(31 downto 0);
     bb_en_o            : out std_logic;
-    bb_we_o            : out std_logic;
-    bb_be_o            : out std_logic_vector(3 downto 0);
+    bb_we_o            : out std_logic_vector(3 downto 0);
     bb_dout_i          : in  std_logic_vector(31 downto 0);
 
     -- CPU signals
@@ -107,8 +106,7 @@ entity peripheral_dbg_pu_or1k_top is
     bb_jsp_addr_i      : in  std_logic_vector(31 downto 0);
     bb_jsp_din_i       : in  std_logic_vector(31 downto 0);
     bb_jsp_en_i        : in  std_logic;
-    bb_jsp_we_i        : in  std_logic;
-    bb_jsp_be_i        : in  std_logic_vector(3 downto 0);
+    bb_jsp_we_i        : in  std_logic_vector(3 downto 0);
     bb_jsp_dout_o      : out std_logic_vector(31 downto 0);
     int_o              : out std_logic
   );
@@ -136,8 +134,7 @@ architecture rtl of peripheral_dbg_pu_or1k_top is
       bb_addr_o          : out std_logic_vector(31 downto 0);
       bb_din_o           : out std_logic_vector(31 downto 0);
       bb_en_o            : out std_logic;
-      bb_we_o            : out std_logic;
-      bb_be_o            : out std_logic_vector(3 downto 0);
+      bb_we_o            : out std_logic_vector(3 downto 0);
       bb_dout_i          : in  std_logic_vector(31 downto 0)
     );
   end component;
@@ -191,8 +188,7 @@ architecture rtl of peripheral_dbg_pu_or1k_top is
       bb_addr_i          : in  std_logic_vector(31 downto 0);
       bb_din_i           : in  std_logic_vector(31 downto 0);
       bb_en_i            : in  std_logic;
-      bb_we_i            : in  std_logic;
-      bb_be_i            : in  std_logic_vector(3 downto 0);
+      bb_we_i            : in  std_logic_vector(3 downto 0);
       bb_dout_o          : out std_logic_vector(31 downto 0);
       int_o              : out std_logic
     );
@@ -267,7 +263,6 @@ begin
         bb_din_o           => bb_din_o,
         bb_en_o            => bb_en_o,
         bb_we_o            => bb_we_o,
-        bb_be_o            => bb_be_o,
         bb_dout_i          => bb_dout_i
       );
   end generate;
@@ -380,7 +375,6 @@ begin
         bb_din_i           => bb_jsp_din_i,
         bb_en_i            => bb_jsp_en_i,
         bb_we_i            => bb_jsp_we_i,
-        bb_be_i            => bb_jsp_be_i,
         bb_dout_o          => bb_jsp_dout_o,
         int_o              => int_o
       );

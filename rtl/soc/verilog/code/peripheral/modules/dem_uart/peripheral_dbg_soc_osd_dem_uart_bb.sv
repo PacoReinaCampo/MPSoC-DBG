@@ -59,7 +59,7 @@ module peripheral_dbg_soc_osd_dem_uart_bb #(
   input [   3:0] bb_addr_i,
   input [DW-1:0] bb_din_i,
   input          bb_en_i,
-  input          bb_we_i,
+  input [SW-1:0] bb_we_i,
 
   output [DW-1:0] bb_dout_o
 );
@@ -129,8 +129,8 @@ module peripheral_dbg_soc_osd_dem_uart_bb #(
 
   assign bus_req   = bb_en_i;
   assign bus_addr  = bb_addr_i[2:0];
-  assign bus_write = bb_we_i;
+  assign bus_write = |bb_we_i;
   assign bus_wdata = bb_din_i[7:0];
 
-  assign bb_dout_o = {SW{bus_rdata}};
+  assign bb_dout_o = (bb_en_i && ~(|bb_we_i)) ? {SW{bus_rdata}} : {DW{1'b0}};
 endmodule

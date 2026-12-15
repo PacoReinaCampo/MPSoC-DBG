@@ -67,8 +67,8 @@ module peripheral_uvm_testbench;
   wire jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr;
   wire dbg_if_tdo, dbg_if_select;
   wire [31:0] bb_addr, bb_din, bb_dout;
-  wire        bb_en, bb_we;
-  wire [ 3:0] bb_be;
+  wire        bb_en;
+  wire [ 3:0] bb_we;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_ADDR_WIDTH-1:0] cpu_addr_o;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_DATA_WIDTH-1:0] cpu_data_i;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_DATA_WIDTH-1:0] cpu_data_o;
@@ -102,7 +102,6 @@ module peripheral_uvm_testbench;
     .bb_din_o     (bb_din),
     .bb_en_o      (bb_en),
     .bb_we_o      (bb_we),
-    .bb_be_o      (bb_be),
     .bb_dout_i    (bb_dout),
     .bb_jsp_clk_i (sys_clock),
     .bb_jsp_rst_i (sys_reset),
@@ -125,7 +124,6 @@ module peripheral_uvm_testbench;
     .bb_din_i (bb_din),
     .bb_en_i  (bb_en),
     .bb_we_i  (bb_we),
-    .bb_be_i  (bb_be),
     .bb_dout_o(bb_dout)
   );
 

@@ -63,8 +63,7 @@ entity peripheral_dbg_pu_or1k_jsp_biu is
     bb_addr_i          : in  std_logic_vector(31 downto 0);
     bb_din_i           : in  std_logic_vector(31 downto 0);
     bb_en_i            : in  std_logic;
-    bb_we_i            : in  std_logic;
-    bb_be_i            : in  std_logic_vector(3 downto 0);
+    bb_we_i            : in  std_logic_vector(3 downto 0);
     bb_dout_o          : out std_logic_vector(31 downto 0);
     int_o              : out std_logic
   );
@@ -194,16 +193,16 @@ architecture rtl of peripheral_dbg_pu_or1k_jsp_biu is
 
 begin
 
-  -- Bus-specific slave bridge
+  -- Bus-specific slave bridge (BackBone Bus)
   bus_clk   <= bb_clk_i;
   bus_rst   <= bb_rst_i;
   bus_cyc   <= bb_en_i;
   bus_stb   <= bb_en_i;
-  bus_we    <= bb_we_i;
+  bus_we    <= bb_we_i(3) or bb_we_i(2) or bb_we_i(1) or bb_we_i(0);
   bus_adr   <= bb_addr_i;
-  bus_sel   <= bb_be_i;
+  bus_sel   <= bb_we_i when (bb_we_i /= "0000") else "1111";
   bus_wdata <= bb_din_i;
-  bb_dout_o <= bus_rdata;
+  bb_dout_o <= bus_rdata when (bb_en_i = '1' and bb_we_i = "0000") else (others => '0');
 
 
   -- TCK clock domain

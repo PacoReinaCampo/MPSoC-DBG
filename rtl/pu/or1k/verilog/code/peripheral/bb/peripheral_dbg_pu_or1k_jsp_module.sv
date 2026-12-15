@@ -62,15 +62,14 @@ module peripheral_dbg_pu_or1k_jsp_module #(
   input         rst_i,
 
   // BackBone Bus Interface slave
-  input bb_clk_i,
-  input bb_rst_i,
-  input [31:0] bb_addr_i,
-  input [31:0] bb_din_i,
-  input bb_en_i,
-  input bb_we_i,
-  input [3:0] bb_be_i,
+  input         bb_clk_i,
+  input         bb_rst_i,
+  input  [31:0] bb_addr_i,
+  input  [31:0] bb_din_i,
+  input         bb_en_i,
+  input  [ 3:0] bb_we_i,
   output [31:0] bb_dout_o,
-  output int_o
+  output        int_o
 );
 
   localparam [2:0] STATE_rd_idle   = 3'h0;
@@ -222,15 +221,14 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     .rd_strobe_i      (biu_rd_strobe),
     .wr_strobe_i      (biu_wr_strobe),
     .debug_select_i   (debug_select_i),
-    .bb_clk_i(bb_clk_i),
-    .bb_rst_i(bb_rst_i),
+    .bb_clk_i (bb_clk_i),
+    .bb_rst_i (bb_rst_i),
     .bb_addr_i(bb_addr_i),
-    .bb_din_i(bb_din_i),
-    .bb_en_i(bb_en_i),
-    .bb_we_i(bb_we_i),
-    .bb_be_i(bb_be_i),
+    .bb_din_i (bb_din_i),
+    .bb_en_i  (bb_en_i),
+    .bb_we_i  (bb_we_i),
     .bb_dout_o(bb_dout_o),
-    .int_o(int_o)
+    .int_o    (int_o)
   );
 
   // Input Control FSM

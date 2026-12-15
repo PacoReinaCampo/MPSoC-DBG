@@ -62,14 +62,13 @@ module peripheral_dbg_pu_or1k_module_bb #(
   input             rst_i,
 
   // BackBone Bus Interface master
-  input bb_clk_i,
-  input bb_rst_i,
+  input         bb_clk_i,
+  input         bb_rst_i,
   output [31:0] bb_addr_o,
   output [31:0] bb_din_o,
-  output bb_en_o,
-  output bb_we_o,
-  output [3:0] bb_be_o,
-  input [31:0] bb_dout_i
+  output        bb_en_o,
+  output [ 3:0] bb_we_o,
+  input  [31:0] bb_dout_i
 );
 
   localparam [3:0] STATE_idle    = 4'h0;
@@ -329,13 +328,12 @@ module peripheral_dbg_pu_or1k_module_bb #(
     .err_o      (biu_err),
     .word_size_i(word_size_bytes),
 
-    .bb_clk_i(bb_clk_i),
-    .bb_rst_i(bb_rst_i),
+    .bb_clk_i (bb_clk_i),
+    .bb_rst_i (bb_rst_i),
     .bb_addr_o(bb_addr_o),
-    .bb_din_o(bb_din_o),
-    .bb_en_o(bb_en_o),
-    .bb_we_o(bb_we_o),
-    .bb_be_o(bb_be_o),
+    .bb_din_o (bb_din_o),
+    .bb_en_o  (bb_en_o),
+    .bb_we_o  (bb_we_o),
     .bb_dout_i(bb_dout_i)
   );
 
