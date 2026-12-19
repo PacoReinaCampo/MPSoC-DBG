@@ -67,7 +67,7 @@ all: synthesize
 
 synthesize:
 	$(GHDL) --synth --std=08 $(SOURCES) -e peripheral_dbg_pu_riscv_top_axi4 > system.vhd
-	$(PYTHON) ../../ghdl.py "$(GHDL)" peripheral_dbg_pu_riscv_top_axi4 ../../../../../../rtl/pu/riscv/vhdl/code/pkg/core/peripheral_dbg_pu_riscv_pkg.vhd
+	$(PYTHON) ghdl.py "$(GHDL)" peripheral_dbg_pu_riscv_top_axi4 ../../../../../../rtl/pu/riscv/vhdl/code/pkg/core/peripheral_dbg_pu_riscv_pkg.vhd
 
 clean:
 	rm -f system.vhd

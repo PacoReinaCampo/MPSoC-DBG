@@ -60,11 +60,9 @@ set sources [list \
 
 set include_dir ../../../../../../rtl/pu/riscv/verilog/code/pkg/core
 read_verilog -sv $sources
-set headers [list $include_dir/peripheral_dbg_pu_riscv_pkg.sv]
-read_verilog ../ip/src/peripheral_dbg_pu_riscv_axi4_verilog.v
 read_xdc system.xdc
 
-synth_design -part xc7z020clg484-1 -mode out_of_context -include_dirs $include_dir -top peripheral_dbg_pu_riscv_axi4_verilog
+synth_design -part xc7z020clg484-1 -mode out_of_context -include_dirs $include_dir -top peripheral_dbg_pu_riscv_top_axi4
 
 opt_design
 place_design
@@ -77,4 +75,3 @@ write_edif -force system.edif
 write_checkpoint -force system.dcp
 
 close_project
-source package.tcl

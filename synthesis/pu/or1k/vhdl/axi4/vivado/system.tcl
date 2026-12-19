@@ -59,10 +59,9 @@ set sources [list \
   ../../../../../../rtl/pu/or1k/vhdl/code/peripheral/axi4/peripheral_dbg_pu_or1k_top.vhd]
 
 read_vhdl -vhdl2008 $sources
-read_vhdl -vhdl2008 ../ip/src/peripheral_dbg_pu_or1k_axi4_vhdl.vhd
 read_xdc system.xdc
 
-synth_design -part xc7z020clg484-1 -mode out_of_context -top peripheral_dbg_pu_or1k_axi4_vhdl
+synth_design -part xc7z020clg484-1 -mode out_of_context -top peripheral_dbg_pu_or1k_top
 
 opt_design
 place_design
@@ -75,4 +74,3 @@ write_edif -force system.edif
 write_checkpoint -force system.dcp
 
 close_project
-source package.tcl

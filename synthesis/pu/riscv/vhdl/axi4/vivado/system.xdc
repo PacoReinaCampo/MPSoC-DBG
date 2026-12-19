@@ -46,13 +46,13 @@
 # Clock Source
 # ----------------------------------------------------------------------------
 create_clock -period 100.000 [get_ports {tck_i}]
-create_clock -period 10.000 [get_ports {m_axi_aclk}]
-create_clock -period 10.000 [get_ports {s_axi_aclk}]
+create_clock -period 10.000 [get_ports {ACLK}]
+create_clock -period 10.000 [get_ports {jsp_ACLK}]
 create_clock -period 10.000 [get_ports {cpu_clk_i}]
 
 # Independent JTAG, bus and processor clocks
 set_clock_groups -asynchronous \
   -group [get_clocks {tck_i}] \
-  -group [get_clocks {m_axi_aclk}] \
-  -group [get_clocks {s_axi_aclk}] \
+  -group [get_clocks {ACLK}] \
+  -group [get_clocks {jsp_ACLK}] \
   -group [get_clocks {cpu_clk_i}]

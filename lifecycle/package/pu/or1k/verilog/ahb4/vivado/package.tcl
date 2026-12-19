@@ -1,0 +1,203 @@
+###################################################################################
+##                                            __ _      _     _                  ##
+##                                           / _(_)    | |   | |                 ##
+##                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |                 ##
+##               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |                 ##
+##              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |                 ##
+##               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|                 ##
+##                  | |                                                          ##
+##                  |_|                                                          ##
+##                                                                               ##
+##                                                                               ##
+##              MPSoC-DBG CPU                                                    ##
+##              Synthesis Test Makefile                                          ##
+##                                                                               ##
+###################################################################################
+
+###################################################################################
+##                                                                               ##
+## Copyright (c) 2018-2019 by the author(s)                                      ##
+##                                                                               ##
+## Permission is hereby granted, free of charge, to any person obtaining a copy  ##
+## of this software and associated documentation files (the "Software"), to deal ##
+## in the Software without restriction, including without limitation the rights  ##
+## to use, copy, modify, merge, publish, distribute, sublicense, and/or sell     ##
+## copies of the Software, and to permit persons to whom the Software is         ##
+## furnished to do so, subject to the following conditions:                      ##
+##                                                                               ##
+## The above copyright notice and this permission notice shall be included in    ##
+## all copies or substantial portions of the Software.                           ##
+##                                                                               ##
+## THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR    ##
+## IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,      ##
+## FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE   ##
+## AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER        ##
+## LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, ##
+## OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN     ##
+## THE SOFTWARE.                                                                 ##
+##                                                                               ##
+## ============================================================================= ##
+## Author(s):                                                                    ##
+##   Francisco Javier Reina Campo <pacoreinacampo@queenfield.tech>               ##
+##                                                                               ##
+###################################################################################
+
+# Package the AHB4 peripheral and its RTL sources.
+set script_dir [file dirname [file normalize [info script]]]
+set ip_dir [file normalize $script_dir/../ip]
+set rtl_dir [file normalize $script_dir/../../../../../../../rtl]
+
+set sources [list \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_ahb4_biu.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_biu.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_bytefifo.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_crc32.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_jsp_biu.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_jsp_module.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_module.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_module_ahb4.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_status_reg.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_syncflop.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_syncreg.sv \
+  $rtl_dir/pu/or1k/verilog/code/peripheral/ahb4/peripheral_dbg_pu_or1k_top.sv]
+
+file mkdir $ip_dir/src
+set top peripheral_dbg_pu_or1k_ahb4_verilog
+
+create_project -in_memory -part xc7z020clg484-1
+set_property target_language Verilog [current_project]
+set_property ip_repo_paths [list $ip_dir/interfaces] [current_project]
+update_ip_catalog
+
+set headers [list $rtl_dir/pu/or1k/verilog/code/pkg/ahb4/peripheral_dbg_pu_or1k_defines.sv $rtl_dir/pu/or1k/verilog/code/pkg/ahb4/peripheral_dbg_pu_or1k_defines_ahb4.sv]
+foreach header $headers {
+  file copy -force $header $ip_dir/src
+  set file_name [file tail $header]
+  add_files -norecurse $ip_dir/src/$file_name
+  set_property file_type {Verilog Header} [get_files $file_name]
+}
+
+foreach source_file $sources {
+  file copy -force $source_file $ip_dir/src
+  add_files -norecurse $ip_dir/src/[file tail $source_file]
+}
+add_files -norecurse $ip_dir/src/$top.v
+set_property top $top [current_fileset]
+update_compile_order -fileset sources_1
+
+ipx::package_project -root_dir $ip_dir -vendor queenfield.tech -library peripheral -taxonomy /UserIP -force_update_compile_order -force
+set core [ipx::current_core]
+set_property name $top $core
+set_property display_name {MPSoC DBG OR1K AHB4 (Verilog)} $core
+set_property description {DBG OR1K with AHB4 interfaces} $core
+
+# Replace inferred interfaces with the exact port maps of this configuration.
+foreach item [ipx::get_bus_interfaces -of_objects $core] {
+  ipx::remove_bus_interface [get_property name $item] $core
+}
+foreach item [ipx::get_memory_maps -of_objects $core] {
+  ipx::remove_memory_map [get_property name $item] $core
+}
+foreach item [ipx::get_address_spaces -of_objects $core] {
+  ipx::remove_address_space [get_property name $item] $core
+}
+
+foreach name {s_ahb4} {
+  set bus [ipx::add_bus_interface $name $core]
+  set_property bus_type_vlnv xilinx.com:interface:ahblite:2.0 $bus
+  set_property abstraction_type_vlnv queenfield.tech:interface:ahb4_rtl:1.0 $bus
+  set_property interface_mode slave $bus
+  foreach {logical physical} {
+    SEL             hsel
+    HADDR           haddr
+    HWDATA          hwdata
+    HRDATA          hrdata
+    HWRITE          hwrite
+    HSIZE           hsize
+    HBURST          hburst
+    HPROT           hprot
+    HTRANS          htrans
+    HMASTLOCK       hmastlock
+    HREADY_IN       hready
+    HREADY_OUT      hreadyout
+    HRESP           hresp
+  } {
+    set_property physical_name ${name}_$physical [ipx::add_port_map $logical $bus]
+  }
+  set map [ipx::add_memory_map $name $core]
+  set_property slave_memory_map_ref $name $bus
+  set block [ipx::add_address_block reg0 $map]
+  set_property base_address 0 $block
+  set_property width 32 $block
+  set_property range 4096 $block
+}
+
+foreach name {m_ahb4} {
+  set bus [ipx::add_bus_interface $name $core]
+  set_property bus_type_vlnv queenfield.tech:interface:ahb4_simple:1.0 $bus
+  set_property abstraction_type_vlnv queenfield.tech:interface:ahb4_simple_rtl:1.0 $bus
+  set_property interface_mode master $bus
+  foreach {logical physical} {
+    HSEL            hsel
+    HADDR           haddr
+    HWDATA          hwdata
+    HRDATA          hrdata
+    HWRITE          hwrite
+    HSIZE           hsize
+    HBURST          hburst
+    HPROT           hprot
+    HTRANS          htrans
+    HMASTLOCK       hmastlock
+    HREADY          hready
+    HRESP           hresp
+  } {
+    set_property physical_name ${name}_$physical [ipx::add_port_map $logical $bus]
+  }
+}
+
+set reset [ipx::add_bus_interface rst_i $core]
+set_property bus_type_vlnv xilinx.com:signal:reset:1.0 $reset
+set_property abstraction_type_vlnv xilinx.com:signal:reset_rtl:1.0 $reset
+set_property interface_mode slave $reset
+set_property physical_name rst_i [ipx::add_port_map RST $reset]
+set_property value ACTIVE_HIGH [ipx::add_bus_parameter POLARITY $reset]
+
+set reset [ipx::add_bus_interface ahb4_rstn_i $core]
+set_property bus_type_vlnv xilinx.com:signal:reset:1.0 $reset
+set_property abstraction_type_vlnv xilinx.com:signal:reset_rtl:1.0 $reset
+set_property interface_mode slave $reset
+set_property physical_name ahb4_rstn_i [ipx::add_port_map RST $reset]
+set_property value ACTIVE_LOW [ipx::add_bus_parameter POLARITY $reset]
+
+set clock [ipx::add_bus_interface tck_i $core]
+set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock
+set_property abstraction_type_vlnv xilinx.com:signal:clock_rtl:1.0 $clock
+set_property interface_mode slave $clock
+set_property physical_name tck_i [ipx::add_port_map CLK $clock]
+set_property value rst_i [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
+
+set clock [ipx::add_bus_interface ahb4_clk_i $core]
+set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock
+set_property abstraction_type_vlnv xilinx.com:signal:clock_rtl:1.0 $clock
+set_property interface_mode slave $clock
+set_property physical_name ahb4_clk_i [ipx::add_port_map CLK $clock]
+set_property value m_ahb4:s_ahb4 [ipx::add_bus_parameter ASSOCIATED_BUSIF $clock]
+set_property value ahb4_rstn_i [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
+
+set clock [ipx::add_bus_interface cpu0_clk_i $core]
+set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock
+set_property abstraction_type_vlnv xilinx.com:signal:clock_rtl:1.0 $clock
+set_property interface_mode slave $clock
+set_property physical_name cpu0_clk_i [ipx::add_port_map CLK $clock]
+
+set clock [ipx::add_bus_interface cpu1_clk_i $core]
+set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock
+set_property abstraction_type_vlnv xilinx.com:signal:clock_rtl:1.0 $clock
+set_property interface_mode slave $clock
+set_property physical_name cpu1_clk_i [ipx::add_port_map CLK $clock]
+
+ipx::create_xgui_files $core
+ipx::update_checksums $core
+ipx::check_integrity $core
+ipx::save_core $core
+close_project

@@ -66,7 +66,7 @@ all: synthesize
 
 synthesize:
 	$(GHDL) --synth --std=08 $(SOURCES) -e peripheral_dbg_pu_or1k_top > system.vhd
-	$(PYTHON) ../../ghdl.py "$(GHDL)" peripheral_dbg_pu_or1k_top ../../../../../../rtl/pu/or1k/vhdl/code/pkg/bb/peripheral_dbg_pu_or1k_defines.vhd ../../../../../../rtl/pu/or1k/vhdl/code/pkg/bb/peripheral_dbg_pu_or1k_defines_bb.vhd
+	$(PYTHON) ghdl.py "$(GHDL)" peripheral_dbg_pu_or1k_top ../../../../../../rtl/pu/or1k/vhdl/code/pkg/bb/peripheral_dbg_pu_or1k_defines.vhd ../../../../../../rtl/pu/or1k/vhdl/code/pkg/bb/peripheral_dbg_pu_or1k_defines_bb.vhd
 
 clean:
 	rm -f system.vhd
