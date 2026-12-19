@@ -74,6 +74,8 @@ module peripheral_dbg_pu_riscv_biu #(
   // Constants
   //////////////////////////////////////////////////////////////////////////////
 
+  localparam NUM_CORES = X * Y * Z * CORES_PER_TILE;
+
   localparam STATE_IDLE = 1'h0;
   localparam STATE_TRANSFER = 1'h1;
 
@@ -84,6 +86,14 @@ module peripheral_dbg_pu_riscv_biu #(
   logic [CPU_DATA_WIDTH-1:0] cpu_data_int;
   logic                      cpu_ack_int;
   logic                      cpu_stb_int;
+
+  // Packed CPU ports, with the core within a tile as the fastest index.
+  logic [NUM_CORES-1:0][CPU_ADDR_WIDTH-1:0] cpu_addr;
+  logic [NUM_CORES-1:0][CPU_DATA_WIDTH-1:0] cpu_rdata;
+  logic [NUM_CORES-1:0][CPU_DATA_WIDTH-1:0] cpu_wdata;
+  logic [NUM_CORES-1:0]                     cpu_ack;
+  logic [NUM_CORES-1:0]                     cpu_stb;
+  logic [NUM_CORES-1:0]                     cpu_we;
 
   // Registers
   reg   [CPU_ADDR_WIDTH-1:0] addr_reg;
@@ -113,7 +123,7 @@ module peripheral_dbg_pu_riscv_biu #(
   reg                        cpu_fsm_state;
   reg                        next_fsm_state;
 
-  genvar i, j, k, t;
+  genvar i;
 
   //////////////////////////////////////////////////////////////////////////////
   // Body
@@ -176,44 +186,33 @@ module peripheral_dbg_pu_riscv_biu #(
 
   assign data_o = data_out_reg;
 
+  assign cpu_addr_o = cpu_addr;
+  assign cpu_data_o = cpu_wdata;
+  assign cpu_rdata  = cpu_data_i;
+  assign cpu_stb_o  = cpu_stb;
+  assign cpu_we_o   = cpu_we;
+  assign cpu_ack    = cpu_ack_i;
+
   generate
-    for (i = 0; i < X; i = i + 1) begin : gen_out_x
-      for (j = 0; j < Y; j = j + 1) begin : gen_out_y
-        for (k = 0; k < Z; k = k + 1) begin : gen_out_z
-          for (t = 0; t < CORES_PER_TILE; t = t + 1) begin : gen_out_t
-            always @(*) begin
-              if ({28'd0, cpu_select_i} == (((i * Y + j) * Z + k) * CORES_PER_TILE + t)) begin
-                cpu_data_o[i][j][k][t] = data_in_reg;
-                cpu_we_o[i][j][k][t]   = wr_reg;
-                cpu_addr_o[i][j][k][t] = addr_reg;
-                cpu_stb_o[i][j][k][t]  = cpu_stb_int;
-              end else begin
-                cpu_data_o[i][j][k][t] = '0;
-                cpu_we_o[i][j][k][t]   = 1'b0;
-                cpu_addr_o[i][j][k][t] = '0;
-                cpu_stb_o[i][j][k][t]  = 1'b0;
-              end
-            end
-          end
-        end
-      end
+    for (i = 0; i < NUM_CORES; i = i + 1) begin : gen_out
+      wire selected;
+
+      assign selected     = ({28'd0, cpu_select_i} == i);
+      assign cpu_wdata[i] = selected ? data_in_reg : '0;
+      assign cpu_we[i]    = selected & wr_reg;
+      assign cpu_addr[i]  = selected ? addr_reg : '0;
+      assign cpu_stb[i]   = selected & cpu_stb_int;
     end
   endgenerate
 
   always @(*) begin : proc_cpu_in_mux
-    integer ix, iy, iz, it;
+    integer ix;
     cpu_data_int = '0;
     cpu_ack_int  = 1'b0;
-    for (ix = 0; ix < X; ix = ix + 1) begin
-      for (iy = 0; iy < Y; iy = iy + 1) begin
-        for (iz = 0; iz < Z; iz = iz + 1) begin
-          for (it = 0; it < CORES_PER_TILE; it = it + 1) begin
-            if ({28'd0, cpu_select_i} == (((ix * Y + iy) * Z + iz) * CORES_PER_TILE + it)) begin
-              cpu_data_int = cpu_data_i[ix][iy][iz][it];
-              cpu_ack_int  = cpu_ack_i[ix][iy][iz][it];
-            end
-          end
-        end
+    for (ix = 0; ix < NUM_CORES; ix = ix + 1) begin
+      if ({28'd0, cpu_select_i} == ix) begin
+        cpu_data_int = cpu_rdata[ix];
+        cpu_ack_int  = cpu_ack[ix];
       end
     end
   end

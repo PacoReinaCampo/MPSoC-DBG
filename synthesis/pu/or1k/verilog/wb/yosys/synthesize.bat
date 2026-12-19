@@ -43,7 +43,24 @@
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 @echo off
-call ../../../../../../settings64_yosys.bat
+cd /d "%~dp0" || exit /b 1
+call ..\..\..\..\..\..\settings64_yosys.bat
+
+if not defined SV2V set "SV2V=sv2v"
+"%SV2V%" -DSYNTHESIS -I../../../../../../rtl/pu/or1k/verilog/code/pkg/wb --top=peripheral_dbg_pu_or1k_top ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_biu.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_bytefifo.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_crc32.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_jsp_biu.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_jsp_module.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_module.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_module_wb.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_status_reg.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_syncflop.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_syncreg.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_wb_biu.sv ^
+  ../../../../../../rtl/pu/or1k/verilog/code/peripheral/wb/peripheral_dbg_pu_or1k_top.sv > system.v
+if errorlevel 1 exit /b 1
 
 yosys -s system.ys
-pause
+exit /b %errorlevel%

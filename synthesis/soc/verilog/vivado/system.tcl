@@ -9,7 +9,7 @@
 ##                  |_|                                                          ##
 ##                                                                               ##
 ##                                                                               ##
-##              MPSoC-SPRAM CPU                                                  ##
+##              MPSoC-DBG CPU                                                    ##
 ##              Synthesis Test Makefile                                          ##
 ##                                                                               ##
 ###################################################################################
@@ -42,19 +42,32 @@
 ##                                                                               ##
 ###################################################################################
 
-read_verilog -sv ../../../../rtl/verilog/bb/core/msp430_ram.sv
+set sources [list \
+  ../../../../rtl/soc/verilog/code/peripheral/interfaces/common/peripheral_dbg_soc_dii_channel.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/blocks/buffer/peripheral_dbg_soc_dii_buffer.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_mux.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_mux_rr.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_gateway_mux.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_gateway_demux.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_gateway.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/blocks/regaccess/peripheral_dbg_soc_osd_regaccess_demux.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/blocks/regaccess/peripheral_dbg_soc_osd_regaccess.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/blocks/regaccess/peripheral_dbg_soc_osd_regaccess_layer.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/modules/him/peripheral_dbg_soc_osd_him.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/modules/scm/peripheral_dbg_soc_osd_scm.sv \
+  ../../../../rtl/soc/verilog/code/peripheral/top/peripheral_dbg_soc_interface.sv]
 
-read_verilog -sv peripheral_dbg_synthesis.sv
-
+read_verilog -sv $sources
 read_xdc system.xdc
 
-synth_design -part xc7z020-clg484-1 -top peripheral_dbg_synthesis
+synth_design -part xc7z020clg484-1 -mode out_of_context -top peripheral_dbg_soc_interface
 
 opt_design
 place_design
 route_design
 
-report_utilization
-report_timing
+report_utilization -file utilization.rpt
+report_timing_summary -file timing.rpt
 
-write_bitstream -force system.bit
+write_edif -force system.edif
+write_checkpoint -force system.dcp

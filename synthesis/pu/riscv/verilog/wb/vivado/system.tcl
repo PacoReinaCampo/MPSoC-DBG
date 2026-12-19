@@ -9,7 +9,7 @@
 ##                  |_|                                                          ##
 ##                                                                               ##
 ##                                                                               ##
-##              MPSoC-SPRAM CPU                                                  ##
+##              MPSoC-DBG CPU                                                    ##
 ##              Synthesis Test Makefile                                          ##
 ##                                                                               ##
 ###################################################################################
@@ -42,33 +42,37 @@
 ##                                                                               ##
 ###################################################################################
 
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_biu.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_bus_module_core.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_bytefifo.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_crc32.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_jsp_module_core.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_module.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_status_reg.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_syncflop.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_syncreg.sv
+set sources [list \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_biu.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_bus_module_core.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_bytefifo.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_crc32.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_jsp_module_core.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_module.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_status_reg.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_syncflop.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_syncreg.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_jsp_module_wb.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_jsp_wb_biu.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_module_wb.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_wb_biu.sv \
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_top_wb.sv]
 
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_wb_tl.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_jsp_wb_tl.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_jsp_module_wb.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_module_wb.sv
-read_verilog -sv ../../../../../../rtl/pu/riscv/verilog/code/peripheral/wb/peripheral_dbg_pu_riscv_top_wb.sv
-
-read_verilog -sv peripheral_dbg_synthesis.sv
-
+set include_dir ../../../../../../rtl/pu/riscv/verilog/code/pkg/core
+read_verilog -sv $sources
 read_xdc system.xdc
 
-synth_design -part xc7z020-clg484-1 -include_dirs ../../../../../../rtl/pu/riscv/verilog/code/pkg/core -top peripheral_dbg_synthesis
+synth_design -part xc7z020clg484-1 -mode out_of_context -include_dirs $include_dir -top peripheral_dbg_pu_riscv_top_wb
 
 opt_design
 place_design
 route_design
 
-report_utilization
-report_timing
+report_utilization -file utilization.rpt
+report_timing_summary -file timing.rpt
 
-write_bitstream -force system.bit
+write_edif -force system.edif
+write_checkpoint -force system.dcp
+
+close_project
+source package.tcl

@@ -43,7 +43,26 @@
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 @echo off
-call ../../../../../../settings64_yosys.bat
+cd /d "%~dp0" || exit /b 1
+call ..\..\..\..\..\..\settings64_yosys.bat
+
+if not defined SV2V set "SV2V=sv2v"
+"%SV2V%" -DSYNTHESIS -I../../../../../../rtl/pu/riscv/verilog/code/pkg/core --top=peripheral_dbg_pu_riscv_top_apb4 ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_biu.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_bus_module_core.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_bytefifo.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_crc32.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_jsp_module_core.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_module.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_status_reg.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_syncflop.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/core/peripheral_dbg_pu_riscv_syncreg.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/apb4/peripheral_dbg_pu_riscv_apb4_biu.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/apb4/peripheral_dbg_pu_riscv_jsp_apb4_biu.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/apb4/peripheral_dbg_pu_riscv_jsp_module_apb4.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/apb4/peripheral_dbg_pu_riscv_module_apb4.sv ^
+  ../../../../../../rtl/pu/riscv/verilog/code/peripheral/apb4/peripheral_dbg_pu_riscv_top_apb4.sv > system.v
+if errorlevel 1 exit /b 1
 
 yosys -s system.ys
-pause
+exit /b %errorlevel%

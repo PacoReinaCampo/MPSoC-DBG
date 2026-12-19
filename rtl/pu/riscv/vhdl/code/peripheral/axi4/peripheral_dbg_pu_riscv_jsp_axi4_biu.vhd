@@ -228,7 +228,11 @@ begin
             axi_addr_reg <= AWADDR;
             if (WVALID = '1') then
               axi_wdata_reg <= WDATA;
-              axi_s_state   <= AXI_WEXEC;
+              if (WSTRB(0) = '0') then
+                axi_s_state <= AXI_BRESP;
+              else
+                axi_s_state <= AXI_WEXEC;
+              end if;
             else
               axi_s_state <= AXI_WDATA;
             end if;
@@ -240,7 +244,11 @@ begin
         when AXI_WDATA =>
           if (WVALID = '1') then
             axi_wdata_reg <= WDATA;
-            axi_s_state   <= AXI_WEXEC;
+            if (WSTRB(0) = '0') then
+              axi_s_state <= AXI_BRESP;
+            else
+              axi_s_state <= AXI_WEXEC;
+            end if;
           end if;
         when AXI_WEXEC =>
           if (fifo_ack = '1' or reg_ack = '1') then axi_s_state <= AXI_BRESP; end if;

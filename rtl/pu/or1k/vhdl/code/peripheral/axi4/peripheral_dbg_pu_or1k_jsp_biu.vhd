@@ -259,7 +259,11 @@ begin
             if (axi4_wvalid_i = '1') then
               axi_wdata_reg <= axi4_wdata_i;
               axi_wstrb_reg <= axi4_wstrb_i;
-              axi_s_state   <= AXI_WEXEC;
+              if (axi4_wstrb_i = "0000") then
+                axi_s_state <= AXI_BRESP;
+              else
+                axi_s_state <= AXI_WEXEC;
+              end if;
             else
               axi_s_state <= AXI_WDATA;
             end if;
@@ -272,7 +276,11 @@ begin
           if (axi4_wvalid_i = '1') then
             axi_wdata_reg <= axi4_wdata_i;
             axi_wstrb_reg <= axi4_wstrb_i;
-            axi_s_state   <= AXI_WEXEC;
+            if (axi4_wstrb_i = "0000") then
+              axi_s_state <= AXI_BRESP;
+            else
+              axi_s_state <= AXI_WEXEC;
+            end if;
           end if;
         when AXI_WEXEC =>
           if (bus_ack = '1') then

@@ -9,7 +9,7 @@
 ##                  |_|                                                          ##
 ##                                                                               ##
 ##                                                                               ##
-##              MPSoC-SPRAM CPU                                                  ##
+##              MPSoC-DBG CPU                                                    ##
 ##              Synthesis Test Makefile                                          ##
 ##                                                                               ##
 ###################################################################################
@@ -42,10 +42,30 @@
 ##                                                                               ##
 ###################################################################################
 
+SV2V ?= sv2v
+export PATH := $(PATH):$(HOME)/.local/bin
+
+SOURCES = ../../../../rtl/soc/verilog/code/peripheral/interfaces/common/peripheral_dbg_soc_dii_channel.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/blocks/buffer/peripheral_dbg_soc_dii_buffer.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_mux.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_mux_rr.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_gateway_mux.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_gateway_demux.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/interconnect/peripheral_dbg_soc_ring_router_gateway.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/blocks/regaccess/peripheral_dbg_soc_osd_regaccess_demux.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/blocks/regaccess/peripheral_dbg_soc_osd_regaccess.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/blocks/regaccess/peripheral_dbg_soc_osd_regaccess_layer.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/modules/him/peripheral_dbg_soc_osd_him.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/modules/scm/peripheral_dbg_soc_osd_scm.sv \
+          ../../../../rtl/soc/verilog/code/peripheral/top/peripheral_dbg_soc_interface.sv
+
+.PHONY: all synthesize clean
+
 all: synthesize
 
 synthesize:
+	$(SV2V) -DSYNTHESIS --top=peripheral_dbg_soc_interface $(SOURCES) > system.v
 	yosys -s system.ys
 
 clean:
-	rm -rf *.v
+	rm -f system.v system.edif abc.history

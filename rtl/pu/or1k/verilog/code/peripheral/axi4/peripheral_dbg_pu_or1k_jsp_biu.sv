@@ -213,7 +213,7 @@ module peripheral_dbg_pu_or1k_jsp_biu (
             if (axi4_wvalid_i) begin
               axi_wdata_reg <= axi4_wdata_i;
               axi_wstrb_reg <= axi4_wstrb_i;
-              axi_s_state   <= AXI_WEXEC;
+              axi_s_state   <= (|axi4_wstrb_i) ? AXI_WEXEC : AXI_BRESP;
             end else begin
               axi_s_state <= AXI_WDATA;
             end
@@ -227,7 +227,7 @@ module peripheral_dbg_pu_or1k_jsp_biu (
           if (axi4_wvalid_i) begin
             axi_wdata_reg <= axi4_wdata_i;
             axi_wstrb_reg <= axi4_wstrb_i;
-            axi_s_state   <= AXI_WEXEC;
+            axi_s_state   <= (|axi4_wstrb_i) ? AXI_WEXEC : AXI_BRESP;
           end
         end
         AXI_WEXEC: begin

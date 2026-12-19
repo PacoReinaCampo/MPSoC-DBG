@@ -1,0 +1,431 @@
+--------------------------------------------------------------------------------
+--                                            __ _      _     _               --
+--                                           / _(_)    | |   | |              --
+--                __ _ _   _  ___  ___ _ __ | |_ _  ___| | __| |              --
+--               / _` | | | |/ _ \/ _ \ '_ \|  _| |/ _ \ |/ _` |              --
+--              | (_| | |_| |  __/  __/ | | | | | |  __/ | (_| |              --
+--               \__, |\__,_|\___|\___|_| |_|_| |_|\___|_|\__,_|              --
+--                  | |                                                       --
+--                  |_|                                                       --
+--                                                                            --
+--                                                                            --
+--              MPSoC-RISCV CPU                                               --
+--              Debug Interface                                               --
+--              PU-OR1K                                                       --
+--              AMBA4 APB4 Bus Interface                        --
+--                                                                            --
+--------------------------------------------------------------------------------
+-- Copyright (c) 2018-2019 by the author(s)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+--
+--------------------------------------------------------------------------------
+-- Author(s):
+--   Nathan Yawn <nathan.yawn@opencores.org>
+--   Paco Reina Campo <pacoreinacampo@queenfield.tech>
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.peripheral_dbg_pu_or1k_defines.all;
+
+entity peripheral_dbg_pu_or1k_top is
+  generic (
+    DBG_APB4_SUPPORTED : string := "ENABLED";
+    DBG_CPU0_SUPPORTED     : string := "ENABLED";
+    DBG_CPU1_SUPPORTED     : string := "NONE";
+    DBG_JSP_SUPPORTED      : string := "ENABLED";
+    ADBG_JSP_SUPPORT_MULTI : string := "ENABLED";
+    ADBG_USE_HISPEED       : string := "ENABLED"
+  );
+  port (
+    -- JTAG signals
+    tck_i          : in  std_logic;
+    tdi_i          : in  std_logic;
+    tdo_o          : out std_logic;
+    rst_i          : in  std_logic;
+
+    -- TAP states
+    shift_dr_i     : in  std_logic;
+    pause_dr_i     : in  std_logic;
+    update_dr_i    : in  std_logic;
+    capture_dr_i   : in  std_logic;
+
+    -- Module select from TAP
+    debug_select_i : in  std_logic;
+
+    -- AMBA4 APB4 Bus Interface master
+    apb4_pclk_i        : in  std_logic;
+    apb4_presetn_i     : in  std_logic;
+    apb4_psel_o        : out std_logic;
+    apb4_penable_o     : out std_logic;
+    apb4_paddr_o       : out std_logic_vector(31 downto 0);
+    apb4_pwrite_o      : out std_logic;
+    apb4_pwdata_o      : out std_logic_vector(31 downto 0);
+    apb4_pstrb_o       : out std_logic_vector(3 downto 0);
+    apb4_pprot_o       : out std_logic_vector(2 downto 0);
+    apb4_prdata_i      : in  std_logic_vector(31 downto 0);
+    apb4_pready_i      : in  std_logic;
+    apb4_pslverr_i     : in  std_logic;
+
+    -- CPU signals
+    cpu0_clk_i     : in  std_logic;
+    cpu0_addr_o    : out std_logic_vector(31 downto 0);
+    cpu0_data_i    : in  std_logic_vector(31 downto 0);
+    cpu0_data_o    : out std_logic_vector(31 downto 0);
+    cpu0_bp_i      : in  std_logic;
+    cpu0_stall_o   : out std_logic;
+    cpu0_stb_o     : out std_logic;
+    cpu0_we_o      : out std_logic;
+    cpu0_ack_i     : in  std_logic;
+    cpu0_rst_o     : out std_logic;
+
+    cpu1_clk_i     : in  std_logic;
+    cpu1_addr_o    : out std_logic_vector(31 downto 0);
+    cpu1_data_i    : in  std_logic_vector(31 downto 0);
+    cpu1_data_o    : out std_logic_vector(31 downto 0);
+    cpu1_bp_i      : in  std_logic;
+    cpu1_stall_o   : out std_logic;
+    cpu1_stb_o     : out std_logic;
+    cpu1_we_o      : out std_logic;
+    cpu1_ack_i     : in  std_logic;
+    cpu1_rst_o     : out std_logic;
+
+    -- AMBA4 APB4 Bus Interface JSP slave
+    apb4_jsp_psel_i    : in  std_logic;
+    apb4_jsp_penable_i : in  std_logic;
+    apb4_jsp_paddr_i   : in  std_logic_vector(31 downto 0);
+    apb4_jsp_pwrite_i  : in  std_logic;
+    apb4_jsp_pwdata_i  : in  std_logic_vector(31 downto 0);
+    apb4_jsp_pstrb_i   : in  std_logic_vector(3 downto 0);
+    apb4_jsp_pprot_i   : in  std_logic_vector(2 downto 0);
+    apb4_jsp_prdata_o  : out std_logic_vector(31 downto 0);
+    apb4_jsp_pready_o  : out std_logic;
+    apb4_jsp_pslverr_o : out std_logic;
+    int_o              : out std_logic
+  );
+end entity peripheral_dbg_pu_or1k_top;
+
+architecture rtl of peripheral_dbg_pu_or1k_top is
+
+  component peripheral_dbg_pu_or1k_module_apb4 is
+    generic (
+      ADBG_USE_HISPEED : string := "ENABLED"
+    );
+    port (
+      tck_i           : in  std_logic;
+      module_tdo_o    : out std_logic;
+      tdi_i           : in  std_logic;
+      capture_dr_i    : in  std_logic;
+      shift_dr_i      : in  std_logic;
+      update_dr_i     : in  std_logic;
+      data_register_i : in  std_logic_vector(52 downto 0);
+      module_select_i : in  std_logic;
+      top_inhibit_o   : out std_logic;
+      rst_i           : in  std_logic;
+      apb4_pclk_i        : in  std_logic;
+      apb4_presetn_i     : in  std_logic;
+      apb4_psel_o        : out std_logic;
+      apb4_penable_o     : out std_logic;
+      apb4_paddr_o       : out std_logic_vector(31 downto 0);
+      apb4_pwrite_o      : out std_logic;
+      apb4_pwdata_o      : out std_logic_vector(31 downto 0);
+      apb4_pstrb_o       : out std_logic_vector(3 downto 0);
+      apb4_pprot_o       : out std_logic_vector(2 downto 0);
+      apb4_prdata_i      : in  std_logic_vector(31 downto 0);
+      apb4_pready_i      : in  std_logic;
+      apb4_pslverr_i     : in  std_logic
+    );
+  end component;
+
+  component peripheral_dbg_pu_or1k_module is
+    generic (
+      ADBG_USE_HISPEED : string := "ENABLED"
+    );
+    port (
+      tck_i           : in  std_logic;
+      module_tdo_o    : out std_logic;
+      tdi_i           : in  std_logic;
+      capture_dr_i    : in  std_logic;
+      shift_dr_i      : in  std_logic;
+      update_dr_i     : in  std_logic;
+      data_register_i : in  std_logic_vector(52 downto 0);
+      module_select_i : in  std_logic;
+      top_inhibit_o   : out std_logic;
+      rst_i           : in  std_logic;
+      cpu_clk_i       : in  std_logic;
+      cpu_addr_o      : out std_logic_vector(31 downto 0);
+      cpu_data_i      : in  std_logic_vector(31 downto 0);
+      cpu_data_o      : out std_logic_vector(31 downto 0);
+      cpu_stb_o       : out std_logic;
+      cpu_we_o        : out std_logic;
+      cpu_ack_i       : in  std_logic;
+      cpu_rst_o       : out std_logic;
+      cpu_bp_i        : in  std_logic;
+      cpu_stall_o     : out std_logic
+    );
+  end component;
+
+  component peripheral_dbg_pu_or1k_jsp_module is
+    generic (
+      ADBG_JSP_SUPPORT_MULTI : string := "ENABLED"
+    );
+    port (
+      tck_i           : in  std_logic;
+      module_tdo_o    : out std_logic;
+      tdi_i           : in  std_logic;
+      capture_dr_i    : in  std_logic;
+      shift_dr_i      : in  std_logic;
+      update_dr_i     : in  std_logic;
+      data_register_i : in  std_logic_vector(52 downto 0);
+      debug_select_i  : in  std_logic;
+      module_select_i : in  std_logic;
+      top_inhibit_o   : out std_logic;
+      rst_i           : in  std_logic;
+      apb4_pclk_i        : in  std_logic;
+      apb4_presetn_i     : in  std_logic;
+      apb4_psel_i        : in  std_logic;
+      apb4_penable_i     : in  std_logic;
+      apb4_paddr_i       : in  std_logic_vector(31 downto 0);
+      apb4_pwrite_i      : in  std_logic;
+      apb4_pwdata_i      : in  std_logic_vector(31 downto 0);
+      apb4_pstrb_i       : in  std_logic_vector(3 downto 0);
+      apb4_pprot_i       : in  std_logic_vector(2 downto 0);
+      apb4_prdata_o      : out std_logic_vector(31 downto 0);
+      apb4_pready_o      : out std_logic;
+      apb4_pslverr_o     : out std_logic;
+      int_o              : out std_logic
+    );
+  end component;
+
+  signal tdo_apb4       : std_logic;
+  signal tdo_cpu0        : std_logic;
+  signal tdo_cpu1        : std_logic;
+  signal tdo_jsp         : std_logic;
+
+  signal input_shift_reg : std_logic_vector(DBG_TOP_MODULE_DATA_LEN-1 downto 0);
+  signal module_id_reg   : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH-1 downto 0);
+
+  signal select_cmd      : std_logic;
+  signal module_id_in    : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH-1 downto 0);
+  signal module_selects  : std_logic_vector(DBG_TOP_MAX_MODULES-1 downto 0);
+  signal select_inhibit  : std_logic;
+  signal module_inhibit  : std_logic_vector(3 downto 0);
+
+begin
+
+  select_cmd   <= input_shift_reg(52);
+  module_id_in <= input_shift_reg(51 downto 50);
+
+  p_mod_id : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      module_id_reg <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (debug_select_i = '1' and select_cmd = '1' and update_dr_i = '1' and select_inhibit = '0') then
+        module_id_reg <= module_id_in;
+      end if;
+    end if;
+  end process;
+
+  p_mod_sel : process (module_id_reg)
+  begin
+    module_selects                                    <= (others => '0');
+    module_selects(to_integer(unsigned(module_id_reg))) <= '1';
+  end process;
+
+  p_shift : process (tck_i, rst_i)
+  begin
+    if (rst_i = '1') then
+      input_shift_reg <= (others => '0');
+    elsif rising_edge(tck_i) then
+      if (debug_select_i = '1' and shift_dr_i = '1') then
+        input_shift_reg <= tdi_i & input_shift_reg(52 downto 1);
+      end if;
+    end if;
+  end process;
+
+  gen_apb4 : if (DBG_APB4_SUPPORTED /= "NONE") generate
+    i_dbg_apb4 : peripheral_dbg_pu_or1k_module_apb4
+      generic map (
+        ADBG_USE_HISPEED => ADBG_USE_HISPEED
+      )
+      port map (
+        tck_i           => tck_i,
+        module_tdo_o    => tdo_apb4,
+        tdi_i           => tdi_i,
+        capture_dr_i    => capture_dr_i,
+        shift_dr_i      => shift_dr_i,
+        update_dr_i     => update_dr_i,
+        data_register_i => input_shift_reg,
+        module_select_i => module_selects(to_integer(unsigned(DBG_TOP_APB4_DEBUG_MODULE))),
+        top_inhibit_o   => module_inhibit(to_integer(unsigned(DBG_TOP_APB4_DEBUG_MODULE))),
+        rst_i           => rst_i,
+        apb4_pclk_i        => apb4_pclk_i,
+        apb4_presetn_i     => apb4_presetn_i,
+        apb4_psel_o        => apb4_psel_o,
+        apb4_penable_o     => apb4_penable_o,
+        apb4_paddr_o       => apb4_paddr_o,
+        apb4_pwrite_o      => apb4_pwrite_o,
+        apb4_pwdata_o      => apb4_pwdata_o,
+        apb4_pstrb_o       => apb4_pstrb_o,
+        apb4_pprot_o       => apb4_pprot_o,
+        apb4_prdata_i      => apb4_prdata_i,
+        apb4_pready_i      => apb4_pready_i,
+        apb4_pslverr_i     => apb4_pslverr_i
+      );
+  end generate;
+
+  gen_no_apb4 : if (DBG_APB4_SUPPORTED = "NONE") generate
+    tdo_apb4                                           <= '0';
+    module_inhibit(to_integer(unsigned(DBG_TOP_APB4_DEBUG_MODULE))) <= '0';
+  end generate;
+
+  gen_cpu0 : if (DBG_CPU0_SUPPORTED /= "NONE") generate
+    i_dbg_cpu_or1k : peripheral_dbg_pu_or1k_module
+      generic map (
+        ADBG_USE_HISPEED => ADBG_USE_HISPEED
+      )
+      port map (
+        tck_i           => tck_i,
+        module_tdo_o    => tdo_cpu0,
+        tdi_i           => tdi_i,
+        capture_dr_i    => capture_dr_i,
+        shift_dr_i      => shift_dr_i,
+        update_dr_i     => update_dr_i,
+        data_register_i => input_shift_reg,
+        module_select_i => module_selects(to_integer(unsigned(DBG_TOP_CPU0_DEBUG_MODULE))),
+        top_inhibit_o   => module_inhibit(to_integer(unsigned(DBG_TOP_CPU0_DEBUG_MODULE))),
+        rst_i           => rst_i,
+        cpu_clk_i       => cpu0_clk_i,
+        cpu_addr_o      => cpu0_addr_o,
+        cpu_data_i      => cpu0_data_i,
+        cpu_data_o      => cpu0_data_o,
+        cpu_bp_i        => cpu0_bp_i,
+        cpu_stall_o     => cpu0_stall_o,
+        cpu_stb_o       => cpu0_stb_o,
+        cpu_we_o        => cpu0_we_o,
+        cpu_ack_i       => cpu0_ack_i,
+        cpu_rst_o       => cpu0_rst_o
+      );
+  end generate;
+
+  gen_no_cpu0 : if (DBG_CPU0_SUPPORTED = "NONE") generate
+    tdo_cpu0                                                    <= '0';
+    module_inhibit(to_integer(unsigned(DBG_TOP_CPU0_DEBUG_MODULE))) <= '0';
+    cpu0_addr_o                                                 <= (others => '0');
+    cpu0_data_o                                                 <= (others => '0');
+    cpu0_stall_o                                                <= '0';
+    cpu0_stb_o                                                  <= '0';
+    cpu0_we_o                                                   <= '0';
+    cpu0_rst_o                                                  <= '0';
+  end generate;
+
+  gen_cpu1 : if (DBG_CPU1_SUPPORTED /= "NONE") generate
+    i_dbg_cpu_2 : peripheral_dbg_pu_or1k_module
+      generic map (
+        ADBG_USE_HISPEED => ADBG_USE_HISPEED
+      )
+      port map (
+        tck_i           => tck_i,
+        module_tdo_o    => tdo_cpu1,
+        tdi_i           => tdi_i,
+        capture_dr_i    => capture_dr_i,
+        shift_dr_i      => shift_dr_i,
+        update_dr_i     => update_dr_i,
+        data_register_i => input_shift_reg,
+        module_select_i => module_selects(to_integer(unsigned(DBG_TOP_CPU1_DEBUG_MODULE))),
+        top_inhibit_o   => module_inhibit(to_integer(unsigned(DBG_TOP_CPU1_DEBUG_MODULE))),
+        rst_i           => rst_i,
+        cpu_clk_i       => cpu1_clk_i,
+        cpu_addr_o      => cpu1_addr_o,
+        cpu_data_i      => cpu1_data_i,
+        cpu_data_o      => cpu1_data_o,
+        cpu_bp_i        => cpu1_bp_i,
+        cpu_stall_o     => cpu1_stall_o,
+        cpu_stb_o       => cpu1_stb_o,
+        cpu_we_o        => cpu1_we_o,
+        cpu_ack_i       => cpu1_ack_i,
+        cpu_rst_o       => cpu1_rst_o
+      );
+  end generate;
+
+  gen_no_cpu1 : if (DBG_CPU1_SUPPORTED = "NONE") generate
+    tdo_cpu1                                                    <= '0';
+    module_inhibit(to_integer(unsigned(DBG_TOP_CPU1_DEBUG_MODULE))) <= '0';
+    cpu1_addr_o                                                 <= (others => '0');
+    cpu1_data_o                                                 <= (others => '0');
+    cpu1_stall_o                                                <= '0';
+    cpu1_stb_o                                                  <= '0';
+    cpu1_we_o                                                   <= '0';
+    cpu1_rst_o                                                  <= '0';
+  end generate;
+
+  gen_jsp : if (DBG_JSP_SUPPORTED /= "NONE") generate
+    i_dbg_jsp : peripheral_dbg_pu_or1k_jsp_module
+      generic map (
+        ADBG_JSP_SUPPORT_MULTI => ADBG_JSP_SUPPORT_MULTI
+      )
+      port map (
+        tck_i           => tck_i,
+        module_tdo_o    => tdo_jsp,
+        tdi_i           => tdi_i,
+        capture_dr_i    => capture_dr_i,
+        shift_dr_i      => shift_dr_i,
+        update_dr_i     => update_dr_i,
+        data_register_i => input_shift_reg,
+        debug_select_i  => debug_select_i,
+        module_select_i => module_selects(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))),
+        top_inhibit_o   => module_inhibit(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))),
+        rst_i           => rst_i,
+        apb4_pclk_i        => apb4_pclk_i,
+        apb4_presetn_i     => apb4_presetn_i,
+        apb4_psel_i        => apb4_jsp_psel_i,
+        apb4_penable_i     => apb4_jsp_penable_i,
+        apb4_paddr_i       => apb4_jsp_paddr_i,
+        apb4_pwrite_i      => apb4_jsp_pwrite_i,
+        apb4_pwdata_i      => apb4_jsp_pwdata_i,
+        apb4_pstrb_i       => apb4_jsp_pstrb_i,
+        apb4_pprot_i       => apb4_jsp_pprot_i,
+        apb4_prdata_o      => apb4_jsp_prdata_o,
+        apb4_pready_o      => apb4_jsp_pready_o,
+        apb4_pslverr_o     => apb4_jsp_pslverr_o,
+        int_o              => int_o
+      );
+  end generate;
+
+  gen_no_jsp : if (DBG_JSP_SUPPORTED = "NONE") generate
+    tdo_jsp                                                    <= '0';
+    module_inhibit(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))) <= '0';
+  end generate;
+
+  select_inhibit <= module_inhibit(0) or module_inhibit(1) or module_inhibit(2) or module_inhibit(3);
+
+  p_tdo_mux : process (module_id_reg, tdo_apb4, tdo_cpu0, tdo_cpu1, tdo_jsp)
+  begin
+    case module_id_reg is
+      when DBG_TOP_APB4_DEBUG_MODULE          => tdo_o <= tdo_apb4;
+      when DBG_TOP_CPU0_DEBUG_MODULE => tdo_o <= tdo_cpu0;
+      when DBG_TOP_CPU1_DEBUG_MODULE => tdo_o <= tdo_cpu1;
+      when DBG_TOP_JSP_DEBUG_MODULE  => tdo_o <= tdo_jsp;
+      when others                    => tdo_o <= '0';
+    end case;
+  end process;
+
+end architecture rtl;

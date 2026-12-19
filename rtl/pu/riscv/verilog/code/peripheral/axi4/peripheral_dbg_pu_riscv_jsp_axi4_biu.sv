@@ -182,7 +182,7 @@ module peripheral_dbg_pu_riscv_jsp_axi4_biu (
             axi_addr_reg <= AWADDR;
             if (WVALID) begin
               axi_wdata_reg <= WDATA;
-              axi_s_state   <= AXI_WEXEC;
+              axi_s_state   <= (|WSTRB) ? AXI_WEXEC : AXI_BRESP;
             end else begin
               axi_s_state <= AXI_WDATA;
             end
@@ -195,7 +195,7 @@ module peripheral_dbg_pu_riscv_jsp_axi4_biu (
         AXI_WDATA: begin
           if (WVALID) begin
             axi_wdata_reg <= WDATA;
-            axi_s_state   <= AXI_WEXEC;
+            axi_s_state   <= (|WSTRB) ? AXI_WEXEC : AXI_BRESP;
           end
         end
         AXI_WEXEC: begin

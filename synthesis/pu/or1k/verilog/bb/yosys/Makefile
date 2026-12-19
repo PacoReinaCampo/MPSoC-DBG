@@ -9,7 +9,7 @@
 ##                  |_|                                                          ##
 ##                                                                               ##
 ##                                                                               ##
-##              MPSoC-SPRAM CPU                                                  ##
+##              MPSoC-DBG CPU                                                    ##
 ##              Synthesis Test Makefile                                          ##
 ##                                                                               ##
 ###################################################################################
@@ -42,10 +42,29 @@
 ##                                                                               ##
 ###################################################################################
 
+SV2V ?= sv2v
+export PATH := $(PATH):$(HOME)/.local/bin
+
+SOURCES = ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_bb_biu.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_biu.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_bytefifo.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_crc32.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_jsp_biu.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_jsp_module.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_module.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_module_bb.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_status_reg.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_syncflop.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_syncreg.sv \
+          ../../../../../../rtl/pu/or1k/verilog/code/peripheral/bb/peripheral_dbg_pu_or1k_top.sv
+
+.PHONY: all synthesize clean
+
 all: synthesize
 
 synthesize:
+	$(SV2V) -DSYNTHESIS -I../../../../../../rtl/pu/or1k/verilog/code/pkg/bb --top=peripheral_dbg_pu_or1k_top $(SOURCES) > system.v
 	yosys -s system.ys
 
 clean:
-	rm -rf *.v
+	rm -f system.v system.edif abc.history
