@@ -105,7 +105,7 @@ foreach name {m_ahb4} {
 foreach name {s_apb4} {
   set bus [ipx::add_bus_interface $name $core]
   set_property bus_type_vlnv xilinx.com:interface:apb:1.0 $bus
-  set_property abstraction_type_vlnv xilinx.com:interface:apb_rtl:1.0 $bus
+  set_property abstraction_type_vlnv queenfield.tech:interface:apb4_rtl:1.0 $bus
   set_property interface_mode slave $bus
   foreach {logical physical} {
     PSEL            psel
