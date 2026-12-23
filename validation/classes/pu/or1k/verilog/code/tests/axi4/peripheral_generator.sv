@@ -39,16 +39,24 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Generate random writes and matching reads at the same address.
 class peripheral_generator;
+  // Request count and mailbox feeding the driver.
   int count;
   mailbox #(peripheral_transaction) generator_to_driver;
 
-  function new(mailbox #(peripheral_transaction) generator_to_driver);
+  // Connect the transaction channels supplied by the environment.
+  function new(
+    input mailbox#(peripheral_transaction) generator_to_driver  // Pending requests.
+      );
     this.generator_to_driver = generator_to_driver;
   endfunction
 
+  // Pair every randomized write with a read of the same words.
   task run();
-    peripheral_transaction wr_tr, rd_tr;
+    // Matching write and read transactions.
+    peripheral_transaction wr_tr;
+    peripheral_transaction rd_tr;
     for (int i = 0; i < count; i++) begin
       wr_tr = new();
       if (!wr_tr.randomize()) $fatal(1, "Randomization failed");
@@ -56,7 +64,7 @@ class peripheral_generator;
       wr_tr.is_write = 1'b1;
       generator_to_driver.put(wr_tr);
 
-      rd_tr = new();
+      rd_tr          = new();
       rd_tr.addr     = wr_tr.addr;
       rd_tr.nwords   = wr_tr.nwords;
       rd_tr.is_write = 1'b0;

@@ -38,9 +38,11 @@
 //   Nico Gutmann <nicolai.gutmann@gmail.com>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Transfer memory requests and data between debug packets and the bus.
 module peripheral_dbg_soc_osd_mam_tl #(
+  // Bus widths and address windows for up to eight memory regions.
   parameter  XLEN        = 32,
   parameter  PLEN        = 32,
   parameter  MAX_PKT_LEN = 12,
@@ -61,18 +63,23 @@ module peripheral_dbg_soc_osd_mam_tl #(
   parameter  BASE_ADDR6  = 0,
   parameter  MEM_SIZE7   = 0,
   parameter  BASE_ADDR7  = 0,
+  // Define sw.
   localparam SW          = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
-  input  dii_flit         debug_in,
-  output dii_flit         debug_out,
-  output                  debug_in_ready,
-  input                   debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
-  input  [          15:0] id,
+  // Module identifier used to address debug packets.
+  input [15:0] id,
 
+  // Flow control and payload for the transfer handshake.
   output [           2:0] tl_a_opcode_o,
   output [           2:0] tl_a_param_o,
   output [           2:0] tl_a_size_o,
@@ -84,6 +91,7 @@ module peripheral_dbg_soc_osd_mam_tl #(
   output                  tl_a_valid_o,
   input                   tl_a_ready_i,
 
+  // Flow control and payload for the transfer handshake.
   input  [           2:0] tl_d_opcode_i,
   input  [           1:0] tl_d_param_i,
   input  [           2:0] tl_d_size_i,
@@ -96,6 +104,7 @@ module peripheral_dbg_soc_osd_mam_tl #(
   output                  tl_d_ready_o
 );
 
+  // Flow control and payload for the transfer handshake.
   logic            req_valid;
   logic            req_ready;
   logic            req_we;
@@ -104,16 +113,19 @@ module peripheral_dbg_soc_osd_mam_tl #(
   logic [    12:0] req_beats;
   logic            req_sync;
 
+  // Flow control and payload for the transfer handshake.
   logic            write_valid;
   logic [XLEN-1:0] write_data;
   logic [SW  -1:0] write_strb;
   logic            write_ready;
   logic            write_complete;
 
+  // Flow control and payload for the transfer handshake.
   logic            read_valid;
   logic [XLEN-1:0] read_data;
   logic            read_ready;
 
+  // Connect the mam interface.
   peripheral_dbg_soc_osd_mam #(
     .DATA_WIDTH (XLEN),
     .ADDR_WIDTH (PLEN),
@@ -143,6 +155,7 @@ module peripheral_dbg_soc_osd_mam_tl #(
 
   assign write_complete = 1'b1;
 
+  // Connect the memory access module to the TL bus.
   peripheral_dbg_soc_osd_mam_if_tl #(
     .XLEN(XLEN),
     .PLEN(PLEN)

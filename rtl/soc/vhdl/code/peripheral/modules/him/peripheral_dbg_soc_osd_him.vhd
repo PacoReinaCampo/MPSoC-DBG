@@ -39,66 +39,78 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_soc_pkg.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_soc_pkg.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Bridge the host stream and debug interconnect.
 
 entity peripheral_dbg_soc_osd_him is
   generic (
+    -- Maximum packet length in debug flits.
     MAX_PKT_LEN : integer := 12
   );
   port (
-    clk            : in  std_logic;
-    rst            : in  std_logic;
-    glip_in_data   : in  std_logic_vector(15 downto 0);
-    glip_in_valid  : in  std_logic;
-    glip_in_ready  : out std_logic;
-    glip_out_data  : out std_logic_vector(15 downto 0);
-    glip_out_valid : out std_logic;
-    glip_out_ready : in  std_logic;
-    dii_out        : out dii_flit;
-    dii_out_ready  : in  std_logic;
-    dii_in         : in  dii_flit;
-    dii_in_ready   : out std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk            : in    std_logic;
+    rst            : in    std_logic;
+    glip_in_data   : in    std_logic_vector(15 downto 0);
+    glip_in_valid  : in    std_logic;
+    glip_in_ready  : out   std_logic;
+    glip_out_data  : out   std_logic_vector(15 downto 0);
+    glip_out_valid : out   std_logic;
+    glip_out_ready : in    std_logic;
+    dii_out        : out   dii_flit_t;
+    dii_out_ready  : in    std_logic;
+    dii_in         : in    dii_flit_t;
+    dii_in_ready   : out   std_logic
   );
 end entity peripheral_dbg_soc_osd_him;
 
+-- Implement the soc OSD him datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_him is
 
+  -- Define cnt w.
   constant CNT_W : integer := clog2(MAX_PKT_LEN + 1);
 
   component peripheral_dbg_soc_dii_buffer is
     generic (
+      -- Buffer depth in flits and packet buffering mode.
       BUF_SIZE   : integer := 4;
       FULLPACKET : integer := 0
     );
     port (
-      clk            : in  std_logic;
-      rst            : in  std_logic;
-      packet_size    : out std_logic_vector(clog2(BUF_SIZE + 1)-1 downto 0);
-      flit_in        : in  dii_flit;
-      flit_in_ready  : out std_logic;
-      flit_out       : out dii_flit;
-      flit_out_ready : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk            : in    std_logic;
+      rst            : in    std_logic;
+      packet_size    : out   std_logic_vector(clog2(BUF_SIZE + 1) - 1 downto 0);
+      flit_in        : in    dii_flit_t;
+      flit_in_ready  : out   std_logic;
+      flit_out       : out   dii_flit_t;
+      flit_out_ready : in    std_logic
     );
   end component;
 
-  signal ingress_active     : std_logic;
-  signal ingress_size       : unsigned(15 downto 0);
-  signal ingress_flit       : dii_flit;
-  signal ingress_flit_rdy   : std_logic;
+  -- Track an incoming packet and its flit handshake.
+  signal ingress_active   : std_logic;
+  signal ingress_size     : unsigned(15 downto 0);
+  signal ingress_flit     : dii_flit_t;
+  signal ingress_flit_rdy : std_logic;
 
-  signal egress_active      : std_logic;
-  signal egress_flit        : dii_flit;
-  signal egress_flit_rdy    : std_logic;
-  signal egress_pkt_size    : std_logic_vector(CNT_W-1 downto 0);
+  -- Track an outgoing packet and its size.
+  signal egress_active   : std_logic;
+  signal egress_flit     : dii_flit_t;
+  signal egress_flit_rdy : std_logic;
+  signal egress_pkt_size : std_logic_vector(CNT_W - 1 downto 0);
 
 begin
 
   -- Ingress: GLIP -> DII (length-prefixed stream into full-packet DII buffer)
   p_ingress_seq : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         ingress_active <= '0';
@@ -120,13 +132,15 @@ begin
         end if;
       end if;
     end if;
-  end process;
+
+  end process p_ingress_seq;
 
   glip_in_ready      <= '1' when (ingress_active = '0') else ingress_flit_rdy;
   ingress_flit.valid <= glip_in_valid when (ingress_active = '1') else '0';
   ingress_flit.last  <= '1' when (ingress_active = '1' and ingress_size = to_unsigned(1, 16)) else '0';
   ingress_flit.data  <= glip_in_data;
 
+  -- Connect the ingress buf interface.
   u_ingress_buf : peripheral_dbg_soc_dii_buffer
     generic map (BUF_SIZE => MAX_PKT_LEN, FULLPACKET => 1)
     port map (
@@ -152,8 +166,10 @@ begin
       flit_out_ready => egress_flit_rdy
     );
 
+  -- Update egress_active on the rising edge of clk.
   p_egress_seq : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         egress_active <= '0';
@@ -169,10 +185,13 @@ begin
         end if;
       end if;
     end if;
-  end process;
 
+  end process p_egress_seq;
+
+  -- Compute glip_out_valid, glip_out_data from the current inputs.
   p_egress_comb : process (egress_active, egress_flit, egress_pkt_size, glip_out_ready)
   begin
+
     if (egress_active = '0') then
       glip_out_valid  <= egress_flit.valid;
       glip_out_data   <= std_logic_vector(resize(unsigned(egress_pkt_size), 16));
@@ -182,6 +201,7 @@ begin
       glip_out_data   <= egress_flit.data;
       egress_flit_rdy <= glip_out_ready;
     end if;
-  end process;
+
+  end process p_egress_comb;
 
 end architecture rtl;

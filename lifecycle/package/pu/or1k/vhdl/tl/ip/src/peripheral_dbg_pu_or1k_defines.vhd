@@ -41,10 +41,11 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
 
-package peripheral_dbg_pu_or1k_defines is
+-- Share pu or1k defines definitions across design units.
+package peripheral_dbg_pu_or1k_defines_pkg is
 
   -- Length of the MODULE ID register
   constant DBG_TOP_MODULE_ID_LENGTH : integer := 2;
@@ -53,8 +54,9 @@ package peripheral_dbg_pu_or1k_defines is
   constant DBG_TOP_MAX_MODULES : integer := 4;
 
   -- Chains
+  -- Define DBG top wishbone debug module and related encodings.
   constant DBG_TOP_WISHBONE_DEBUG_MODULE : std_logic_vector(1 downto 0) := "00";
-  constant DBG_TOP_TL_DEBUG_MODULE : std_logic_vector(1 downto 0) := "00";
+  constant DBG_TOP_TL_DEBUG_MODULE       : std_logic_vector(1 downto 0) := "00";
   constant DBG_TOP_CPU0_DEBUG_MODULE     : std_logic_vector(1 downto 0) := "01";
   constant DBG_TOP_CPU1_DEBUG_MODULE     : std_logic_vector(1 downto 0) := "10";
   constant DBG_TOP_JSP_DEBUG_MODULE      : std_logic_vector(1 downto 0) := "11";
@@ -68,7 +70,7 @@ package peripheral_dbg_pu_or1k_defines is
 
   -- Index 0 is the Status register, used for stall and reset
   constant DBG_OR1K_INTREG_STATUS : std_logic_vector(0 downto 0) := "0";
-  constant DBG_OR1K_STATUS_LEN    : integer := 2;
+  constant DBG_OR1K_STATUS_LEN    : integer                      := 2;
 
   -- Valid commands/opcodes for the or1k debug module
   constant DBG_OR1K_CMD_BWRITE32 : std_logic_vector(3 downto 0) := X"3";
@@ -76,4 +78,4 @@ package peripheral_dbg_pu_or1k_defines is
   constant DBG_OR1K_CMD_IREG_WR  : std_logic_vector(3 downto 0) := X"9";
   constant DBG_OR1K_CMD_IREG_SEL : std_logic_vector(3 downto 0) := X"d";
 
-end package peripheral_dbg_pu_or1k_defines;
+end package peripheral_dbg_pu_or1k_defines_pkg;

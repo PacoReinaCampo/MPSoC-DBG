@@ -40,128 +40,139 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Decode JTAG serial port transfers.
 
 entity peripheral_dbg_pu_riscv_jsp_module_axi4 is
   generic (
+    -- Width of the JTAG serial port shift register in bits.
     DBG_JSP_DATAREG_LEN : integer := 64
   );
   port (
-    rst_i           : in  std_logic;
+    -- Reset the debug interface.
+    rst_i : in    std_logic;
 
     -- JTAG signals
-    tck_i           : in  std_logic;
-    tdi_i           : in  std_logic;
-    module_tdo_o    : out std_logic;
+    tck_i        : in    std_logic;
+    tdi_i        : in    std_logic;
+    module_tdo_o : out   std_logic;
 
     -- TAP states
-    capture_dr_i    : in  std_logic;
-    shift_dr_i      : in  std_logic;
-    update_dr_i     : in  std_logic;
+    capture_dr_i : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
 
-    data_register_i : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-    module_select_i : in  std_logic;
-    top_inhibit_o   : out std_logic;
+    -- Shared scan data and control for the selected debug chain.
+    data_register_i : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+    module_select_i : in    std_logic;
+    top_inhibit_o   : out   std_logic;
 
     -- AMBA4 AXI4 Bus Interface JSP slave
-    ACLK             : in  std_logic;
-    ARESETn          : in  std_logic;
-    AWID             : in  std_logic_vector(3 downto 0);
-    AWADDR           : in  std_logic_vector(2 downto 0);
-    AWVALID          : in  std_logic;
-    AWREADY          : out std_logic;
-    WDATA            : in  std_logic_vector(7 downto 0);
-    WSTRB            : in  std_logic_vector(0 downto 0);
-    WLAST            : in  std_logic;
-    WVALID           : in  std_logic;
-    WREADY           : out std_logic;
-    BID              : out std_logic_vector(3 downto 0);
-    BRESP            : out std_logic_vector(1 downto 0);
-    BVALID           : out std_logic;
-    BREADY           : in  std_logic;
-    ARID             : in  std_logic_vector(3 downto 0);
-    ARADDR           : in  std_logic_vector(2 downto 0);
-    ARVALID          : in  std_logic;
-    ARREADY          : out std_logic;
-    RID              : out std_logic_vector(3 downto 0);
-    RDATA            : out std_logic_vector(7 downto 0);
-    RRESP            : out std_logic_vector(1 downto 0);
-    RLAST            : out std_logic;
-    RVALID           : out std_logic;
-    RREADY           : in  std_logic;
-    int_o            : out std_logic
+    aclk     : in    std_logic;
+    areset_n : in    std_logic;
+    awid     : in    std_logic_vector(3 downto 0);
+    awaddr   : in    std_logic_vector(2 downto 0);
+    awvalid  : in    std_logic;
+    awready  : out   std_logic;
+    wdata    : in    std_logic_vector(7 downto 0);
+    wstrb    : in    std_logic_vector(0 downto 0);
+    wlast    : in    std_logic;
+    wvalid   : in    std_logic;
+    wready   : out   std_logic;
+    bid      : out   std_logic_vector(3 downto 0);
+    bresp    : out   std_logic_vector(1 downto 0);
+    bvalid   : out   std_logic;
+    bready   : in    std_logic;
+    arid     : in    std_logic_vector(3 downto 0);
+    araddr   : in    std_logic_vector(2 downto 0);
+    arvalid  : in    std_logic;
+    arready  : out   std_logic;
+    rid      : out   std_logic_vector(3 downto 0);
+    rdata    : out   std_logic_vector(7 downto 0);
+    rresp    : out   std_logic_vector(1 downto 0);
+    rlast    : out   std_logic;
+    rvalid   : out   std_logic;
+    rready   : in    std_logic;
+    int_o    : out   std_logic
   );
 end entity peripheral_dbg_pu_riscv_jsp_module_axi4;
+
+-- Implement the riscv JSP module AXI4 datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_jsp_module_axi4 is
 
   component peripheral_dbg_pu_riscv_jsp_module_core is
     generic (
+      -- Width of the JTAG serial port shift register in bits.
       DBG_JSP_DATAREG_LEN : integer := 64
     );
     port (
-      rst_i               : in  std_logic;
-      tck_i               : in  std_logic;
-      tdi_i               : in  std_logic;
-      module_tdo_o        : out std_logic;
-      capture_dr_i        : in  std_logic;
-      shift_dr_i          : in  std_logic;
-      update_dr_i         : in  std_logic;
-      data_register_i     : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-      module_select_i     : in  std_logic;
-      top_inhibit_o       : out std_logic;
-      biu_clk             : out std_logic;
-      biu_rst             : out std_logic;
-      biu_di              : out std_logic_vector(7 downto 0);
-      biu_do              : in  std_logic_vector(7 downto 0);
-      biu_space_available : in  std_logic_vector(3 downto 0);
-      biu_bytes_available : in  std_logic_vector(3 downto 0);
-      biu_rd_strobe       : out std_logic;
-      biu_wr_strobe       : out std_logic
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      rst_i               : in    std_logic;
+      tck_i               : in    std_logic;
+      tdi_i               : in    std_logic;
+      module_tdo_o        : out   std_logic;
+      capture_dr_i        : in    std_logic;
+      shift_dr_i          : in    std_logic;
+      update_dr_i         : in    std_logic;
+      data_register_i     : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+      module_select_i     : in    std_logic;
+      top_inhibit_o       : out   std_logic;
+      biu_clk             : out   std_logic;
+      biu_rst             : out   std_logic;
+      biu_di              : out   std_logic_vector(7 downto 0);
+      biu_do              : in    std_logic_vector(7 downto 0);
+      biu_space_available : in    std_logic_vector(3 downto 0);
+      biu_bytes_available : in    std_logic_vector(3 downto 0);
+      biu_rd_strobe       : out   std_logic;
+      biu_wr_strobe       : out   std_logic
     );
   end component;
 
   component peripheral_dbg_pu_riscv_jsp_axi4_biu is
     port (
-      tck_i             : in  std_logic;
-      rst_i             : in  std_logic;
-      data_i            : in  std_logic_vector(7 downto 0);
-      data_o            : out std_logic_vector(7 downto 0);
-      bytes_available_o : out std_logic_vector(3 downto 0);
-      bytes_free_o      : out std_logic_vector(3 downto 0);
-      rd_strobe_i       : in  std_logic;
-      wr_strobe_i       : in  std_logic;
-      ACLK             : in  std_logic;
-      ARESETn          : in  std_logic;
-      AWID             : in  std_logic_vector(3 downto 0);
-      AWADDR           : in  std_logic_vector(2 downto 0);
-      AWVALID          : in  std_logic;
-      AWREADY          : out std_logic;
-      WDATA            : in  std_logic_vector(7 downto 0);
-      WSTRB            : in  std_logic_vector(0 downto 0);
-      WLAST            : in  std_logic;
-      WVALID           : in  std_logic;
-      WREADY           : out std_logic;
-      BID              : out std_logic_vector(3 downto 0);
-      BRESP            : out std_logic_vector(1 downto 0);
-      BVALID           : out std_logic;
-      BREADY           : in  std_logic;
-      ARID             : in  std_logic_vector(3 downto 0);
-      ARADDR           : in  std_logic_vector(2 downto 0);
-      ARVALID          : in  std_logic;
-      ARREADY          : out std_logic;
-      RID              : out std_logic_vector(3 downto 0);
-      RDATA            : out std_logic_vector(7 downto 0);
-      RRESP            : out std_logic_vector(1 downto 0);
-      RLAST            : out std_logic;
-      RVALID           : out std_logic;
-      RREADY           : in  std_logic;
-      int_o            : out std_logic
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      tck_i             : in    std_logic;
+      rst_i             : in    std_logic;
+      data_i            : in    std_logic_vector(7 downto 0);
+      data_o            : out   std_logic_vector(7 downto 0);
+      bytes_available_o : out   std_logic_vector(3 downto 0);
+      bytes_free_o      : out   std_logic_vector(3 downto 0);
+      rd_strobe_i       : in    std_logic;
+      wr_strobe_i       : in    std_logic;
+      aclk              : in    std_logic;
+      areset_n          : in    std_logic;
+      awid              : in    std_logic_vector(3 downto 0);
+      awaddr            : in    std_logic_vector(2 downto 0);
+      awvalid           : in    std_logic;
+      awready           : out   std_logic;
+      wdata             : in    std_logic_vector(7 downto 0);
+      wstrb             : in    std_logic_vector(0 downto 0);
+      wlast             : in    std_logic;
+      wvalid            : in    std_logic;
+      wready            : out   std_logic;
+      bid               : out   std_logic_vector(3 downto 0);
+      bresp             : out   std_logic_vector(1 downto 0);
+      bvalid            : out   std_logic;
+      bready            : in    std_logic;
+      arid              : in    std_logic_vector(3 downto 0);
+      araddr            : in    std_logic_vector(2 downto 0);
+      arvalid           : in    std_logic;
+      arready           : out   std_logic;
+      rid               : out   std_logic_vector(3 downto 0);
+      rdata             : out   std_logic_vector(7 downto 0);
+      rresp             : out   std_logic_vector(1 downto 0);
+      rlast             : out   std_logic;
+      rvalid            : out   std_logic;
+      rready            : in    std_logic;
+      int_o             : out   std_logic
     );
   end component;
 
+  -- A high push control writes a byte. A low level removes the oldest byte when enabled.
   signal biu_clk             : std_logic;
   signal biu_rst             : std_logic;
   signal biu_di              : std_logic_vector(7 downto 0);
@@ -173,7 +184,8 @@ architecture rtl of peripheral_dbg_pu_riscv_jsp_module_axi4 is
 
 begin
 
-  jsp_core_inst : peripheral_dbg_pu_riscv_jsp_module_core
+  -- Connect the JSP core interface.
+  u_jsp_core : peripheral_dbg_pu_riscv_jsp_module_core
     generic map (
       DBG_JSP_DATAREG_LEN => DBG_JSP_DATAREG_LEN
     )
@@ -198,7 +210,8 @@ begin
       biu_wr_strobe       => biu_wr_strobe
     );
 
-  jsp_axi4_biu_inst : peripheral_dbg_pu_riscv_jsp_axi4_biu
+  -- Connect the JSP AXI4 BIU interface.
+  u_jsp_axi4_biu : peripheral_dbg_pu_riscv_jsp_axi4_biu
     port map (
       tck_i             => biu_clk,
       rst_i             => biu_rst,
@@ -208,32 +221,32 @@ begin
       bytes_free_o      => biu_space_available,
       rd_strobe_i       => biu_rd_strobe,
       wr_strobe_i       => biu_wr_strobe,
-      ACLK             => ACLK,
-      ARESETn          => ARESETn,
-      AWID             => AWID,
-      AWADDR           => AWADDR,
-      AWVALID          => AWVALID,
-      AWREADY          => AWREADY,
-      WDATA            => WDATA,
-      WSTRB            => WSTRB,
-      WLAST            => WLAST,
-      WVALID           => WVALID,
-      WREADY           => WREADY,
-      BID              => BID,
-      BRESP            => BRESP,
-      BVALID           => BVALID,
-      BREADY           => BREADY,
-      ARID             => ARID,
-      ARADDR           => ARADDR,
-      ARVALID          => ARVALID,
-      ARREADY          => ARREADY,
-      RID              => RID,
-      RDATA            => RDATA,
-      RRESP            => RRESP,
-      RLAST            => RLAST,
-      RVALID           => RVALID,
-      RREADY           => RREADY,
-      int_o            => int_o
+      aclk              => aclk,
+      areset_n          => areset_n,
+      awid              => awid,
+      awaddr            => awaddr,
+      awvalid           => awvalid,
+      awready           => awready,
+      wdata             => wdata,
+      wstrb             => wstrb,
+      wlast             => wlast,
+      wvalid            => wvalid,
+      wready            => wready,
+      bid               => bid,
+      bresp             => bresp,
+      bvalid            => bvalid,
+      bready            => bready,
+      arid              => arid,
+      araddr            => araddr,
+      arvalid           => arvalid,
+      arready           => arready,
+      rid               => rid,
+      rdata             => rdata,
+      rresp             => rresp,
+      rlast             => rlast,
+      rvalid            => rvalid,
+      rready            => rready,
+      int_o             => int_o
     );
 
 end architecture rtl;

@@ -39,81 +39,98 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Transfer memory requests and data between debug packets and the bus.
 
 entity peripheral_dbg_soc_osd_mam_if_axi4 is
   generic (
+    -- Processor data width and associated bus dimensions in bits.
     XLEN : integer := 32;
     PLEN : integer := 32
   );
   port (
-    clk_i          : in  std_logic;
-    rst_i          : in  std_logic;
+    -- Clock and reset connections for the transfer logic.
+    clk_i : in    std_logic;
+    rst_i : in    std_logic;
 
-    req_valid      : in  std_logic;
-    req_ready      : out std_logic;
-    req_we         : in  std_logic;
-    req_addr       : in  std_logic_vector(PLEN-1 downto 0);
-    req_burst      : in  std_logic;
-    req_beats      : in  std_logic_vector(12 downto 0);
+    -- Flow control and payload for the transfer handshake.
+    req_valid : in    std_logic;
+    req_ready : out   std_logic;
+    req_we    : in    std_logic;
+    req_addr  : in    std_logic_vector(PLEN - 1 downto 0);
+    req_burst : in    std_logic;
+    req_beats : in    std_logic_vector(12 downto 0);
 
-    write_valid    : in  std_logic;
-    write_data     : in  std_logic_vector(XLEN-1 downto 0);
-    write_strb     : in  std_logic_vector(XLEN/8-1 downto 0);
-    write_ready    : out std_logic;
+    -- Flow control and payload for the transfer handshake.
+    write_valid : in    std_logic;
+    write_data  : in    std_logic_vector(XLEN - 1 downto 0);
+    write_strb  : in    std_logic_vector(XLEN / 8 - 1 downto 0);
+    write_ready : out   std_logic;
 
-    read_valid     : out std_logic;
-    read_data      : out std_logic_vector(XLEN-1 downto 0);
-    read_ready     : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    read_valid : out   std_logic;
+    read_data  : out   std_logic_vector(XLEN - 1 downto 0);
+    read_ready : in    std_logic;
 
-    axi4_awid_o    : out std_logic_vector(3 downto 0);
-    axi4_awaddr_o  : out std_logic_vector(PLEN-1 downto 0);
-    axi4_awlen_o   : out std_logic_vector(7 downto 0);
-    axi4_awsize_o  : out std_logic_vector(2 downto 0);
-    axi4_awburst_o : out std_logic_vector(1 downto 0);
-    axi4_awlock_o  : out std_logic;
-    axi4_awcache_o : out std_logic_vector(3 downto 0);
-    axi4_awprot_o  : out std_logic_vector(2 downto 0);
-    axi4_awqos_o   : out std_logic_vector(3 downto 0);
-    axi4_awvalid_o : out std_logic;
-    axi4_awready_i : in  std_logic;
+    -- AXI address, data and response handshakes.
+    axi4_awid_o    : out   std_logic_vector(3 downto 0);
+    axi4_awaddr_o  : out   std_logic_vector(PLEN - 1 downto 0);
+    axi4_awlen_o   : out   std_logic_vector(7 downto 0);
+    axi4_awsize_o  : out   std_logic_vector(2 downto 0);
+    axi4_awburst_o : out   std_logic_vector(1 downto 0);
+    axi4_awlock_o  : out   std_logic;
+    axi4_awcache_o : out   std_logic_vector(3 downto 0);
+    axi4_awprot_o  : out   std_logic_vector(2 downto 0);
+    axi4_awqos_o   : out   std_logic_vector(3 downto 0);
+    axi4_awvalid_o : out   std_logic;
+    axi4_awready_i : in    std_logic;
 
-    axi4_wdata_o   : out std_logic_vector(XLEN-1 downto 0);
-    axi4_wstrb_o   : out std_logic_vector(XLEN/8-1 downto 0);
-    axi4_wlast_o   : out std_logic;
-    axi4_wvalid_o  : out std_logic;
-    axi4_wready_i  : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    axi4_wdata_o  : out   std_logic_vector(XLEN - 1 downto 0);
+    axi4_wstrb_o  : out   std_logic_vector(XLEN / 8 - 1 downto 0);
+    axi4_wlast_o  : out   std_logic;
+    axi4_wvalid_o : out   std_logic;
+    axi4_wready_i : in    std_logic;
 
-    axi4_bid_i     : in  std_logic_vector(3 downto 0);
-    axi4_bresp_i   : in  std_logic_vector(1 downto 0);
-    axi4_bvalid_i  : in  std_logic;
-    axi4_bready_o  : out std_logic;
+    -- Flow control and payload for the transfer handshake.
+    axi4_bid_i    : in    std_logic_vector(3 downto 0);
+    axi4_bresp_i  : in    std_logic_vector(1 downto 0);
+    axi4_bvalid_i : in    std_logic;
+    axi4_bready_o : out   std_logic;
 
-    axi4_arid_o    : out std_logic_vector(3 downto 0);
-    axi4_araddr_o  : out std_logic_vector(PLEN-1 downto 0);
-    axi4_arlen_o   : out std_logic_vector(7 downto 0);
-    axi4_arsize_o  : out std_logic_vector(2 downto 0);
-    axi4_arburst_o : out std_logic_vector(1 downto 0);
-    axi4_arlock_o  : out std_logic;
-    axi4_arcache_o : out std_logic_vector(3 downto 0);
-    axi4_arprot_o  : out std_logic_vector(2 downto 0);
-    axi4_arqos_o   : out std_logic_vector(3 downto 0);
-    axi4_arvalid_o : out std_logic;
-    axi4_arready_i : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    axi4_arid_o    : out   std_logic_vector(3 downto 0);
+    axi4_araddr_o  : out   std_logic_vector(PLEN - 1 downto 0);
+    axi4_arlen_o   : out   std_logic_vector(7 downto 0);
+    axi4_arsize_o  : out   std_logic_vector(2 downto 0);
+    axi4_arburst_o : out   std_logic_vector(1 downto 0);
+    axi4_arlock_o  : out   std_logic;
+    axi4_arcache_o : out   std_logic_vector(3 downto 0);
+    axi4_arprot_o  : out   std_logic_vector(2 downto 0);
+    axi4_arqos_o   : out   std_logic_vector(3 downto 0);
+    axi4_arvalid_o : out   std_logic;
+    axi4_arready_i : in    std_logic;
 
-    axi4_rid_i     : in  std_logic_vector(3 downto 0);
-    axi4_rdata_i   : in  std_logic_vector(XLEN-1 downto 0);
-    axi4_rresp_i   : in  std_logic_vector(1 downto 0);
-    axi4_rlast_i   : in  std_logic;
-    axi4_rvalid_i  : in  std_logic;
-    axi4_rready_o  : out std_logic
+    -- Flow control and payload for the transfer handshake.
+    axi4_rid_i    : in    std_logic_vector(3 downto 0);
+    axi4_rdata_i  : in    std_logic_vector(XLEN - 1 downto 0);
+    axi4_rresp_i  : in    std_logic_vector(1 downto 0);
+    axi4_rlast_i  : in    std_logic;
+    axi4_rvalid_i : in    std_logic;
+    axi4_rready_o : out   std_logic
   );
 end entity peripheral_dbg_soc_osd_mam_if_axi4;
 
+-- Implement the soc OSD mam if AXI4 datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_mam_if_axi4 is
 
+  -- Define sw.
   constant SW : integer := XLEN / 8;
+
+  -- Data representation for state.
 
   type state_t is (
     STATE_IDLE,
@@ -125,12 +142,13 @@ architecture rtl of peripheral_dbg_soc_osd_mam_if_axi4 is
     STATE_RWAIT
   );
 
+  -- Latch the request address and associated transfer fields.
   signal state     : state_t;
   signal burst_reg : std_logic;
-  signal addr_reg  : std_logic_vector(PLEN-1 downto 0);
-  signal wdata_reg : std_logic_vector(XLEN-1 downto 0);
-  signal wstrb_reg : std_logic_vector(SW-1 downto 0);
-  signal rdata_reg : std_logic_vector(XLEN-1 downto 0);
+  signal addr_reg  : std_logic_vector(PLEN - 1 downto 0);
+  signal wdata_reg : std_logic_vector(XLEN - 1 downto 0);
+  signal wstrb_reg : std_logic_vector(SW - 1 downto 0);
+  signal rdata_reg : std_logic_vector(XLEN - 1 downto 0);
   signal beats_reg : unsigned(12 downto 0);
   signal aw_done   : std_logic;
   signal w_done    : std_logic;
@@ -146,12 +164,17 @@ begin
             "000";
 
   awvalid_s <= '1' when (state = STATE_WREQ) and (aw_done = '0') else '0';
-  wvalid_s  <= '1' when (state = STATE_WREQ) and (w_done = '0')  else '0';
+  wvalid_s  <= '1' when (state = STATE_WREQ) and (w_done = '0') else '0';
 
+  -- Update state, burst_reg on the rising edge of clk_i.
   p_seq : process (clk_i)
+
+    -- Working values for aw_ok through w_ok.
     variable aw_ok : boolean;
     variable w_ok  : boolean;
+
   begin
+
     if rising_edge(clk_i) then
       if rst_i = '1' then
         state     <= STATE_IDLE;
@@ -164,8 +187,11 @@ begin
         aw_done   <= '0';
         w_done    <= '0';
       else
+
         case state is
+
           when STATE_IDLE =>
+
             aw_done <= '0';
             w_done  <= '0';
             if req_valid = '1' then
@@ -194,6 +220,7 @@ begin
             end if;
 
           when STATE_WWAIT =>
+
             aw_done <= '0';
             w_done  <= '0';
             if write_valid = '1' then
@@ -207,6 +234,7 @@ begin
             end if;
 
           when STATE_WREQ =>
+
             aw_ok := (aw_done = '1') or ((awvalid_s = '1') and (axi4_awready_i = '1'));
             w_ok  := (w_done = '1')  or ((wvalid_s = '1')  and (axi4_wready_i = '1'));
             if (awvalid_s = '1') and (axi4_awready_i = '1') then
@@ -220,6 +248,7 @@ begin
             end if;
 
           when STATE_WRESP =>
+
             if axi4_bvalid_i = '1' then
               aw_done <= '0';
               w_done  <= '0';
@@ -239,17 +268,20 @@ begin
             end if;
 
           when STATE_RREQ =>
+
             if axi4_arready_i = '1' then
               state <= STATE_RRESP;
             end if;
 
           when STATE_RRESP =>
+
             if axi4_rvalid_i = '1' then
               rdata_reg <= axi4_rdata_i;
               state     <= STATE_RWAIT;
             end if;
 
           when STATE_RWAIT =>
+
             if read_ready = '1' then
               if beats_reg <= 1 then
                 state <= STATE_IDLE;
@@ -259,17 +291,20 @@ begin
                 state     <= STATE_RREQ;
               end if;
             end if;
+
         end case;
+
       end if;
     end if;
+
   end process p_seq;
 
-  req_ready      <= '1' when state = STATE_IDLE else '0';
-  write_ready    <= '1' when ((state = STATE_IDLE) and (req_valid = '1') and (req_we = '1')) or
-                             (state = STATE_WWAIT) or
-                             ((state = STATE_WRESP) and (axi4_bvalid_i = '1') and (beats_reg > 1)) else '0';
-  read_valid     <= '1' when state = STATE_RWAIT else '0';
-  read_data      <= rdata_reg;
+  req_ready   <= '1' when state = STATE_IDLE else '0';
+  write_ready <= '1' when ((state = STATE_IDLE) and (req_valid = '1') and (req_we = '1')) or
+                   (state = STATE_WWAIT) or
+                   ((state = STATE_WRESP) and (axi4_bvalid_i = '1') and (beats_reg > 1)) else '0';
+  read_valid  <= '1' when state = STATE_RWAIT else '0';
+  read_data   <= rdata_reg;
 
   axi4_awid_o    <= "0000";
   axi4_awaddr_o  <= addr_reg;
@@ -282,11 +317,11 @@ begin
   axi4_awqos_o   <= "0000";
   axi4_awvalid_o <= awvalid_s;
 
-  axi4_wdata_o   <= wdata_reg;
-  axi4_wstrb_o   <= wstrb_reg;
-  axi4_wlast_o   <= '1';
-  axi4_wvalid_o  <= wvalid_s;
-  axi4_bready_o  <= '1' when state = STATE_WRESP else '0';
+  axi4_wdata_o  <= wdata_reg;
+  axi4_wstrb_o  <= wstrb_reg;
+  axi4_wlast_o  <= '1';
+  axi4_wvalid_o <= wvalid_s;
+  axi4_bready_o <= '1' when state = STATE_WRESP else '0';
 
   axi4_arid_o    <= "0000";
   axi4_araddr_o  <= addr_reg;

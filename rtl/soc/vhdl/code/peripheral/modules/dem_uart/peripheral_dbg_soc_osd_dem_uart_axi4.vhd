@@ -39,105 +39,119 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Exchange debug packets with the UART.
 
 entity peripheral_dbg_soc_osd_dem_uart_axi4 is
   generic (
+    -- Number of data bits per bus word.
     DW  : integer := 32;
     AW  : integer := 16;
     IDW : integer := 4
   );
   port (
-    clk             : in  std_logic;
-    rst             : in  std_logic;
-    debug_in        : in  dii_flit;
-    debug_out       : out dii_flit;
-    debug_in_ready  : out std_logic;
-    debug_out_ready : in  std_logic;
-    id              : in  std_logic_vector(15 downto 0);
-    irq             : out std_logic;
-    axi4_awid_i     : in  std_logic_vector(IDW-1 downto 0);
-    axi4_awaddr_i   : in  std_logic_vector(AW-1 downto 0);
-    axi4_awlen_i    : in  std_logic_vector(7 downto 0);
-    axi4_awsize_i   : in  std_logic_vector(2 downto 0);
-    axi4_awburst_i  : in  std_logic_vector(1 downto 0);
-    axi4_awlock_i   : in  std_logic;
-    axi4_awcache_i  : in  std_logic_vector(3 downto 0);
-    axi4_awprot_i   : in  std_logic_vector(2 downto 0);
-    axi4_awqos_i    : in  std_logic_vector(3 downto 0);
-    axi4_awvalid_i  : in  std_logic;
-    axi4_awready_o  : out std_logic;
-    axi4_wdata_i    : in  std_logic_vector(DW-1 downto 0);
-    axi4_wstrb_i    : in  std_logic_vector(DW/8-1 downto 0);
-    axi4_wlast_i    : in  std_logic;
-    axi4_wvalid_i   : in  std_logic;
-    axi4_wready_o   : out std_logic;
-    axi4_bid_o      : out std_logic_vector(IDW-1 downto 0);
-    axi4_bresp_o    : out std_logic_vector(1 downto 0);
-    axi4_bvalid_o   : out std_logic;
-    axi4_bready_i   : in  std_logic;
-    axi4_arid_i     : in  std_logic_vector(IDW-1 downto 0);
-    axi4_araddr_i   : in  std_logic_vector(AW-1 downto 0);
-    axi4_arlen_i    : in  std_logic_vector(7 downto 0);
-    axi4_arsize_i   : in  std_logic_vector(2 downto 0);
-    axi4_arburst_i  : in  std_logic_vector(1 downto 0);
-    axi4_arlock_i   : in  std_logic;
-    axi4_arcache_i  : in  std_logic_vector(3 downto 0);
-    axi4_arprot_i   : in  std_logic_vector(2 downto 0);
-    axi4_arqos_i    : in  std_logic_vector(3 downto 0);
-    axi4_arvalid_i  : in  std_logic;
-    axi4_arready_o  : out std_logic;
-    axi4_rid_o      : out std_logic_vector(IDW-1 downto 0);
-    axi4_rdata_o    : out std_logic_vector(DW-1 downto 0);
-    axi4_rresp_o    : out std_logic_vector(1 downto 0);
-    axi4_rlast_o    : out std_logic;
-    axi4_rvalid_o   : out std_logic;
-    axi4_rready_i   : in  std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk             : in    std_logic;
+    rst             : in    std_logic;
+    debug_in        : in    dii_flit_t;
+    debug_out       : out   dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out_ready : in    std_logic;
+    id              : in    std_logic_vector(15 downto 0);
+    irq             : out   std_logic;
+    axi4_awid_i     : in    std_logic_vector(IDW - 1 downto 0);
+    axi4_awaddr_i   : in    std_logic_vector(AW - 1 downto 0);
+    axi4_awlen_i    : in    std_logic_vector(7 downto 0);
+    axi4_awsize_i   : in    std_logic_vector(2 downto 0);
+    axi4_awburst_i  : in    std_logic_vector(1 downto 0);
+    axi4_awlock_i   : in    std_logic;
+    axi4_awcache_i  : in    std_logic_vector(3 downto 0);
+    axi4_awprot_i   : in    std_logic_vector(2 downto 0);
+    axi4_awqos_i    : in    std_logic_vector(3 downto 0);
+    axi4_awvalid_i  : in    std_logic;
+    axi4_awready_o  : out   std_logic;
+    axi4_wdata_i    : in    std_logic_vector(DW - 1 downto 0);
+    axi4_wstrb_i    : in    std_logic_vector(DW / 8 - 1 downto 0);
+    axi4_wlast_i    : in    std_logic;
+    axi4_wvalid_i   : in    std_logic;
+    axi4_wready_o   : out   std_logic;
+    axi4_bid_o      : out   std_logic_vector(IDW - 1 downto 0);
+    axi4_bresp_o    : out   std_logic_vector(1 downto 0);
+    axi4_bvalid_o   : out   std_logic;
+    axi4_bready_i   : in    std_logic;
+    axi4_arid_i     : in    std_logic_vector(IDW - 1 downto 0);
+    axi4_araddr_i   : in    std_logic_vector(AW - 1 downto 0);
+    axi4_arlen_i    : in    std_logic_vector(7 downto 0);
+    axi4_arsize_i   : in    std_logic_vector(2 downto 0);
+    axi4_arburst_i  : in    std_logic_vector(1 downto 0);
+    axi4_arlock_i   : in    std_logic;
+    axi4_arcache_i  : in    std_logic_vector(3 downto 0);
+    axi4_arprot_i   : in    std_logic_vector(2 downto 0);
+    axi4_arqos_i    : in    std_logic_vector(3 downto 0);
+    axi4_arvalid_i  : in    std_logic;
+    axi4_arready_o  : out   std_logic;
+    axi4_rid_o      : out   std_logic_vector(IDW - 1 downto 0);
+    axi4_rdata_o    : out   std_logic_vector(DW - 1 downto 0);
+    axi4_rresp_o    : out   std_logic_vector(1 downto 0);
+    axi4_rlast_o    : out   std_logic;
+    axi4_rvalid_o   : out   std_logic;
+    axi4_rready_i   : in    std_logic
   );
 end entity peripheral_dbg_soc_osd_dem_uart_axi4;
 
+-- Implement the soc OSD dem UART AXI4 datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_dem_uart_axi4 is
+
   component peripheral_dbg_soc_osd_dem_uart is
     port (
-      clk             : in  std_logic;
-      rst             : in  std_logic;
-      debug_in        : in  dii_flit;
-      debug_out       : out dii_flit;
-      debug_in_ready  : out std_logic;
-      debug_out_ready : in  std_logic;
-      id              : in  std_logic_vector(15 downto 0);
-      drop            : out std_logic;
-      out_char        : in  std_logic_vector(7 downto 0);
-      out_valid       : in  std_logic;
-      out_ready       : out std_logic;
-      in_char         : out std_logic_vector(7 downto 0);
-      in_valid        : out std_logic;
-      in_ready        : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk             : in    std_logic;
+      rst             : in    std_logic;
+      debug_in        : in    dii_flit_t;
+      debug_out       : out   dii_flit_t;
+      debug_in_ready  : out   std_logic;
+      debug_out_ready : in    std_logic;
+      id              : in    std_logic_vector(15 downto 0);
+      drop            : out   std_logic;
+      out_char        : in    std_logic_vector(7 downto 0);
+      out_valid       : in    std_logic;
+      out_ready       : out   std_logic;
+      in_char         : out   std_logic_vector(7 downto 0);
+      in_valid        : out   std_logic;
+      in_ready        : in    std_logic
     );
   end component;
 
   component peripheral_dbg_soc_osd_dem_uart_16550 is
     port (
-      clk       : in  std_logic;
-      rst       : in  std_logic;
-      bus_req   : in  std_logic;
-      bus_addr  : in  std_logic_vector(2 downto 0);
-      bus_write : in  std_logic;
-      bus_wdata : in  std_logic_vector(7 downto 0);
-      bus_ack   : out std_logic;
-      bus_rdata : out std_logic_vector(7 downto 0);
-      drop      : in  std_logic;
-      out_valid : out std_logic;
-      out_char  : out std_logic_vector(7 downto 0);
-      out_ready : in  std_logic;
-      in_valid  : in  std_logic;
-      in_char   : in  std_logic_vector(7 downto 0);
-      in_ready  : out std_logic;
-      irq       : out std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk       : in    std_logic;
+      rst       : in    std_logic;
+      bus_req   : in    std_logic;
+      bus_addr  : in    std_logic_vector(2 downto 0);
+      bus_write : in    std_logic;
+      bus_wdata : in    std_logic_vector(7 downto 0);
+      bus_ack   : out   std_logic;
+      bus_rdata : out   std_logic_vector(7 downto 0);
+      drop      : in    std_logic;
+      out_valid : out   std_logic;
+      out_char  : out   std_logic_vector(7 downto 0);
+      out_ready : in    std_logic;
+      in_valid  : in    std_logic;
+      in_char   : in    std_logic_vector(7 downto 0);
+      in_ready  : out   std_logic;
+      irq       : out   std_logic
     );
   end component;
 
+  -- Data representation for AXI state.
+
+  type axi_state_t is (STATE_AXI_IDLE, STATE_AXI_WDATA, STATE_AXI_WEXEC, STATE_AXI_BRESP, STATE_AXI_REXEC, STATE_AXI_RRESP);
+
+  -- Flow control and payload for the transfer handshake.
   signal bus_req   : std_logic;
   signal bus_addr  : std_logic_vector(2 downto 0);
   signal bus_write : std_logic;
@@ -152,13 +166,16 @@ architecture rtl of peripheral_dbg_soc_osd_dem_uart_axi4 is
   signal in_char   : std_logic_vector(7 downto 0);
   signal in_ready  : std_logic;
 
-  type axi_state_t is (AXI_IDLE, AXI_WDATA, AXI_WEXEC, AXI_BRESP, AXI_REXEC, AXI_RRESP);
-  signal state       : axi_state_t;
-  signal id_reg      : std_logic_vector(IDW-1 downto 0);
-  signal addr_reg    : std_logic_vector(2 downto 0);
-  signal wdata_reg   : std_logic_vector(7 downto 0);
-  signal rdata_reg   : std_logic_vector(7 downto 0);
+  -- Latch the request address and associated transfer fields.
+  signal state     : axi_state_t;
+  signal id_reg    : std_logic_vector(IDW - 1 downto 0);
+  signal addr_reg  : std_logic_vector(2 downto 0);
+  signal wdata_reg : std_logic_vector(7 downto 0);
+  signal rdata_reg : std_logic_vector(7 downto 0);
+
 begin
+
+  -- Connect the UART emul interface.
   u_uart_emul : peripheral_dbg_soc_osd_dem_uart
     port map (
       clk             => clk,
@@ -177,6 +194,7 @@ begin
       drop            => drop
     );
 
+  -- Connect the 16550 interface.
   u_16550 : peripheral_dbg_soc_osd_dem_uart_16550
     port map (
       clk       => clk,
@@ -197,71 +215,91 @@ begin
       irq       => irq
     );
 
+  -- Update state, id_reg on the rising edge of clk.
   p_axi : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
-        state     <= AXI_IDLE;
+        state     <= STATE_AXI_IDLE;
         id_reg    <= (others => '0');
         addr_reg  <= (others => '0');
         wdata_reg <= (others => '0');
         rdata_reg <= (others => '0');
       else
+
         case state is
-          when AXI_IDLE =>
+
+          when STATE_AXI_IDLE =>
+
             if (axi4_awvalid_i = '1') then
               id_reg   <= axi4_awid_i;
               addr_reg <= axi4_awaddr_i(2 downto 0);
               if (axi4_wvalid_i = '1') then
                 wdata_reg <= axi4_wdata_i(7 downto 0);
-                state     <= AXI_WEXEC;
+                state     <= STATE_AXI_WEXEC;
               else
-                state <= AXI_WDATA;
+                state <= STATE_AXI_WDATA;
               end if;
             elsif (axi4_arvalid_i = '1') then
               id_reg   <= axi4_arid_i;
               addr_reg <= axi4_araddr_i(2 downto 0);
-              state    <= AXI_REXEC;
+              state    <= STATE_AXI_REXEC;
             end if;
-          when AXI_WDATA =>
+
+          when STATE_AXI_WDATA =>
+
             if (axi4_wvalid_i = '1') then
               wdata_reg <= axi4_wdata_i(7 downto 0);
-              state     <= AXI_WEXEC;
+              state     <= STATE_AXI_WEXEC;
             end if;
-          when AXI_WEXEC =>
-            if (bus_ack = '1') then state <= AXI_BRESP; end if;
-          when AXI_BRESP =>
-            if (axi4_bready_i = '1') then state <= AXI_IDLE; end if;
-          when AXI_REXEC =>
+
+          when STATE_AXI_WEXEC =>
+
+            if (bus_ack = '1') then state <= STATE_AXI_BRESP; end if;
+
+          when STATE_AXI_BRESP =>
+
+            if (axi4_bready_i = '1') then state <= STATE_AXI_IDLE; end if;
+
+          when STATE_AXI_REXEC =>
+
             if (bus_ack = '1') then
               rdata_reg <= bus_rdata;
-              state     <= AXI_RRESP;
+              state     <= STATE_AXI_RRESP;
             end if;
-          when AXI_RRESP =>
-            if (axi4_rready_i = '1') then state <= AXI_IDLE; end if;
+
+          when STATE_AXI_RRESP =>
+
+            if (axi4_rready_i = '1') then state <= STATE_AXI_IDLE; end if;
+
         end case;
+
       end if;
     end if;
-  end process;
 
-  bus_req        <= '1' when (state = AXI_WEXEC or state = AXI_REXEC) else '0';
-  bus_addr       <= addr_reg;
-  bus_write      <= '1' when (state = AXI_WEXEC) else '0';
-  bus_wdata      <= wdata_reg;
+  end process p_axi;
 
-  axi4_awready_o <= '1' when (state = AXI_IDLE) else '0';
-  axi4_wready_o  <= '1' when ((state = AXI_IDLE and axi4_awvalid_i = '1') or state = AXI_WDATA) else '0';
+  bus_req   <= '1' when (state = STATE_AXI_WEXEC or state = STATE_AXI_REXEC) else '0';
+  bus_addr  <= addr_reg;
+  bus_write <= '1' when (state = STATE_AXI_WEXEC) else '0';
+  bus_wdata <= wdata_reg;
+
+  axi4_awready_o <= '1' when (state = STATE_AXI_IDLE) else '0';
+  axi4_wready_o  <= '1' when ((state = STATE_AXI_IDLE and axi4_awvalid_i = '1') or state = STATE_AXI_WDATA) else '0';
   axi4_bid_o     <= id_reg;
   axi4_bresp_o   <= "00";
-  axi4_bvalid_o  <= '1' when (state = AXI_BRESP) else '0';
-  axi4_arready_o <= '1' when (state = AXI_IDLE and axi4_awvalid_i = '0') else '0';
+  axi4_bvalid_o  <= '1' when (state = STATE_AXI_BRESP) else '0';
+  axi4_arready_o <= '1' when (state = STATE_AXI_IDLE and axi4_awvalid_i = '0') else '0';
   axi4_rid_o     <= id_reg;
   axi4_rresp_o   <= "00";
   axi4_rlast_o   <= '1';
-  axi4_rvalid_o  <= '1' when (state = AXI_RRESP) else '0';
+  axi4_rvalid_o  <= '1' when (state = STATE_AXI_RRESP) else '0';
+
+  -- Replicate the UART read byte across all data lanes.
 
   gen_rep : for i in 0 to (DW / 8) - 1 generate
     axi4_rdata_o((i + 1) * 8 - 1 downto i * 8) <= rdata_reg;
-  end generate;
+  end generate gen_rep;
 
 end architecture rtl;

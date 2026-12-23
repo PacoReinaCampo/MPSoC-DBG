@@ -38,9 +38,11 @@
 //   Nico Gutmann <nicolai.gutmann@gmail.com>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Transfer memory requests and data between debug packets and the bus.
 module peripheral_dbg_soc_osd_mam_axi4 #(
+  // Bus widths and address windows for up to eight memory regions.
   parameter  XLEN        = 32,
   parameter  PLEN        = 32,
   parameter  MAX_PKT_LEN = 12,
@@ -61,18 +63,23 @@ module peripheral_dbg_soc_osd_mam_axi4 #(
   parameter  BASE_ADDR6  = 0,
   parameter  MEM_SIZE7   = 0,
   parameter  BASE_ADDR7  = 0,
+  // Define sw.
   localparam SW          = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
-  input  dii_flit         debug_in,
-  output dii_flit         debug_out,
-  output                  debug_in_ready,
-  input                   debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
-  input  [          15:0] id,
+  // Module identifier used to address debug packets.
+  input [15:0] id,
 
+  // AXI address, data and response handshakes.
   output [           3:0] axi4_awid_o,
   output [PLEN      -1:0] axi4_awaddr_o,
   output [           7:0] axi4_awlen_o,
@@ -85,17 +92,20 @@ module peripheral_dbg_soc_osd_mam_axi4 #(
   output                  axi4_awvalid_o,
   input                   axi4_awready_i,
 
+  // Flow control and payload for the transfer handshake.
   output [XLEN      -1:0] axi4_wdata_o,
   output [SW        -1:0] axi4_wstrb_o,
   output                  axi4_wlast_o,
   output                  axi4_wvalid_o,
   input                   axi4_wready_i,
 
-  input  [           3:0] axi4_bid_i,
-  input  [           1:0] axi4_bresp_i,
-  input                   axi4_bvalid_i,
-  output                  axi4_bready_o,
+  // Flow control and payload for the transfer handshake.
+  input  [3:0] axi4_bid_i,
+  input  [1:0] axi4_bresp_i,
+  input        axi4_bvalid_i,
+  output       axi4_bready_o,
 
+  // Flow control and payload for the transfer handshake.
   output [           3:0] axi4_arid_o,
   output [PLEN      -1:0] axi4_araddr_o,
   output [           7:0] axi4_arlen_o,
@@ -108,6 +118,7 @@ module peripheral_dbg_soc_osd_mam_axi4 #(
   output                  axi4_arvalid_o,
   input                   axi4_arready_i,
 
+  // Flow control and payload for the transfer handshake.
   input  [           3:0] axi4_rid_i,
   input  [XLEN      -1:0] axi4_rdata_i,
   input  [           1:0] axi4_rresp_i,
@@ -116,6 +127,7 @@ module peripheral_dbg_soc_osd_mam_axi4 #(
   output                  axi4_rready_o
 );
 
+  // Flow control and payload for the transfer handshake.
   logic            req_valid;
   logic            req_ready;
   logic            req_we;
@@ -124,16 +136,19 @@ module peripheral_dbg_soc_osd_mam_axi4 #(
   logic [    12:0] req_beats;
   logic            req_sync;
 
+  // Flow control and payload for the transfer handshake.
   logic            write_valid;
   logic [XLEN-1:0] write_data;
   logic [SW  -1:0] write_strb;
   logic            write_ready;
   logic            write_complete;
 
+  // Flow control and payload for the transfer handshake.
   logic            read_valid;
   logic [XLEN-1:0] read_data;
   logic            read_ready;
 
+  // Connect the mam interface.
   peripheral_dbg_soc_osd_mam #(
     .DATA_WIDTH (XLEN),
     .ADDR_WIDTH (PLEN),
@@ -163,6 +178,7 @@ module peripheral_dbg_soc_osd_mam_axi4 #(
 
   assign write_complete = 1'b1;
 
+  // Connect the memory access module to the AXI4 bus.
   peripheral_dbg_soc_osd_mam_if_axi4 #(
     .XLEN(XLEN),
     .PLEN(PLEN)

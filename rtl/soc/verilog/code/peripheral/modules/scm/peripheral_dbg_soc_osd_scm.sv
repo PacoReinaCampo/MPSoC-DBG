@@ -38,29 +38,37 @@
 //   Stefan Wallentowitz <stefan.wallentowitz@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Provide system control registers to the debug network.
 module peripheral_dbg_soc_osd_scm #(
+  // Vendor and system identification fields for discovery.
   parameter SYSTEM_VENDOR_ID = 0,
   parameter SYSTEM_DEVICE_ID = 0,
   parameter NUM_MOD          = 0,
   parameter MAX_PKT_LEN      = 12
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
 
+  // Debug interconnect flits and backpressure.
   output debug_in_ready,
   input  debug_out_ready,
 
+  // Interface connections for sys_rst through cpu_rst.
   output sys_rst,
   output cpu_rst
 );
 
+  // Debug register access request and response fields.
   logic        reg_request;
   logic        reg_write;
   logic [15:0] reg_addr;
@@ -70,11 +78,13 @@ module peripheral_dbg_soc_osd_scm #(
   logic        reg_err;
   logic [15:0] reg_rdata;
 
-  logic [ 1:0] rst_vector;
+  // Working values for rst_vector.
+  logic [1:0] rst_vector;
 
   assign sys_rst = rst_vector[0] | rst;
   assign cpu_rst = rst_vector[1] | rst;
 
+  // Connect the regaccess interface.
   peripheral_dbg_soc_osd_regaccess #(
     .MOD_VENDOR  (16'h1),
     .MOD_TYPE    (16'h1),
@@ -86,7 +96,8 @@ module peripheral_dbg_soc_osd_scm #(
     .stall     ()
   );
 
-  always @(*) begin
+  // Compute reg_ack, reg_rdata from the current inputs.
+  always @(*) begin : p_reg_ack
     reg_ack   = 1;
     reg_rdata = 'x;
     reg_err   = 0;
@@ -101,7 +112,8 @@ module peripheral_dbg_soc_osd_scm #(
     endcase
   end
 
-  always @(posedge clk) begin
+  // Update rst_vector on the rising edge of clk.
+  always @(posedge clk) begin : p_rst_vector
     if (rst) begin
       rst_vector <= 2'b00;
     end else begin

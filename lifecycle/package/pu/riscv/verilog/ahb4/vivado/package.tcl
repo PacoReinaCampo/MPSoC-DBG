@@ -159,18 +159,18 @@ set_property interface_mode slave $reset
 set_property physical_name tlr_i [ipx::add_port_map RST $reset]
 set_property value ACTIVE_HIGH [ipx::add_bus_parameter POLARITY $reset]
 
-set reset [ipx::add_bus_interface HRESETn $core]
+set reset [ipx::add_bus_interface hreset_n $core]
 set_property bus_type_vlnv xilinx.com:signal:reset:1.0 $reset
 set_property abstraction_type_vlnv xilinx.com:signal:reset_rtl:1.0 $reset
 set_property interface_mode slave $reset
-set_property physical_name HRESETn [ipx::add_port_map RST $reset]
+set_property physical_name hreset_n [ipx::add_port_map RST $reset]
 set_property value ACTIVE_LOW [ipx::add_bus_parameter POLARITY $reset]
 
-set reset [ipx::add_bus_interface PRESETn $core]
+set reset [ipx::add_bus_interface preset_n $core]
 set_property bus_type_vlnv xilinx.com:signal:reset:1.0 $reset
 set_property abstraction_type_vlnv xilinx.com:signal:reset_rtl:1.0 $reset
 set_property interface_mode slave $reset
-set_property physical_name PRESETn [ipx::add_port_map RST $reset]
+set_property physical_name preset_n [ipx::add_port_map RST $reset]
 set_property value ACTIVE_LOW [ipx::add_bus_parameter POLARITY $reset]
 
 set reset [ipx::add_bus_interface cpu_rstn_i $core]
@@ -187,21 +187,21 @@ set_property interface_mode slave $clock
 set_property physical_name tck_i [ipx::add_port_map CLK $clock]
 set_property value tlr_i [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
 
-set clock [ipx::add_bus_interface HCLK $core]
+set clock [ipx::add_bus_interface hclk $core]
 set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock
 set_property abstraction_type_vlnv xilinx.com:signal:clock_rtl:1.0 $clock
 set_property interface_mode slave $clock
-set_property physical_name HCLK [ipx::add_port_map CLK $clock]
+set_property physical_name hclk [ipx::add_port_map CLK $clock]
 set_property value m_ahb4 [ipx::add_bus_parameter ASSOCIATED_BUSIF $clock]
-set_property value HRESETn [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
+set_property value hreset_n [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
 
-set clock [ipx::add_bus_interface PCLK $core]
+set clock [ipx::add_bus_interface pclk $core]
 set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock
 set_property abstraction_type_vlnv xilinx.com:signal:clock_rtl:1.0 $clock
 set_property interface_mode slave $clock
-set_property physical_name PCLK [ipx::add_port_map CLK $clock]
+set_property physical_name pclk [ipx::add_port_map CLK $clock]
 set_property value s_apb4 [ipx::add_bus_parameter ASSOCIATED_BUSIF $clock]
-set_property value PRESETn [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
+set_property value preset_n [ipx::add_bus_parameter ASSOCIATED_RESET $clock]
 
 set clock [ipx::add_bus_interface cpu_clk_i $core]
 set_property bus_type_vlnv xilinx.com:signal:clock:1.0 $clock

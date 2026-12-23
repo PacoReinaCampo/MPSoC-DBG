@@ -42,6 +42,7 @@
 
 `include "peripheral_dbg_pu_or1k_defines_ahb4.sv"
 
+// Transfer debug requests and return responses across clock domains.
 module peripheral_dbg_pu_or1k_ahb4_biu (
   // Debug interface signals
   input             tck_i,
@@ -56,46 +57,57 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
   input      [ 2:0] word_size_i,
 
   // AMBA4 AHB-Lite Bus Interface master signals
-  input ahb4_clk_i,
-  input ahb4_rstn_i,
-  output ahb4_hsel_o,
+  input         ahb4_clk_i,
+  input         ahb4_rstn_i,
+  output        ahb4_hsel_o,
   output [31:0] ahb4_haddr_o,
   output [31:0] ahb4_hwdata_o,
-  input [31:0] ahb4_hrdata_i,
-  output ahb4_hwrite_o,
-  output [2:0] ahb4_hsize_o,
-  output [2:0] ahb4_hburst_o,
-  output [3:0] ahb4_hprot_o,
-  output [1:0] ahb4_htrans_o,
-  output ahb4_hmastlock_o,
-  input ahb4_hready_i,
-  input ahb4_hresp_i
+  input  [31:0] ahb4_hrdata_i,
+  output        ahb4_hwrite_o,
+  output [ 2:0] ahb4_hsize_o,
+  output [ 2:0] ahb4_hburst_o,
+  output [ 3:0] ahb4_hprot_o,
+  output [ 1:0] ahb4_htrans_o,
+  output        ahb4_hmastlock_o,
+  input         ahb4_hready_i,
+  input         ahb4_hresp_i
 );
 
-  reg  [ 3:0] sel_reg;
-  reg  [ 2:0] size_reg;
-  reg  [31:0] addr_reg;
-  reg  [31:0] data_in_reg;
-  reg  [31:0] data_out_reg;
-  reg         wr_reg;
-  reg         str_sync;
-  reg         rdy_sync;
-  reg         err_reg;
+  // State encodings for the transfer sequencer.
+  localparam [1:0] STATE_IDLE = 2'd0;
+  localparam [1:0] STATE_ADDR = 2'd1;
+  localparam [1:0] STATE_DATA = 2'd2;
 
-  reg         rdy_sync_tff1;
-  reg         rdy_sync_tff2;
-  reg         rdy_sync_tff2q;
-  reg         str_sync_bff1;
-  reg         str_sync_bff2;
-  reg         str_sync_bff2q;
+  // Latch the request address and associated transfer fields.
+  reg [ 3:0] sel_reg;
+  reg [ 2:0] size_reg;
+  reg [31:0] addr_reg;
+  reg [31:0] data_in_reg;
+  reg [31:0] data_out_reg;
+  reg        wr_reg;
+  reg        str_sync;
+  reg        rdy_sync;
+  reg        err_reg;
 
+  // Synchronize request and completion events between clock domains.
+  reg rdy_sync_tff1;
+  reg rdy_sync_tff2;
+  reg rdy_sync_tff2q;
+  reg str_sync_bff1;
+  reg str_sync_bff2;
+  reg str_sync_bff2q;
+
+  // Decode enabled byte lanes from transfer size and address.
   reg  [ 3:0] be_dec;
+  // A change in the synchronized request launches a bus transaction.
   wire        start_toggle;
+  // Adjust the bus byte order for reads and writes.
   reg  [31:0] swapped_data_i;
   reg  [31:0] swapped_data_out;
 
 `ifdef DBG_AHB4_LITTLE_ENDIAN
-  always @(*) begin
+  // Map size and byte address to enabled lanes in little-endian order.
+  always @(*) begin : p_be_dec
     case (word_size_i)
       3'h1: begin
         case (addr_i[1:0])
@@ -110,7 +122,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
     endcase
   end
 `else
-  always @(*) begin
+  // Map size and byte address to enabled lanes in big-endian order.
+  always @(*) begin : p_be_dec_big_endian
     case (word_size_i)
       3'h1: begin
         case (addr_i[1:0])
@@ -126,7 +139,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
   end
 `endif
 
-  always @(*) begin
+  // Place the incoming data in the selected write lanes.
+  always @(*) begin : p_swapped_data_i
     case (be_dec)
       4'b1111: swapped_data_i = data_i;
       4'b0011: swapped_data_i = {16'h0, data_i[31:16]};
@@ -139,7 +153,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
     endcase
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update sel_reg, size_reg on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_sel_reg
     if (rst_i) begin
       sel_reg     <= 4'h0;
       size_reg    <= 3'h4;
@@ -157,7 +172,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update str_sync on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_str_sync
     if (rst_i) begin
       str_sync <= 1'b0;
     end else if (strobe_i && rdy_o) begin
@@ -165,7 +181,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update rdy_sync_tff1, rdy_sync_tff2 on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_rdy_sync_tff1
     if (rst_i) begin
       rdy_sync_tff1  <= 1'b0;
       rdy_sync_tff2  <= 1'b0;
@@ -186,7 +203,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
 
   assign data_o = data_out_reg;
   assign err_o  = err_reg;
-  always @(*) begin
+  // Extract the selected read lanes from the returned bus data.
+  always @(*) begin : p_swapped_data_out
     case (sel_reg)
       4'b1111: swapped_data_out = ahb4_hrdata_i;
       4'b0011: swapped_data_out = ahb4_hrdata_i;
@@ -199,14 +217,14 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
     endcase
   end
 
-  localparam [1:0] STATE_IDLE = 2'd0;
-  localparam [1:0] STATE_ADDR = 2'd1;
-  localparam [1:0] STATE_DATA = 2'd2;
 
-  reg [1:0] ahb_state;
-  wire      bus_rst = rst_i | (~ahb4_rstn_i);
+  // Working values for ahb_state.
+  reg  [1:0] ahb_state;
+  // Reset for the bus clock domain.
+  wire       bus_rst = rst_i | (~ahb4_rstn_i);
 
-  always @(posedge ahb4_clk_i or posedge bus_rst) begin
+  // Update str_sync_bff1, str_sync_bff2 on the rising edge of ahb4_clk_i.
+  always @(posedge ahb4_clk_i or posedge bus_rst) begin : p_str_sync_bff1
     if (bus_rst) begin
       str_sync_bff1  <= 1'b0;
       str_sync_bff2  <= 1'b0;
@@ -220,7 +238,8 @@ module peripheral_dbg_pu_or1k_ahb4_biu (
 
   assign start_toggle = (str_sync_bff2 != str_sync_bff2q);
 
-  always @(posedge ahb4_clk_i or posedge bus_rst) begin
+  // Update ahb_state, err_reg on the rising edge of ahb4_clk_i.
+  always @(posedge ahb4_clk_i or posedge bus_rst) begin : p_ahb_state
     if (bus_rst) begin
       ahb_state    <= STATE_IDLE;
       err_reg      <= 1'b0;

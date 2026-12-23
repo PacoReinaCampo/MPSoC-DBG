@@ -40,9 +40,10 @@
 --   Nathan Yawn <nathan.yawn@opencores.org>
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-package peripheral_dbg_pu_or1k_timescale is
+package peripheral_dbg_pu_or1k_timescale_pkg is
 
+  -- Define timescale unit and related encodings.
   constant TIMESCALE_UNIT      : time := 1 ns;
   constant TIMESCALE_PRECISION : time := 10 ps;
 
-end package peripheral_dbg_pu_or1k_timescale;
+end package peripheral_dbg_pu_or1k_timescale_pkg;

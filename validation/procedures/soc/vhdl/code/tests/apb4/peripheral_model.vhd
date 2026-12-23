@@ -40,249 +40,392 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
 
+-- Declare the DII memory and UART transaction helpers for the testbench.
 package peripheral_procedures_model_pkg is
+
+  -- Two 32-bit words for single transfers and bursts.
 
   type word2_t is array (0 to 1) of std_logic_vector(31 downto 0);
 
-  procedure dii_send_flit(
-    signal clk_s   : in  std_logic;
-    signal flit_o  : out dii_flit;
-    signal rdy_i   : in  std_logic;
-    constant d_val : in  std_logic_vector(15 downto 0);
-    constant l_val : in  std_logic
+  -- Send one 16-bit flit on the debug interconnect.
+
+  procedure dii_send_flit (
+    -- Clock, packet data and ready/valid handshake.
+    signal clk_s  : in  std_logic;
+    signal flit_o : out dii_flit_t;
+    signal rdy_i  : in  std_logic;
+    -- Payload and final-flit indicator for this transfer.
+    constant D_VAL : in  std_logic_vector(15 downto 0);
+    constant L_VAL : in  std_logic
   );
 
-  procedure dii_recv_flit(
-    signal clk_s   : in  std_logic;
-    signal flit_i  : in  dii_flit;
-    signal rdy_o   : out std_logic;
+  -- Receive one debug flit and its end-of-packet flag.
+
+  procedure dii_recv_flit (
+    -- Clock, packet data and ready/valid handshake.
+    signal clk_s  : in  std_logic;
+    signal flit_i : in  dii_flit_t;
+    signal rdy_o  : out std_logic;
+    -- Received payload and end-of-packet marker.
     variable d_val : out std_logic_vector(15 downto 0);
     variable l_val : out std_logic
   );
 
-  procedure dii_reg_read16(
+  -- Read a 16-bit register from the addressed debug module.
+
+  procedure dii_reg_read16 (
+    -- Clock, packet data and ready/valid handshake.
     signal clk_s     : in  std_logic;
-    signal flit_o    : out dii_flit;
+    signal flit_o    : out dii_flit_t;
     signal in_rdy_i  : in  std_logic;
-    signal flit_i    : in  dii_flit;
+    signal flit_i    : in  dii_flit_t;
     signal out_rdy_o : out std_logic;
-    constant dest_id : in  std_logic_vector(15 downto 0);
-    constant reg_adr : in  std_logic_vector(15 downto 0);
-    variable rdata   : out std_logic_vector(15 downto 0)
+    -- Destination module and register address.
+    constant DEST_ID : in  std_logic_vector(15 downto 0);
+    constant REG_ADR : in  std_logic_vector(15 downto 0);
+    -- Register value from the response payload.
+    variable rdata : out std_logic_vector(15 downto 0)
   );
 
-  procedure dii_mam_write(
+  -- Write 32-bit words through the memory access module.
+
+  procedure dii_mam_write (
+    -- Clock, packet data and ready/valid handshake.
     signal clk_s     : in  std_logic;
-    signal flit_o    : out dii_flit;
+    signal flit_o    : out dii_flit_t;
     signal in_rdy_i  : in  std_logic;
-    signal flit_i    : in  dii_flit;
+    signal flit_i    : in  dii_flit_t;
     signal out_rdy_o : out std_logic;
-    constant addr    : in  std_logic_vector(31 downto 0);
-    constant words   : in  word2_t;
-    constant nwords  : in  integer
+    -- Starting byte address, source buffer and number of words to send.
+    constant ADDR   : in  std_logic_vector(31 downto 0);
+    constant WORDS  : in  word2_t;
+    constant NWORDS : in  integer
   );
 
-  procedure dii_mam_read(
+  -- Read 32-bit words through the memory access module.
+
+  procedure dii_mam_read (
+    -- Clock, packet data and ready/valid handshake.
     signal clk_s     : in  std_logic;
-    signal flit_o    : out dii_flit;
+    signal flit_o    : out dii_flit_t;
     signal in_rdy_i  : in  std_logic;
-    signal flit_i    : in  dii_flit;
+    signal flit_i    : in  dii_flit_t;
     signal out_rdy_o : out std_logic;
-    constant addr    : in  std_logic_vector(31 downto 0);
-    variable words   : out word2_t;
-    constant nwords  : in  integer
+    -- Starting byte address for the read request.
+    constant ADDR : in  std_logic_vector(31 downto 0);
+    -- Read buffer filled in transfer order.
+    variable words : out word2_t;
+    -- Number of 32-bit words to receive.
+    constant NWORDS : in  integer
   );
 
-  procedure check_word(constant lbl : in string; constant got_v : in std_logic_vector; constant exp_v : in std_logic_vector);
+  -- Compare a readback value against the expected data.
+
+  procedure check_word (
+    -- Transfer label, observed data and reference word.
+    constant LBL   : in string;
+    constant GOT_V : in std_logic_vector;
+    constant EXP_V : in std_logic_vector
+  );
+
 end package peripheral_procedures_model_pkg;
+
+-- Implement the DII memory and UART transaction helpers for the testbench.
 
 package body peripheral_procedures_model_pkg is
 
-  procedure dii_send_flit(
-    signal clk_s   : in  std_logic;
-    signal flit_o  : out dii_flit;
-    signal rdy_i   : in  std_logic;
-    constant d_val : in  std_logic_vector(15 downto 0);
-    constant l_val : in  std_logic
+  -- Drive valid on a falling edge and hold the flit until ready is sampled high.
+
+  procedure dii_send_flit (
+    -- Clock, packet data and ready/valid handshake.
+    signal clk_s  : in  std_logic;
+    signal flit_o : out dii_flit_t;
+    signal rdy_i  : in  std_logic;
+    -- Payload and final-flit indicator for this transfer.
+    constant D_VAL : in  std_logic_vector(15 downto 0);
+    constant L_VAL : in  std_logic
   ) is
+
+    -- Count additional rising edges while waiting for the handshake.
     variable guard : integer := 0;
+
   begin
+
     wait until falling_edge(clk_s);
-    flit_o.data  <= d_val;
-    flit_o.last  <= l_val;
+    flit_o.data  <= D_VAL;
+    flit_o.last  <= L_VAL;
     flit_o.valid <= '1';
     wait until rising_edge(clk_s);
+
     while rdy_i /= '1' and guard < 200 loop
+
       wait until rising_edge(clk_s);
       guard := guard + 1;
+
     end loop;
-    assert rdy_i = '1' report "DII send timeout" severity failure;
+
+    -- Bound the wait for the receiver to accept a flit.
+    a_send_ready : assert rdy_i = '1'
+      report "DII send timeout" severity failure;
     wait until falling_edge(clk_s);
     flit_o.valid <= '0';
-  end procedure;
 
-  procedure dii_recv_flit(
-    signal clk_s   : in  std_logic;
-    signal flit_i  : in  dii_flit;
-    signal rdy_o   : out std_logic;
+  end procedure dii_send_flit;
+
+  -- Assert ready on a falling edge and sample the payload when valid goes high.
+
+  procedure dii_recv_flit (
+    -- Clock, packet data and ready/valid handshake.
+    signal clk_s  : in  std_logic;
+    signal flit_i : in  dii_flit_t;
+    signal rdy_o  : out std_logic;
+    -- Received payload and end-of-packet marker.
     variable d_val : out std_logic_vector(15 downto 0);
     variable l_val : out std_logic
   ) is
+
+    -- Count additional rising edges while waiting for the handshake.
     variable guard : integer := 0;
+
   begin
+
     wait until falling_edge(clk_s);
     rdy_o <= '1';
     wait until rising_edge(clk_s);
+
     while flit_i.valid /= '1' and guard < 200 loop
+
       wait until rising_edge(clk_s);
       guard := guard + 1;
+
     end loop;
-    assert flit_i.valid = '1' report "DII recv timeout" severity failure;
+
+    -- Bound the wait for the next response flit.
+    a_receive_valid : assert flit_i.valid = '1'
+      report "DII recv timeout" severity failure;
     d_val := flit_i.data;
     l_val := flit_i.last;
     wait until falling_edge(clk_s);
     rdy_o <= '0';
-  end procedure;
 
-  procedure dii_reg_read16(
+  end procedure dii_recv_flit;
+
+  -- Issue the register request and skip three header flits before returning the value.
+
+  procedure dii_reg_read16 (
+    -- Clock, packet data and ready/valid handshake.
     signal clk_s     : in  std_logic;
-    signal flit_o    : out dii_flit;
+    signal flit_o    : out dii_flit_t;
     signal in_rdy_i  : in  std_logic;
-    signal flit_i    : in  dii_flit;
+    signal flit_i    : in  dii_flit_t;
     signal out_rdy_o : out std_logic;
-    constant dest_id : in  std_logic_vector(15 downto 0);
-    constant reg_adr : in  std_logic_vector(15 downto 0);
-    variable rdata   : out std_logic_vector(15 downto 0)
+    -- Destination module and register address.
+    constant DEST_ID : in  std_logic_vector(15 downto 0);
+    constant REG_ADR : in  std_logic_vector(15 downto 0);
+    -- Register value from the response payload.
+    variable rdata : out std_logic_vector(15 downto 0)
   ) is
-    variable t0, t1, t2 : std_logic_vector(15 downto 0);
-    variable l          : std_logic;
+
+    -- Header words and last flag consumed before reading the register value.
+    variable header_flit_0 : std_logic_vector(15 downto 0);
+    variable header_flit_1 : std_logic_vector(15 downto 0);
+    variable header_flit_2 : std_logic_vector(15 downto 0);
+    variable last_flag     : std_logic;
+
   begin
-    dii_send_flit(clk_s, flit_o, in_rdy_i, dest_id, '0');
+
+    dii_send_flit(clk_s, flit_o, in_rdy_i, DEST_ID, '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
-    dii_send_flit(clk_s, flit_o, in_rdy_i, reg_adr, '1');
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t0, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t1, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t2, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, rdata, l);
-  end procedure;
+    dii_send_flit(clk_s, flit_o, in_rdy_i, REG_ADR, '1');
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_0, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_1, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_2, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, rdata, last_flag);
 
-  procedure dii_mam_write(
+  end procedure dii_reg_read16;
+
+  -- Send the address and words high half first, marking the final low half as last.
+
+  procedure dii_mam_write (
+    -- Clock, packet data and ready/valid handshake.
     signal clk_s     : in  std_logic;
-    signal flit_o    : out dii_flit;
+    signal flit_o    : out dii_flit_t;
     signal in_rdy_i  : in  std_logic;
-    signal flit_i    : in  dii_flit;
+    signal flit_i    : in  dii_flit_t;
     signal out_rdy_o : out std_logic;
-    constant addr    : in  std_logic_vector(31 downto 0);
-    constant words   : in  word2_t;
-    constant nwords  : in  integer
+    -- Starting byte address, source buffer and number of words to send.
+    constant ADDR   : in  std_logic_vector(31 downto 0);
+    constant WORDS  : in  word2_t;
+    constant NWORDS : in  integer
   ) is
-    variable hdr        : std_logic_vector(15 downto 0);
-    variable t0, t1, t2 : std_logic_vector(15 downto 0);
-    variable l          : std_logic;
+
+    -- Memory command header and scratch storage for response flits.
+    variable hdr           : std_logic_vector(15 downto 0);
+    variable header_flit_0 : std_logic_vector(15 downto 0);
+    variable header_flit_1 : std_logic_vector(15 downto 0);
+    variable header_flit_2 : std_logic_vector(15 downto 0);
+    variable last_flag     : std_logic;
+
   begin
-    if nwords > 1 then
-      hdr := X"E0" & std_logic_vector(to_unsigned(nwords, 8));
+
+    if NWORDS > 1 then
+      hdr := X"E0" & std_logic_vector(to_unsigned(NWORDS, 8));
     else
       hdr := X"A00F";
     end if;
+
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"0001", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"8000", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, hdr, '0');
-    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(31 downto 16), '0');
-    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(15 downto 0),  '0');
-    for w in 0 to nwords - 1 loop
-      dii_send_flit(clk_s, flit_o, in_rdy_i, words(w)(31 downto 16), '0');
-      if w = nwords - 1 then
-        dii_send_flit(clk_s, flit_o, in_rdy_i, words(w)(15 downto 0), '1');
-      else
-        dii_send_flit(clk_s, flit_o, in_rdy_i, words(w)(15 downto 0), '0');
-      end if;
-    end loop;
-    -- Receive 3-flit sync ACK
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t0, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t1, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t2, l);
-  end procedure;
+    dii_send_flit(clk_s, flit_o, in_rdy_i, ADDR(31 downto 16), '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, ADDR(15 downto 0),  '0');
 
-  procedure dii_mam_read(
+    for w in 0 to NWORDS - 1 loop
+
+      dii_send_flit(clk_s, flit_o, in_rdy_i, WORDS(w)(31 downto 16), '0');
+
+      if w = NWORDS - 1 then
+        dii_send_flit(clk_s, flit_o, in_rdy_i, WORDS(w)(15 downto 0), '1');
+      else
+        dii_send_flit(clk_s, flit_o, in_rdy_i, WORDS(w)(15 downto 0), '0');
+      end if;
+
+    end loop;
+
+    -- Receive 3-flit sync ACK
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_0, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_1, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_2, last_flag);
+
+  end procedure dii_mam_write;
+
+  -- Discard the response header and assemble each word from two 16-bit flits.
+
+  procedure dii_mam_read (
+    -- Clock, packet data and ready/valid handshake.
     signal clk_s     : in  std_logic;
-    signal flit_o    : out dii_flit;
+    signal flit_o    : out dii_flit_t;
     signal in_rdy_i  : in  std_logic;
-    signal flit_i    : in  dii_flit;
+    signal flit_i    : in  dii_flit_t;
     signal out_rdy_o : out std_logic;
-    constant addr    : in  std_logic_vector(31 downto 0);
-    variable words   : out word2_t;
-    constant nwords  : in  integer
+    -- Starting byte address for the read request.
+    constant ADDR : in  std_logic_vector(31 downto 0);
+    -- Read buffer filled in transfer order.
+    variable words : out word2_t;
+    -- Number of 32-bit words to receive.
+    constant NWORDS : in  integer
   ) is
-    variable hdr        : std_logic_vector(15 downto 0);
-    variable t0, t1, t2 : std_logic_vector(15 downto 0);
-    variable hi, lo     : std_logic_vector(15 downto 0);
-    variable l          : std_logic;
+
+    -- Memory command header and scratch storage for response flits.
+    variable hdr           : std_logic_vector(15 downto 0);
+    variable header_flit_0 : std_logic_vector(15 downto 0);
+    variable header_flit_1 : std_logic_vector(15 downto 0);
+    variable header_flit_2 : std_logic_vector(15 downto 0);
+    variable hi            : std_logic_vector(15 downto 0);
+    variable lo            : std_logic_vector(15 downto 0);
+    variable last_flag     : std_logic;
+
   begin
+
     words := (others => (others => '0'));
-    if nwords > 1 then
-      hdr := X"40" & std_logic_vector(to_unsigned(nwords, 8));
+
+    if NWORDS > 1 then
+      hdr := X"40" & std_logic_vector(to_unsigned(NWORDS, 8));
     else
       hdr := X"0000";
     end if;
+
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"0001", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"0000", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, X"8000", '0');
     dii_send_flit(clk_s, flit_o, in_rdy_i, hdr, '0');
-    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(31 downto 16), '0');
-    dii_send_flit(clk_s, flit_o, in_rdy_i, addr(15 downto 0),  '1');
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t0, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t1, l);
-    dii_recv_flit(clk_s, flit_i, out_rdy_o, t2, l);
-    for w in 0 to nwords - 1 loop
-      dii_recv_flit(clk_s, flit_i, out_rdy_o, hi, l);
-      dii_recv_flit(clk_s, flit_i, out_rdy_o, lo, l);
-      words(w) := hi & lo;
-    end loop;
-  end procedure;
+    dii_send_flit(clk_s, flit_o, in_rdy_i, ADDR(31 downto 16), '0');
+    dii_send_flit(clk_s, flit_o, in_rdy_i, ADDR(15 downto 0),  '1');
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_0, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_1, last_flag);
+    dii_recv_flit(clk_s, flit_i, out_rdy_o, header_flit_2, last_flag);
 
-  procedure check_word(constant lbl : in string; constant got_v : in std_logic_vector; constant exp_v : in std_logic_vector) is
+    for w in 0 to NWORDS - 1 loop
+
+      dii_recv_flit(clk_s, flit_i, out_rdy_o, hi, last_flag);
+      dii_recv_flit(clk_s, flit_i, out_rdy_o, lo, last_flag);
+      words(w) := hi & lo;
+
+    end loop;
+
+  end procedure dii_mam_read;
+
+  -- Identify the failing transfer in the mismatch report.
+
+  procedure check_word (
+    -- Transfer label, observed data and reference word.
+    constant LBL   : in string;
+    constant GOT_V : in std_logic_vector;
+    constant EXP_V : in std_logic_vector
+  ) is
   begin
-    assert got_v = exp_v report lbl & " mismatch" severity failure;
-  end procedure;
+
+    -- Compare the complete word, including unknown bits.
+    a_readback : assert GOT_V = EXP_V
+      report LBL & " mismatch" severity failure;
+
+  end procedure check_word;
+
 end package body peripheral_procedures_model_pkg;
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Serve APB4 transactions in the debug memory test.
 
 entity peripheral_dbg_ram_b3_apb4 is
   port (
-    apb4_pclk_i    : in  std_logic;
-    apb4_presetn_i : in  std_logic;
-    apb4_psel_i    : in  std_logic;
-    apb4_penable_i : in  std_logic;
-    apb4_paddr_i   : in  std_logic_vector(31 downto 0);
-    apb4_pwrite_i  : in  std_logic;
-    apb4_pwdata_i  : in  std_logic_vector(31 downto 0);
-    apb4_pstrb_i   : in  std_logic_vector(3 downto 0);
-    apb4_pprot_i   : in  std_logic_vector(2 downto 0);
-    apb4_prdata_o  : out std_logic_vector(31 downto 0);
-    apb4_pready_o  : out std_logic;
-    apb4_pslverr_o : out std_logic
+    -- Bus clock, active-low asynchronous reset and memory transfer signals.
+    apb4_pclk_i    : in    std_logic;
+    apb4_presetn_i : in    std_logic;
+    apb4_psel_i    : in    std_logic;
+    apb4_penable_i : in    std_logic;
+    apb4_paddr_i   : in    std_logic_vector(31 downto 0);
+    apb4_pwrite_i  : in    std_logic;
+    apb4_pwdata_i  : in    std_logic_vector(31 downto 0);
+    apb4_pstrb_i   : in    std_logic_vector(3 downto 0);
+    apb4_pprot_i   : in    std_logic_vector(2 downto 0);
+    apb4_prdata_o  : out   std_logic_vector(31 downto 0);
+    apb4_pready_o  : out   std_logic;
+    apb4_pslverr_o : out   std_logic
   );
 end entity peripheral_dbg_ram_b3_apb4;
 
+-- Model a zero-initialized, 32-bit memory on the APB4 bus.
+
 architecture rtl of peripheral_dbg_ram_b3_apb4 is
+
+  -- Address bits 9 through 2 select one of 256 words.
+
   type mem_t is array (0 to 255) of std_logic_vector(31 downto 0);
+
+  -- RAM contents initialized to zero.
   signal mem : mem_t := (others => (others => '0'));
+
 begin
+
   apb4_pready_o  <= '1';
   apb4_pslverr_o <= '0';
-  process (apb4_pclk_i, apb4_presetn_i)
+  -- Update selected bytes during the enable phase and register selected reads.
+  p_memory : process (apb4_pclk_i, apb4_presetn_i)
+
+    -- Word index decoded from address bits 9 through 2.
     variable idx : integer;
+
   begin
+
     if apb4_presetn_i = '0' then
       apb4_prdata_o <= (others => '0');
       mem           <= (others => (others => '0'));
@@ -290,14 +433,24 @@ begin
       if apb4_psel_i = '1' then
         idx := to_integer(unsigned(apb4_paddr_i(9 downto 2)));
         if apb4_pwrite_i = '1' and apb4_penable_i = '1' then
-          if apb4_pstrb_i(0) = '1' then mem(idx)( 7 downto  0) <= apb4_pwdata_i( 7 downto  0); end if;
-          if apb4_pstrb_i(1) = '1' then mem(idx)(15 downto  8) <= apb4_pwdata_i(15 downto  8); end if;
-          if apb4_pstrb_i(2) = '1' then mem(idx)(23 downto 16) <= apb4_pwdata_i(23 downto 16); end if;
-          if apb4_pstrb_i(3) = '1' then mem(idx)(31 downto 24) <= apb4_pwdata_i(31 downto 24); end if;
+          if apb4_pstrb_i(0) = '1' then
+            mem(idx)( 7 downto  0) <= apb4_pwdata_i( 7 downto  0);
+          end if;
+          if apb4_pstrb_i(1) = '1' then
+            mem(idx)(15 downto  8) <= apb4_pwdata_i(15 downto  8);
+          end if;
+          if apb4_pstrb_i(2) = '1' then
+            mem(idx)(23 downto 16) <= apb4_pwdata_i(23 downto 16);
+          end if;
+          if apb4_pstrb_i(3) = '1' then
+            mem(idx)(31 downto 24) <= apb4_pwdata_i(31 downto 24);
+          end if;
         elsif apb4_pwrite_i = '0' then
           apb4_prdata_o <= mem(idx);
         end if;
       end if;
     end if;
-  end process;
+
+  end process p_memory;
+
 end architecture rtl;

@@ -39,23 +39,34 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Drive memory requests and publish the completed transactions.
 class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
   `uvm_component_utils(peripheral_uvm_driver)
+  // Virtual test interface and transaction channels.
   virtual peripheral_design_if vif;
   uvm_analysis_port #(peripheral_uvm_sequence_item) ap;
 
-  function new(string name = "peripheral_uvm_driver", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_driver",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
     ap = new("ap", this);
   endfunction
 
-  function void build_phase(uvm_phase phase);
+  // Configure the component before connecting the transaction paths.
+  function void build_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.build_phase(phase);
     if (!uvm_config_db#(virtual peripheral_design_if)::get(this, "", "vif", vif))
       `uvm_fatal(get_type_name(), "Virtual interface not set")
   endfunction
 
-  task send_flit(input bit [15:0] d, input bit l);
+  // Hold the memory access flit until the receiver is ready.
+  task send_flit(input bit [15:0] d,  // Flit payload.
+                 input bit l  // End of packet.
+                   );
     @(negedge vif.clk);
     vif.mam_in.data  = d;
     vif.mam_in.last  = l;
@@ -66,7 +77,10 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
     vif.mam_in.valid = 1'b0;
   endtask
 
-  task recv_flit(output bit [15:0] d, output bit l);
+  // Capture the memory access response when valid is asserted.
+  task recv_flit(output bit [15:0] d,  // Flit payload.
+                 output bit l  // End of packet.
+                   );
     @(negedge vif.clk);
     vif.mam_out_ready = 1'b1;
     @(posedge vif.clk);
@@ -77,10 +91,18 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
     vif.mam_out_ready = 1'b0;
   endtask
 
-  task run_phase(uvm_phase phase);
-    peripheral_uvm_sequence_item req;
-    bit [15:0] r0, r1, r2, hi, lo;
-    bit l;
+  // Serialize requests and publish the response for each completed transfer.
+  task run_phase(
+    input uvm_phase phase  // Current phase.
+      );
+    // Request and response data for the current transfer.
+    peripheral_uvm_sequence_item        req;
+    bit                          [15:0] r0;
+    bit                          [15:0] r1;
+    bit                          [15:0] r2;
+    bit                          [15:0] hi;
+    bit                          [15:0] lo;
+    bit                                 l;
     wait (vif.rst === 1'b0);
     repeat (2) @(posedge vif.clk);
     forever begin
@@ -89,6 +111,7 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
       send_flit(16'h0000, 1'b0);
       send_flit(16'h8000, 1'b0);
       if (req.is_write) begin
+        // Encode the write burst or the single-word byte enables.
         bit [15:0] hdr = (req.nwords > 1) ? (16'hE000 | req.nwords[7:0]) : 16'hA00F;
         send_flit(hdr, 1'b0);
         send_flit(req.addr[31:16], 1'b0);
@@ -97,15 +120,21 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
           send_flit(req.wdata[w][31:16], 1'b0);
           send_flit(req.wdata[w][15:0], (w == req.nwords - 1));
         end
-        recv_flit(r0, l); recv_flit(r1, l); recv_flit(r2, l);
+        recv_flit(r0, l);
+        recv_flit(r1, l);
+        recv_flit(r2, l);
       end else begin
+        // Select a burst or single-word read.
         bit [15:0] hdr = (req.nwords > 1) ? (16'h4000 | req.nwords[7:0]) : 16'h0000;
         send_flit(hdr, 1'b0);
         send_flit(req.addr[31:16], 1'b0);
         send_flit(req.addr[15:0], 1'b1);
-        recv_flit(r0, l); recv_flit(r1, l); recv_flit(r2, l);
+        recv_flit(r0, l);
+        recv_flit(r1, l);
+        recv_flit(r2, l);
         for (int w = 0; w < req.nwords; w++) begin
-          recv_flit(hi, l); recv_flit(lo, l);
+          recv_flit(hi, l);
+          recv_flit(lo, l);
           req.rdata[w] = {hi, lo};
         end
       end

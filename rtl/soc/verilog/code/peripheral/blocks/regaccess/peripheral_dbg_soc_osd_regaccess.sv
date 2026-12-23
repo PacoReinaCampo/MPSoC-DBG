@@ -40,27 +40,33 @@
 //   Max Koenen <max.koenen@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug register requests and responses.
 module peripheral_dbg_soc_osd_regaccess #(
-  parameter MOD_VENDOR             = 0,   // module vendor
-  parameter MOD_TYPE               = 0,   // module type
-  parameter MOD_VERSION            = 0,   // module version
-  parameter MOD_EVENT_DEST_DEFAULT = 0,   // default event destination
+  parameter MOD_VENDOR             = 0,  // module vendor
+  parameter MOD_TYPE               = 0,  // module type
+  parameter MOD_VERSION            = 0,  // module version
+  parameter MOD_EVENT_DEST_DEFAULT = 0,  // default event destination
   parameter CAN_STALL              = 0,
   parameter MAX_REG_SIZE           = 16
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
 
+  // Debug interconnect flits and backpressure.
   output logic debug_in_ready,
   input        debug_out_ready,
 
+  // Debug register access request and response fields.
   output reg                       reg_request,
   output                           reg_write,
   output     [               15:0] reg_addr,
@@ -70,16 +76,22 @@ module peripheral_dbg_soc_osd_regaccess #(
   input                            reg_err,
   input      [MAX_REG_SIZE   -1:0] reg_rdata,
 
+  // Interface connections for event_dest through stall.
   output [15:0] event_dest,
   output        stall
 );
 
+  // Size the internal fields for access size 16.
   localparam ACCESS_SIZE_16 = 2'b00;
   localparam ACCESS_SIZE_32 = 2'b01;
   localparam ACCESS_SIZE_64 = 2'b10;
   localparam ACCESS_SIZE_128 = 2'b11;
 
-  localparam MAX_REQ_SIZE = MAX_REG_SIZE == 16 ? ACCESS_SIZE_16 : MAX_REG_SIZE == 32 ? ACCESS_SIZE_32 : MAX_REG_SIZE == 64 ? ACCESS_SIZE_64 : ACCESS_SIZE_128;
+  // Size the internal fields for max req size.
+  // Encode the configured width using the packet's two-bit access size field.
+  localparam WIDE_REQ_SIZE = MAX_REG_SIZE == 64 ? ACCESS_SIZE_64 : ACCESS_SIZE_128;
+  localparam WORD_REQ_SIZE = MAX_REG_SIZE == 32 ? ACCESS_SIZE_32 : WIDE_REQ_SIZE;
+  localparam MAX_REQ_SIZE = MAX_REG_SIZE == 16 ? ACCESS_SIZE_16 : WORD_REQ_SIZE;
 
   // base register addresses
   localparam REG_MOD_VENDOR = 16'h0;
@@ -89,11 +101,28 @@ module peripheral_dbg_soc_osd_regaccess #(
   localparam REG_MOD_CS_ACTIVE = 0;
   localparam REG_MOD_EVENT_DEST = 16'h4;
 
+  // State machine
+  typedef enum {
+    STATE_IDLE,
+    STATE_REQ_HDR_SRC,
+    STATE_REQ_HDR_FLAGS,
+    STATE_ADDR,
+    STATE_WRITE,
+    STATE_RESP_HDR_DEST,
+    STATE_RESP_HDR_SRC,
+    STATE_RESP_HDR_FLAGS,
+    STATE_RESP_VALUE,
+    STATE_DROP,
+    STATE_EXT_START,
+    STATE_EXT_WAIT
+  } transfer_state_t;
+
   // Registers
-  reg                        mod_cs_active;
-  logic                      nxt_mod_cs_active;
-  reg   [              15:0] mod_event_dest;
-  reg   [              15:0] nxt_mod_event_dest;
+  // Module control and event routing registers.
+  reg          mod_cs_active;
+  logic        nxt_mod_cs_active;
+  reg   [15:0] mod_event_dest;
+  reg   [15:0] nxt_mod_event_dest;
 
   // Local request/response data
   reg                        req_write;
@@ -111,46 +140,35 @@ module peripheral_dbg_soc_osd_regaccess #(
   logic [              15:0] nxt_resp_dest;
   logic                      nxt_resp_error;
 
-  logic                      reg_addr_is_ext;
-  logic [               8:0] reg_addr_internal;
+  // Working values for reg_addr_is_ext through reg_addr_internal.
+  logic       reg_addr_is_ext;
+  logic [8:0] reg_addr_internal;
 
-  // State machine
-  enum {
-    STATE_IDLE,
-    STATE_REQ_HDR_SRC,
-    STATE_REQ_HDR_FLAGS,
-    STATE_ADDR,
-    STATE_WRITE,
-    STATE_RESP_HDR_DEST,
-    STATE_RESP_HDR_SRC,
-    STATE_RESP_HDR_FLAGS,
-    STATE_RESP_VALUE,
-    STATE_DROP,
-    STATE_EXT_START,
-    STATE_EXT_WAIT
-  }
-    state, nxt_state;
+  // Track progress through the transfer sequence.
+  transfer_state_t state;
+  transfer_state_t nxt_state;
 
   // ensure that parameters are set to allowed values
-  initial begin
+  initial begin : p_check_parameters
     if (MAX_REG_SIZE != 16 && MAX_REG_SIZE != 32 && MAX_REG_SIZE != 64 && MAX_REG_SIZE != 128) begin
       $fatal("peripheral_dbg_soc_osd_regaccess: MAX_REG_SIZE must be set to '16', '32', '64', or '128'!");
     end
   end
 
-  assign stall             = CAN_STALL ? ~mod_cs_active : 1'b0;
-  assign event_dest        = mod_event_dest;
+  assign stall      = CAN_STALL ? ~mod_cs_active : 1'b0;
+  assign event_dest = mod_event_dest;
 
   // handle the base addresses 0x0000 - 0x01ff as "internal"
   assign reg_addr_is_ext   = (debug_in.data[15:9] != 0);
   assign reg_addr_internal = debug_in.data[8:0];
 
-  assign reg_write         = req_write;
-  assign reg_addr          = req_addr;
-  assign reg_size          = req_size;
-  assign reg_wdata         = reqresp_value;
+  assign reg_write = req_write;
+  assign reg_addr  = req_addr;
+  assign reg_size  = req_size;
+  assign reg_wdata = reqresp_value;
 
-  always @(posedge clk) begin
+  // Update state, mod_cs_active on the rising edge of clk.
+  always @(posedge clk) begin : p_state
     if (rst) begin
       state          <= STATE_IDLE;
       mod_cs_active  <= 0;
@@ -173,24 +191,25 @@ module peripheral_dbg_soc_osd_regaccess #(
     word_it    <= nxt_word_it;
   end
 
-  always @(*) begin
-    nxt_state          = state;
+  // Compute nxt_state, nxt_req_write from the current inputs.
+  always @(*) begin : p_nxt_state
+    nxt_state = state;
 
-    nxt_req_write      = req_write;
-    nxt_req_size       = req_size;
-    nxt_word_it        = word_it;
-    nxt_req_addr       = req_addr;
-    nxt_resp_dest      = resp_dest;
-    nxt_reqresp_value  = reqresp_value;
-    nxt_resp_error     = resp_error;
+    nxt_req_write     = req_write;
+    nxt_req_size      = req_size;
+    nxt_word_it       = word_it;
+    nxt_req_addr      = req_addr;
+    nxt_resp_dest     = resp_dest;
+    nxt_reqresp_value = reqresp_value;
+    nxt_resp_error    = resp_error;
 
     nxt_mod_cs_active  = mod_cs_active;
     nxt_mod_event_dest = mod_event_dest;
 
-    debug_in_ready     = 0;
-    debug_out          = 0;
+    debug_in_ready = 0;
+    debug_out      = 0;
 
-    reg_request        = 0;
+    reg_request = 0;
 
     case (state)
       STATE_IDLE: begin
@@ -342,8 +361,8 @@ module peripheral_dbg_soc_osd_regaccess #(
         end
       end
       STATE_RESP_HDR_FLAGS: begin
-        debug_out.valid       = 1;
-        debug_out.data[9:0]   = 10'h0;  // reserved
+        debug_out.valid     = 1;
+        debug_out.data[9:0] = 10'h0;  // reserved
 
         debug_out.data[15:14] = 2'b00;  // TYPE == REG
 

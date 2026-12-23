@@ -39,11 +39,14 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Transfer memory requests and data between debug packets and the bus.
 
 entity peripheral_dbg_soc_osd_mam_axi4 is
   generic (
+    -- Bus widths and address windows for up to eight memory regions.
     XLEN        : integer := 32;
     PLEN        : integer := 32;
     MAX_PKT_LEN : integer := 12;
@@ -66,86 +69,101 @@ entity peripheral_dbg_soc_osd_mam_axi4 is
     BASE_ADDR7  : integer := 0
   );
   port (
-    clk_i           : in  std_logic;
-    rst_i           : in  std_logic;
+    -- Clock and reset connections for the transfer logic.
+    clk_i : in    std_logic;
+    rst_i : in    std_logic;
 
-    debug_in        : in  dii_flit;
-    debug_out       : out dii_flit;
-    debug_in_ready  : out std_logic;
-    debug_out_ready : in  std_logic;
+    -- Debug interconnect flits and backpressure.
+    debug_in        : in    dii_flit_t;
+    debug_out       : out   dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out_ready : in    std_logic;
 
-    id              : in  std_logic_vector(15 downto 0);
+    -- Module identifier used to address debug packets.
+    id : in    std_logic_vector(15 downto 0);
 
-    axi4_awid_o     : out std_logic_vector(3 downto 0);
-    axi4_awaddr_o   : out std_logic_vector(PLEN-1 downto 0);
-    axi4_awlen_o    : out std_logic_vector(7 downto 0);
-    axi4_awsize_o   : out std_logic_vector(2 downto 0);
-    axi4_awburst_o  : out std_logic_vector(1 downto 0);
-    axi4_awlock_o   : out std_logic;
-    axi4_awcache_o  : out std_logic_vector(3 downto 0);
-    axi4_awprot_o   : out std_logic_vector(2 downto 0);
-    axi4_awqos_o    : out std_logic_vector(3 downto 0);
-    axi4_awvalid_o  : out std_logic;
-    axi4_awready_i  : in  std_logic;
+    -- AXI address, data and response handshakes.
+    axi4_awid_o    : out   std_logic_vector(3 downto 0);
+    axi4_awaddr_o  : out   std_logic_vector(PLEN - 1 downto 0);
+    axi4_awlen_o   : out   std_logic_vector(7 downto 0);
+    axi4_awsize_o  : out   std_logic_vector(2 downto 0);
+    axi4_awburst_o : out   std_logic_vector(1 downto 0);
+    axi4_awlock_o  : out   std_logic;
+    axi4_awcache_o : out   std_logic_vector(3 downto 0);
+    axi4_awprot_o  : out   std_logic_vector(2 downto 0);
+    axi4_awqos_o   : out   std_logic_vector(3 downto 0);
+    axi4_awvalid_o : out   std_logic;
+    axi4_awready_i : in    std_logic;
 
-    axi4_wdata_o    : out std_logic_vector(XLEN-1 downto 0);
-    axi4_wstrb_o    : out std_logic_vector(XLEN/8-1 downto 0);
-    axi4_wlast_o    : out std_logic;
-    axi4_wvalid_o   : out std_logic;
-    axi4_wready_i   : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    axi4_wdata_o  : out   std_logic_vector(XLEN - 1 downto 0);
+    axi4_wstrb_o  : out   std_logic_vector(XLEN / 8 - 1 downto 0);
+    axi4_wlast_o  : out   std_logic;
+    axi4_wvalid_o : out   std_logic;
+    axi4_wready_i : in    std_logic;
 
-    axi4_bid_i      : in  std_logic_vector(3 downto 0);
-    axi4_bresp_i    : in  std_logic_vector(1 downto 0);
-    axi4_bvalid_i   : in  std_logic;
-    axi4_bready_o   : out std_logic;
+    -- Flow control and payload for the transfer handshake.
+    axi4_bid_i    : in    std_logic_vector(3 downto 0);
+    axi4_bresp_i  : in    std_logic_vector(1 downto 0);
+    axi4_bvalid_i : in    std_logic;
+    axi4_bready_o : out   std_logic;
 
-    axi4_arid_o     : out std_logic_vector(3 downto 0);
-    axi4_araddr_o   : out std_logic_vector(PLEN-1 downto 0);
-    axi4_arlen_o    : out std_logic_vector(7 downto 0);
-    axi4_arsize_o   : out std_logic_vector(2 downto 0);
-    axi4_arburst_o  : out std_logic_vector(1 downto 0);
-    axi4_arlock_o   : out std_logic;
-    axi4_arcache_o  : out std_logic_vector(3 downto 0);
-    axi4_arprot_o   : out std_logic_vector(2 downto 0);
-    axi4_arqos_o    : out std_logic_vector(3 downto 0);
-    axi4_arvalid_o  : out std_logic;
-    axi4_arready_i  : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    axi4_arid_o    : out   std_logic_vector(3 downto 0);
+    axi4_araddr_o  : out   std_logic_vector(PLEN - 1 downto 0);
+    axi4_arlen_o   : out   std_logic_vector(7 downto 0);
+    axi4_arsize_o  : out   std_logic_vector(2 downto 0);
+    axi4_arburst_o : out   std_logic_vector(1 downto 0);
+    axi4_arlock_o  : out   std_logic;
+    axi4_arcache_o : out   std_logic_vector(3 downto 0);
+    axi4_arprot_o  : out   std_logic_vector(2 downto 0);
+    axi4_arqos_o   : out   std_logic_vector(3 downto 0);
+    axi4_arvalid_o : out   std_logic;
+    axi4_arready_i : in    std_logic;
 
-    axi4_rid_i      : in  std_logic_vector(3 downto 0);
-    axi4_rdata_i    : in  std_logic_vector(XLEN-1 downto 0);
-    axi4_rresp_i    : in  std_logic_vector(1 downto 0);
-    axi4_rlast_i    : in  std_logic;
-    axi4_rvalid_i   : in  std_logic;
-    axi4_rready_o   : out std_logic
+    -- Flow control and payload for the transfer handshake.
+    axi4_rid_i    : in    std_logic_vector(3 downto 0);
+    axi4_rdata_i  : in    std_logic_vector(XLEN - 1 downto 0);
+    axi4_rresp_i  : in    std_logic_vector(1 downto 0);
+    axi4_rlast_i  : in    std_logic;
+    axi4_rvalid_i : in    std_logic;
+    axi4_rready_o : out   std_logic
   );
 end entity peripheral_dbg_soc_osd_mam_axi4;
 
+-- Implement the soc OSD mam AXI4 datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_mam_axi4 is
 
+  -- Define sw.
   constant SW : integer := XLEN / 8;
 
-  signal req_valid      : std_logic;
-  signal req_ready      : std_logic;
-  signal req_we         : std_logic;
-  signal req_addr       : std_logic_vector(PLEN-1 downto 0);
-  signal req_burst      : std_logic;
-  signal req_beats      : std_logic_vector(12 downto 0);
-  signal req_sync       : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal req_valid : std_logic;
+  signal req_ready : std_logic;
+  signal req_we    : std_logic;
+  signal req_addr  : std_logic_vector(PLEN - 1 downto 0);
+  signal req_burst : std_logic;
+  signal req_beats : std_logic_vector(12 downto 0);
+  signal req_sync  : std_logic;
 
+  -- Flow control and payload for the transfer handshake.
   signal write_valid    : std_logic;
-  signal write_data     : std_logic_vector(XLEN-1 downto 0);
-  signal write_strb     : std_logic_vector(SW-1 downto 0);
+  signal write_data     : std_logic_vector(XLEN - 1 downto 0);
+  signal write_strb     : std_logic_vector(SW - 1 downto 0);
   signal write_ready    : std_logic;
   signal write_complete : std_logic;
 
-  signal read_valid     : std_logic;
-  signal read_data      : std_logic_vector(XLEN-1 downto 0);
-  signal read_ready     : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal read_valid : std_logic;
+  signal read_data  : std_logic_vector(XLEN - 1 downto 0);
+  signal read_ready : std_logic;
 
 begin
 
   write_complete <= '1';
 
+  -- Connect the mam interface.
   u_mam : entity work.peripheral_dbg_soc_osd_mam
     generic map (
       DATA_WIDTH  => XLEN,
@@ -194,6 +212,7 @@ begin
       read_ready      => read_ready
     );
 
+  -- Connect the mam AXI4 if interface.
   u_mam_axi4_if : entity work.peripheral_dbg_soc_osd_mam_if_axi4
     generic map (
       XLEN => XLEN,

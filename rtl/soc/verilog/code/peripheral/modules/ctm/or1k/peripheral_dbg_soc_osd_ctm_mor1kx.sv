@@ -38,28 +38,36 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
-import peripheral_dbg_soc_mor1kx_trace_exec_pkg::peripheral_dbg_soc_mor1kx_trace_exec;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
+import peripheral_dbg_soc_mor1kx_trace_exec_pkg::peripheral_dbg_soc_mor1kx_trace_exec_t;
 
+// Capture core execution events for tracing.
 module peripheral_dbg_soc_osd_ctm_mor1kx #(
+  // Maximum packet length in debug flits.
   parameter MAX_PKT_LEN = 12
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
-  input peripheral_dbg_soc_mor1kx_trace_exec trace_port
+  // Processor execution trace inputs.
+  input peripheral_dbg_soc_mor1kx_trace_exec_t trace_port
 );
 
+  // Size the internal fields for addr width.
   localparam ADDR_WIDTH = 32;
   localparam DATA_WIDTH = 32;
 
+  // Qualify the current trace sample.
   logic                  trace_valid;
   logic [ADDR_WIDTH-1:0] trace_pc;
   logic [ADDR_WIDTH-1:0] trace_npc;
@@ -79,6 +87,7 @@ module peripheral_dbg_soc_osd_ctm_mor1kx #(
   logic [DATA_WIDTH-1:0] trace_wdata;
   logic [DATA_WIDTH-1:0] trace_time;
 
+  // Connect the ctm interface.
   peripheral_dbg_soc_osd_ctm #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
@@ -87,11 +96,11 @@ module peripheral_dbg_soc_osd_ctm_mor1kx #(
     .*
   );
 
-  assign trace_valid    = trace_port.valid;
-  assign trace_pc       = trace_port.pc;
-  assign trace_npc      = trace_port.jbtarget;
-  assign trace_jal      = trace_port.jal;
-  assign trace_jalr     = trace_port.jr;
+  assign trace_valid = trace_port.valid;
+  assign trace_pc    = trace_port.pc;
+  assign trace_npc   = trace_port.jbtarget;
+  assign trace_jal   = trace_port.jal;
+  assign trace_jalr  = trace_port.jr;
 
   assign trace_branch   = 1'b0;
   assign trace_load     = 1'b0;

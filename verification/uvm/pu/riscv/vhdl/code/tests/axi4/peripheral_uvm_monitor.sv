@@ -39,18 +39,26 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Forward completed driver transactions to the scoreboard.
 class peripheral_uvm_monitor extends uvm_monitor;
   `uvm_component_utils(peripheral_uvm_monitor)
+  // Transaction input and scoreboard connection.
   uvm_analysis_imp #(peripheral_uvm_sequence_item, peripheral_uvm_monitor) drv_imp;
   uvm_analysis_port #(peripheral_uvm_sequence_item) ap;
 
-  function new(string name = "peripheral_uvm_monitor", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_monitor",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
     drv_imp = new("drv_imp", this);
     ap      = new("ap", this);
   endfunction
 
-  function void write(peripheral_uvm_sequence_item tr);
+  // Pass each completed transaction along the analysis path.
+  function void write(
+    input peripheral_uvm_sequence_item tr  // Completed transaction.
+      );
     ap.write(tr);
   endfunction
 endclass

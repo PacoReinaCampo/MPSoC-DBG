@@ -39,11 +39,14 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Transfer memory requests and data between debug packets and the bus.
 
 entity peripheral_dbg_soc_osd_mam_ahb4 is
   generic (
+    -- Bus widths and address windows for up to eight memory regions.
     XLEN        : integer := 32;
     PLEN        : integer := 32;
     MAX_PKT_LEN : integer := 12;
@@ -66,57 +69,68 @@ entity peripheral_dbg_soc_osd_mam_ahb4 is
     BASE_ADDR7  : integer := 0
   );
   port (
-    clk_i            : in  std_logic;
-    rst_i            : in  std_logic;
+    -- Clock and reset connections for the transfer logic.
+    clk_i : in    std_logic;
+    rst_i : in    std_logic;
 
-    debug_in         : in  dii_flit;
-    debug_out        : out dii_flit;
-    debug_in_ready   : out std_logic;
-    debug_out_ready  : in  std_logic;
+    -- Debug interconnect flits and backpressure.
+    debug_in        : in    dii_flit_t;
+    debug_out       : out   dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out_ready : in    std_logic;
 
-    id               : in  std_logic_vector(15 downto 0);
+    -- Module identifier used to address debug packets.
+    id : in    std_logic_vector(15 downto 0);
 
-    ahb4_hsel_o      : out std_logic;
-    ahb4_haddr_o     : out std_logic_vector(PLEN-1 downto 0);
-    ahb4_hwdata_o    : out std_logic_vector(XLEN-1 downto 0);
-    ahb4_hrdata_i    : in  std_logic_vector(XLEN-1 downto 0);
-    ahb4_hwrite_o    : out std_logic;
-    ahb4_hsize_o     : out std_logic_vector(2 downto 0);
-    ahb4_hburst_o    : out std_logic_vector(2 downto 0);
-    ahb4_hprot_o     : out std_logic_vector(3 downto 0);
-    ahb4_htrans_o    : out std_logic_vector(1 downto 0);
-    ahb4_hmastlock_o : out std_logic;
-    ahb4_hready_i    : in  std_logic;
-    ahb4_hresp_i     : in  std_logic
+    -- AHB address phase and data phase connections.
+    ahb4_hsel_o      : out   std_logic;
+    ahb4_haddr_o     : out   std_logic_vector(PLEN - 1 downto 0);
+    ahb4_hwdata_o    : out   std_logic_vector(XLEN - 1 downto 0);
+    ahb4_hrdata_i    : in    std_logic_vector(XLEN - 1 downto 0);
+    ahb4_hwrite_o    : out   std_logic;
+    ahb4_hsize_o     : out   std_logic_vector(2 downto 0);
+    ahb4_hburst_o    : out   std_logic_vector(2 downto 0);
+    ahb4_hprot_o     : out   std_logic_vector(3 downto 0);
+    ahb4_htrans_o    : out   std_logic_vector(1 downto 0);
+    ahb4_hmastlock_o : out   std_logic;
+    ahb4_hready_i    : in    std_logic;
+    ahb4_hresp_i     : in    std_logic
   );
 end entity peripheral_dbg_soc_osd_mam_ahb4;
 
+-- Implement the soc OSD mam AHB4 datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_mam_ahb4 is
 
+  -- Define sw.
   constant SW : integer := XLEN / 8;
 
-  signal req_valid      : std_logic;
-  signal req_ready      : std_logic;
-  signal req_we         : std_logic;
-  signal req_addr       : std_logic_vector(PLEN-1 downto 0);
-  signal req_burst      : std_logic;
-  signal req_beats      : std_logic_vector(12 downto 0);
-  signal req_sync       : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal req_valid : std_logic;
+  signal req_ready : std_logic;
+  signal req_we    : std_logic;
+  signal req_addr  : std_logic_vector(PLEN - 1 downto 0);
+  signal req_burst : std_logic;
+  signal req_beats : std_logic_vector(12 downto 0);
+  signal req_sync  : std_logic;
 
+  -- Flow control and payload for the transfer handshake.
   signal write_valid    : std_logic;
-  signal write_data     : std_logic_vector(XLEN-1 downto 0);
-  signal write_strb     : std_logic_vector(SW-1 downto 0);
+  signal write_data     : std_logic_vector(XLEN - 1 downto 0);
+  signal write_strb     : std_logic_vector(SW - 1 downto 0);
   signal write_ready    : std_logic;
   signal write_complete : std_logic;
 
-  signal read_valid     : std_logic;
-  signal read_data      : std_logic_vector(XLEN-1 downto 0);
-  signal read_ready     : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal read_valid : std_logic;
+  signal read_data  : std_logic_vector(XLEN - 1 downto 0);
+  signal read_ready : std_logic;
 
 begin
 
   write_complete <= '1';
 
+  -- Connect the mam interface.
   u_mam : entity work.peripheral_dbg_soc_osd_mam
     generic map (
       DATA_WIDTH  => XLEN,
@@ -165,6 +179,7 @@ begin
       read_ready      => read_ready
     );
 
+  -- Connect the mam AHB4 if interface.
   u_mam_ahb4_if : entity work.peripheral_dbg_soc_osd_mam_if_ahb4
     generic map (
       XLEN => XLEN,

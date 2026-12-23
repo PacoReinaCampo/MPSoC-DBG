@@ -41,68 +41,72 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode serial commands and control debug transfers.
 module peripheral_dbg_pu_riscv_module_axi4 #(
+  // Address width and transfer field sizes in bits.
   parameter ADDR_WIDTH      = 32,
   parameter DATA_WIDTH      = 32,
   parameter DBG_DATAREG_LEN = 64
 ) (
   // JTAG signals
-  input                        tck_i,
-  output                       module_tdo_o,
-  input                        tdi_i,
+  input  tck_i,
+  output module_tdo_o,
+  input  tdi_i,
 
   // TAP states
-  input                        tlr_i,
-  input                        capture_dr_i,
-  input                        shift_dr_i,
-  input                        update_dr_i,
+  input tlr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_DATAREG_LEN-1:0] data_register_i,
   input                        module_select_i,
   output                       top_inhibit_o,
 
   // AMBA4 AXI4 Bus Interface master
-  input ACLK,
-  input ARESETn,
-  output [3:0] AWID,
-  output [ADDR_WIDTH-1:0] AWADDR,
-  output [7:0] AWLEN,
-  output [2:0] AWSIZE,
-  output [1:0] AWBURST,
-  output AWLOCK,
-  output [3:0] AWCACHE,
-  output [2:0] AWPROT,
-  output [3:0] AWQOS,
-  output AWVALID,
-  input AWREADY,
-  output [DATA_WIDTH-1:0] WDATA,
-  output [DATA_WIDTH/8-1:0] WSTRB,
-  output WLAST,
-  output WVALID,
-  input WREADY,
-  input [3:0] BID,
-  input [1:0] BRESP,
-  input BVALID,
-  output BREADY,
-  output [3:0] ARID,
-  output [ADDR_WIDTH-1:0] ARADDR,
-  output [7:0] ARLEN,
-  output [2:0] ARSIZE,
-  output [1:0] ARBURST,
-  output ARLOCK,
-  output [3:0] ARCACHE,
-  output [2:0] ARPROT,
-  output [3:0] ARQOS,
-  output ARVALID,
-  input ARREADY,
-  input [3:0] RID,
-  input [DATA_WIDTH-1:0] RDATA,
-  input [1:0] RRESP,
-  input RLAST,
-  input RVALID,
-  output RREADY
+  input                     aclk,
+  input                     areset_n,
+  output [             3:0] awid,
+  output [  ADDR_WIDTH-1:0] awaddr,
+  output [             7:0] awlen,
+  output [             2:0] awsize,
+  output [             1:0] awburst,
+  output                    awlock,
+  output [             3:0] awcache,
+  output [             2:0] awprot,
+  output [             3:0] awqos,
+  output                    awvalid,
+  input                     awready,
+  output [  DATA_WIDTH-1:0] wdata,
+  output [DATA_WIDTH/8-1:0] wstrb,
+  output                    wlast,
+  output                    wvalid,
+  input                     wready,
+  input  [             3:0] bid,
+  input  [             1:0] bresp,
+  input                     bvalid,
+  output                    bready,
+  output [             3:0] arid,
+  output [  ADDR_WIDTH-1:0] araddr,
+  output [             7:0] arlen,
+  output [             2:0] arsize,
+  output [             1:0] arburst,
+  output                    arlock,
+  output [             3:0] arcache,
+  output [             2:0] arprot,
+  output [             3:0] arqos,
+  output                    arvalid,
+  input                     arready,
+  input  [             3:0] rid,
+  input  [  DATA_WIDTH-1:0] rdata,
+  input  [             1:0] rresp,
+  input                     rlast,
+  input                     rvalid,
+  output                    rready
 );
 
+  // Clock and reset connections for the transfer logic.
   logic                  biu_clk;
   logic                  biu_rst;
   logic [DATA_WIDTH-1:0] biu_do;
@@ -114,11 +118,12 @@ module peripheral_dbg_pu_riscv_module_axi4 #(
   logic                  biu_err;
   logic [           3:0] biu_word_size;
 
+  // Connect the bus module core interface.
   peripheral_dbg_pu_riscv_bus_module_core #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
     .DATAREG_LEN(DBG_DATAREG_LEN)
-  ) bus_module_core_inst (
+  ) u_bus_module_core (
     .dbg_rst      (tlr_i),
     .dbg_clk      (tck_i),
     .dbg_tdi      (tdi_i),
@@ -141,10 +146,11 @@ module peripheral_dbg_pu_riscv_module_axi4 #(
     .biu_word_size(biu_word_size)
   );
 
+  // Connect the AXI4 BIU interface.
   peripheral_dbg_pu_riscv_axi4_biu #(
     .ADDR_WIDTH(ADDR_WIDTH),
     .DATA_WIDTH(DATA_WIDTH)
-  ) axi4_biu_i (
+  ) u_axi4_biu (
     .biu_clk      (biu_clk),
     .biu_rst      (biu_rst),
     .biu_di       (biu_di),
@@ -155,44 +161,44 @@ module peripheral_dbg_pu_riscv_module_axi4 #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-    .ACLK(ACLK),
-    .ARESETn(ARESETn),
-    .AWID(AWID),
-    .AWADDR(AWADDR),
-    .AWLEN(AWLEN),
-    .AWSIZE(AWSIZE),
-    .AWBURST(AWBURST),
-    .AWLOCK(AWLOCK),
-    .AWCACHE(AWCACHE),
-    .AWPROT(AWPROT),
-    .AWQOS(AWQOS),
-    .AWVALID(AWVALID),
-    .AWREADY(AWREADY),
-    .WDATA(WDATA),
-    .WSTRB(WSTRB),
-    .WLAST(WLAST),
-    .WVALID(WVALID),
-    .WREADY(WREADY),
-    .BID(BID),
-    .BRESP(BRESP),
-    .BVALID(BVALID),
-    .BREADY(BREADY),
-    .ARID(ARID),
-    .ARADDR(ARADDR),
-    .ARLEN(ARLEN),
-    .ARSIZE(ARSIZE),
-    .ARBURST(ARBURST),
-    .ARLOCK(ARLOCK),
-    .ARCACHE(ARCACHE),
-    .ARPROT(ARPROT),
-    .ARQOS(ARQOS),
-    .ARVALID(ARVALID),
-    .ARREADY(ARREADY),
-    .RID(RID),
-    .RDATA(RDATA),
-    .RRESP(RRESP),
-    .RLAST(RLAST),
-    .RVALID(RVALID),
-    .RREADY(RREADY)
+    .aclk         (aclk),
+    .areset_n     (areset_n),
+    .awid         (awid),
+    .awaddr       (awaddr),
+    .awlen        (awlen),
+    .awsize       (awsize),
+    .awburst      (awburst),
+    .awlock       (awlock),
+    .awcache      (awcache),
+    .awprot       (awprot),
+    .awqos        (awqos),
+    .awvalid      (awvalid),
+    .awready      (awready),
+    .wdata        (wdata),
+    .wstrb        (wstrb),
+    .wlast        (wlast),
+    .wvalid       (wvalid),
+    .wready       (wready),
+    .bid          (bid),
+    .bresp        (bresp),
+    .bvalid       (bvalid),
+    .bready       (bready),
+    .arid         (arid),
+    .araddr       (araddr),
+    .arlen        (arlen),
+    .arsize       (arsize),
+    .arburst      (arburst),
+    .arlock       (arlock),
+    .arcache      (arcache),
+    .arprot       (arprot),
+    .arqos        (arqos),
+    .arvalid      (arvalid),
+    .arready      (arready),
+    .rid          (rid),
+    .rdata        (rdata),
+    .rresp        (rresp),
+    .rlast        (rlast),
+    .rvalid       (rvalid),
+    .rready       (rready)
   );
 endmodule

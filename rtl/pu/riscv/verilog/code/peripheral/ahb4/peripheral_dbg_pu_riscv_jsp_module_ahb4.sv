@@ -41,39 +41,44 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode JTAG serial port transfers.
 module peripheral_dbg_pu_riscv_jsp_module_ahb4 #(
+  // Width of the JTAG serial port shift register in bits.
   parameter DBG_JSP_DATAREG_LEN = 64
 ) (
-  input                            rst_i,
+  // Reset the debug interface.
+  input rst_i,
 
   // JTAG signals
-  input                            tck_i,
-  input                            tdi_i,
-  output                           module_tdo_o,
+  input  tck_i,
+  input  tdi_i,
+  output module_tdo_o,
 
   // TAP states
-  input                            capture_dr_i,
-  input                            shift_dr_i,
-  input                            update_dr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_JSP_DATAREG_LEN-1:0] data_register_i,
   input                            module_select_i,
   output                           top_inhibit_o,
 
   // AMBA4 AHB-Lite Bus Interface JSP slave
-  input PRESETn,
-  input PCLK,
-  input PSEL,
-  input PENABLE,
-  input PWRITE,
-  input [2:0] PADDR,
-  input [7:0] PWDATA,
-  output [7:0] PRDATA,
-  output PREADY,
-  output PSLVERR,
-  output int_o
+  input        preset_n,
+  input        pclk,
+  input        psel,
+  input        penable,
+  input        pwrite,
+  input  [2:0] paddr,
+  input  [7:0] pwdata,
+  output [7:0] prdata,
+  output       pready,
+  output       pslverr,
+  output       int_o
 );
 
+  // A high push control writes a byte. A low level removes the oldest byte when enabled.
   logic       biu_clk;
   logic       biu_rst;
   logic [7:0] biu_di;
@@ -83,9 +88,10 @@ module peripheral_dbg_pu_riscv_jsp_module_ahb4 #(
   logic       biu_rd_strobe;
   logic       biu_wr_strobe;
 
+  // Connect the JSP core interface.
   peripheral_dbg_pu_riscv_jsp_module_core #(
     .DBG_JSP_DATAREG_LEN(DBG_JSP_DATAREG_LEN)
-  ) jsp_core_inst (
+  ) u_jsp_core (
     .rst_i              (rst_i),
     .tck_i              (tck_i),
     .tdi_i              (tdi_i),
@@ -106,7 +112,8 @@ module peripheral_dbg_pu_riscv_jsp_module_ahb4 #(
     .biu_wr_strobe      (biu_wr_strobe)
   );
 
-  peripheral_dbg_pu_riscv_jsp_ahb4_biu jsp_ahb4_biu_inst (
+  // Connect the JSP AHB4 BIU interface.
+  peripheral_dbg_pu_riscv_jsp_ahb4_biu u_jsp_ahb4_biu (
     .tck_i            (biu_clk),
     .rst_i            (biu_rst),
     .data_i           (biu_di),
@@ -115,16 +122,16 @@ module peripheral_dbg_pu_riscv_jsp_module_ahb4 #(
     .bytes_free_o     (biu_space_available),
     .rd_strobe_i      (biu_rd_strobe),
     .wr_strobe_i      (biu_wr_strobe),
-    .PRESETn(PRESETn),
-    .PCLK(PCLK),
-    .PSEL(PSEL),
-    .PENABLE(PENABLE),
-    .PWRITE(PWRITE),
-    .PADDR(PADDR),
-    .PWDATA(PWDATA),
-    .PRDATA(PRDATA),
-    .PREADY(PREADY),
-    .PSLVERR(PSLVERR),
-    .int_o(int_o)
+    .preset_n         (preset_n),
+    .pclk             (pclk),
+    .psel             (psel),
+    .penable          (penable),
+    .pwrite           (pwrite),
+    .paddr            (paddr),
+    .pwdata           (pwdata),
+    .prdata           (prdata),
+    .pready           (pready),
+    .pslverr          (pslverr),
+    .int_o            (int_o)
   );
 endmodule

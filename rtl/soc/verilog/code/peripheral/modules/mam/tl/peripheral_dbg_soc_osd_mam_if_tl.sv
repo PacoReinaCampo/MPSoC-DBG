@@ -39,13 +39,17 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_tl #(
+  // Processor data width and associated bus dimensions in bits.
   parameter  XLEN = 32,
   parameter  PLEN = 32,
+  // Define sw.
   localparam SW   = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
+  // Flow control and payload for the transfer handshake.
   input                   req_valid,
   output reg              req_ready,
   input                   req_we,
@@ -53,38 +57,43 @@ module peripheral_dbg_soc_osd_mam_if_tl #(
   input                   req_burst,
   input      [      12:0] req_beats,
 
+  // Flow control and payload for the transfer handshake.
   input                   write_valid,
   input      [XLEN  -1:0] write_data,
   input      [SW    -1:0] write_strb,
   output reg              write_ready,
 
+  // Flow control and payload for the transfer handshake.
   output reg              read_valid,
   output reg [XLEN  -1:0] read_data,
   input                   read_ready,
 
-  output     [       2:0] tl_a_opcode_o,
-  output     [       2:0] tl_a_param_o,
-  output     [       2:0] tl_a_size_o,
-  output     [       3:0] tl_a_source_o,
-  output     [PLEN  -1:0] tl_a_address_o,
-  output     [SW    -1:0] tl_a_mask_o,
-  output     [XLEN  -1:0] tl_a_data_o,
-  output                  tl_a_corrupt_o,
-  output                  tl_a_valid_o,
-  input                   tl_a_ready_i,
+  // Flow control and payload for the transfer handshake.
+  output [       2:0] tl_a_opcode_o,
+  output [       2:0] tl_a_param_o,
+  output [       2:0] tl_a_size_o,
+  output [       3:0] tl_a_source_o,
+  output [PLEN  -1:0] tl_a_address_o,
+  output [SW    -1:0] tl_a_mask_o,
+  output [XLEN  -1:0] tl_a_data_o,
+  output              tl_a_corrupt_o,
+  output              tl_a_valid_o,
+  input               tl_a_ready_i,
 
-  input      [       2:0] tl_d_opcode_i,
-  input      [       1:0] tl_d_param_i,
-  input      [       2:0] tl_d_size_i,
-  input      [       3:0] tl_d_source_i,
-  input                   tl_d_sink_i,
-  input                   tl_d_denied_i,
-  input      [XLEN  -1:0] tl_d_data_i,
-  input                   tl_d_corrupt_i,
-  input                   tl_d_valid_i,
-  output                  tl_d_ready_o
+  // Flow control and payload for the transfer handshake.
+  input  [       2:0] tl_d_opcode_i,
+  input  [       1:0] tl_d_param_i,
+  input  [       2:0] tl_d_size_i,
+  input  [       3:0] tl_d_source_i,
+  input               tl_d_sink_i,
+  input               tl_d_denied_i,
+  input  [XLEN  -1:0] tl_d_data_i,
+  input               tl_d_corrupt_i,
+  input               tl_d_valid_i,
+  output              tl_d_ready_o
 );
 
+  // Data representation for state.
   typedef enum logic [2:0] {
     STATE_IDLE,
     STATE_WWAIT,
@@ -93,16 +102,19 @@ module peripheral_dbg_soc_osd_mam_if_tl #(
     STATE_RWAIT
   } state_t;
 
-  state_t          state;
-  reg              we_reg;
-  reg              burst_reg;
-  reg [PLEN  -1:0] addr_reg;
-  reg [XLEN  -1:0] wdata_reg;
-  reg [SW    -1:0] wstrb_reg;
-  reg [XLEN  -1:0] rdata_reg;
-  reg [      12:0] beats_reg;
+  // Track progress through the transfer sequence.
+  state_t              state;
+  // Latch the request address and associated transfer fields.
+  reg                  we_reg;
+  reg                  burst_reg;
+  reg     [PLEN  -1:0] addr_reg;
+  reg     [XLEN  -1:0] wdata_reg;
+  reg     [SW    -1:0] wstrb_reg;
+  reg     [XLEN  -1:0] rdata_reg;
+  reg     [      12:0] beats_reg;
 
-  always_ff @(posedge clk_i) begin
+  // Update state, we_reg on the rising edge of clk_i.
+  always_ff @(posedge clk_i) begin : p_state
     if (rst_i) begin
       state     <= STATE_IDLE;
       we_reg    <= 1'b0;
@@ -182,12 +194,11 @@ module peripheral_dbg_soc_osd_mam_if_tl #(
     end
   end
 
-  assign req_ready      = (state == STATE_IDLE);
-  assign write_ready    = ((state == STATE_IDLE) && req_valid && req_we) ||
-                          (state == STATE_WWAIT) ||
-                          ((state == STATE_RESP) && tl_d_valid_i && we_reg && (beats_reg > 13'd1));
-  assign read_valid     = (state == STATE_RWAIT);
-  assign read_data      = rdata_reg;
+  assign req_ready = (state == STATE_IDLE);
+  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) || (state == STATE_WWAIT) ||
+    ((state == STATE_RESP) && tl_d_valid_i && we_reg && (beats_reg > 13'd1));
+  assign read_valid = (state == STATE_RWAIT);
+  assign read_data = rdata_reg;
 
   assign tl_a_opcode_o  = we_reg ? ((&wstrb_reg) ? 3'd0 : 3'd1) : 3'd4;
   assign tl_a_param_o   = 3'b000;

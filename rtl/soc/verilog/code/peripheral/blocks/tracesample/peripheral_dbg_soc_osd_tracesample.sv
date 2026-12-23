@@ -40,35 +40,43 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_tracesample #(
+  // Number of bits in each stored or transferred word.
   parameter WIDTH = 16
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Interface connections for sample_data through sample_valid.
   input [WIDTH-1:0] sample_data,
   input             sample_valid,
 
+  // Flow control and payload for the transfer handshake.
   output [WIDTH-1:0] fifo_data,
   output             fifo_overflow,
   output             fifo_valid,
   input              fifo_ready
 );
 
-  reg   [15:0] ov_counter;
+  // Count unreported trace overflows.
+  reg [15:0] ov_counter;
 
-  logic        passthrough;
+  // Select live trace data when no overflow count is pending.
+  logic passthrough;
 
-  logic        ov_increment;
-  logic        ov_saturate;
-  logic        ov_complete;
-  logic        ov_again;
+  // Track saturation and completion of overflow reporting.
+  logic ov_increment;
+  logic ov_saturate;
+  logic ov_complete;
+  logic ov_again;
 
-  assign passthrough     = (ov_counter == 0);
+  assign passthrough = (ov_counter == 0);
 
   assign fifo_data[15:0] = passthrough ? sample_data[15:0] : ov_counter;
 
   generate
-    if (WIDTH > 16) begin
+    // Elaborate the high bits hardware for this configuration.
+    if (WIDTH > 16) begin : gen_high_bits
       assign fifo_data[WIDTH-1:16] = sample_data[WIDTH-1:16];
     end
   endgenerate
@@ -76,12 +84,13 @@ module peripheral_dbg_soc_osd_tracesample #(
   assign fifo_overflow = ~passthrough;
   assign fifo_valid    = passthrough ? sample_valid : 1'b1;
 
-  assign ov_increment  = (sample_valid & !fifo_ready);
-  assign ov_saturate   = &ov_counter;
-  assign ov_complete   = fifo_overflow & fifo_ready & !sample_valid;
-  assign ov_again      = fifo_overflow & fifo_ready & sample_valid;
+  assign ov_increment = (sample_valid & !fifo_ready);
+  assign ov_saturate  = &ov_counter;
+  assign ov_complete  = fifo_overflow & fifo_ready & !sample_valid;
+  assign ov_again     = fifo_overflow & fifo_ready & sample_valid;
 
-  always_ff @(posedge clk) begin
+  // Update ov_counter on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_ov_counter
     if (rst | ov_complete) begin
       ov_counter <= 0;
     end else if (ov_again) begin

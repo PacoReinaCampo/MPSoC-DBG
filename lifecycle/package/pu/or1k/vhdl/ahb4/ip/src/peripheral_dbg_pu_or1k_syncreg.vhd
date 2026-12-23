@@ -41,90 +41,105 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
+  use ieee.std_logic_1164.all;
+
+-- Transfer a four-bit value between clock domains with request and acknowledge toggles.
 
 entity peripheral_dbg_pu_or1k_syncreg is
   port (
-    CLKA     : in  std_logic;
-    CLKB     : in  std_logic;
-    RST      : in  std_logic;
-    DATA_IN  : in  std_logic_vector(3 downto 0);
-    DATA_OUT : out std_logic_vector(3 downto 0)
+    -- Clock and reset connections for the transfer logic.
+    clk_a    : in    std_logic;
+    clk_b    : in    std_logic;
+    rst      : in    std_logic;
+    data_in  : in    std_logic_vector(3 downto 0);
+    data_out : out   std_logic_vector(3 downto 0)
   );
 end entity peripheral_dbg_pu_or1k_syncreg;
+
+-- Implement the or1k syncreg datapath and control.
 
 architecture rtl of peripheral_dbg_pu_or1k_syncreg is
 
   component peripheral_dbg_pu_or1k_syncflop is
     port (
-      DEST_CLK  : in  std_logic;
-      D_SET     : in  std_logic;
-      D_RST     : in  std_logic;
-      RESET     : in  std_logic;
-      TOGGLE_IN : in  std_logic;
-      D_OUT     : out std_logic
+      -- Sample the incoming toggle with the destination clock.
+      dest_clk  : in    std_logic;
+      d_set     : in    std_logic;
+      d_rst     : in    std_logic;
+      reset     : in    std_logic;
+      toggle_in : in    std_logic;
+      d_out     : out   std_logic
     );
   end component;
 
-  signal regA           : std_logic_vector(3 downto 0);
-  signal regB           : std_logic_vector(3 downto 0);
+  -- Allow another sample after the destination acknowledges the previous update.
+  signal reg_a          : std_logic_vector(3 downto 0);
+  signal reg_b          : std_logic_vector(3 downto 0);
   signal strobe_toggle  : std_logic;
   signal ack_toggle     : std_logic;
-  signal A_not_equal    : std_logic;
-  signal A_enable       : std_logic;
+  signal a_not_equal    : std_logic;
+  signal a_enable       : std_logic;
   signal strobe_sff_out : std_logic;
   signal ack_sff_out    : std_logic;
 
 begin
 
-  A_not_equal <= '1' when (DATA_IN /= regA) else '0';
-  A_enable    <= A_not_equal and ack_sff_out;
-  DATA_OUT    <= regB;
+  a_not_equal <= '1' when (data_in /= reg_a) else '0';
+  a_enable    <= a_not_equal and ack_sff_out;
+  data_out    <= reg_b;
 
-  p_clka : process (CLKA, RST)
+  -- Update reg_a, strobe_toggle on the rising edge of clk_a.
+  p_clka : process (clk_a, rst)
   begin
-    if (RST = '1') then
-      regA          <= (others => '0');
+
+    if (rst = '1') then
+      reg_a         <= (others => '0');
       strobe_toggle <= '0';
-    elsif rising_edge(CLKA) then
-      if (A_enable = '1') then
-        regA          <= DATA_IN;
+    elsif rising_edge(clk_a) then
+      if (a_enable = '1') then
+        reg_a         <= data_in;
         strobe_toggle <= not strobe_toggle;
       end if;
     end if;
-  end process;
 
-  p_clkb : process (CLKB, RST)
+  end process p_clka;
+
+  -- Update reg_b, ack_toggle on the rising edge of clk_b.
+  p_clkb : process (clk_b, rst)
   begin
-    if (RST = '1') then
-      regB       <= (others => '0');
+
+    if (rst = '1') then
+      reg_b      <= (others => '0');
       ack_toggle <= '1';
-    elsif rising_edge(CLKB) then
+    elsif rising_edge(clk_b) then
       if (strobe_sff_out = '1') then
-        regB       <= regA;
+        reg_b      <= reg_a;
         ack_toggle <= not ack_toggle;
       end if;
     end if;
-  end process;
 
-  strobe_sff : peripheral_dbg_pu_or1k_syncflop
+  end process p_clkb;
+
+  -- Connect the strobe synchronizer interface.
+  u_strobe_sff : peripheral_dbg_pu_or1k_syncflop
     port map (
-      DEST_CLK  => CLKB,
-      D_SET     => '0',
-      D_RST     => strobe_sff_out,
-      RESET     => RST,
-      TOGGLE_IN => strobe_toggle,
-      D_OUT     => strobe_sff_out
+      dest_clk  => clk_b,
+      d_set     => '0',
+      d_rst     => strobe_sff_out,
+      reset     => rst,
+      toggle_in => strobe_toggle,
+      d_out     => strobe_sff_out
     );
 
-  ack_sff : peripheral_dbg_pu_or1k_syncflop
+  -- Connect the acknowledgment synchronizer interface.
+  u_ack_sff : peripheral_dbg_pu_or1k_syncflop
     port map (
-      DEST_CLK  => CLKA,
-      D_SET     => '0',
-      D_RST     => A_enable,
-      RESET     => RST,
-      TOGGLE_IN => ack_toggle,
-      D_OUT     => ack_sff_out
+      dest_clk  => clk_a,
+      d_set     => '0',
+      d_rst     => a_enable,
+      reset     => rst,
+      toggle_in => ack_toggle,
+      d_out     => ack_sff_out
     );
 
 end architecture rtl;

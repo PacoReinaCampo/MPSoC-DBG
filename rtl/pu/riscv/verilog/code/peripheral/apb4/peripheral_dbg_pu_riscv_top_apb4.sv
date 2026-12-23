@@ -41,7 +41,9 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Select the active debug chain and route its serial response.
 module peripheral_dbg_pu_riscv_top_apb4 #(
+  // Tile dimensions, cores per tile and processor address and data widths.
   parameter X              = 2,
   parameter Y              = 2,
   parameter Z              = 2,
@@ -58,41 +60,42 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
   output reg tdo_o,
 
   // TAP states
-  input      tlr_i,
-  input      shift_dr_i,
-  input      pause_dr_i,
-  input      update_dr_i,
-  input      capture_dr_i,
+  input tlr_i,
+  input shift_dr_i,
+  input pause_dr_i,
+  input update_dr_i,
+  input capture_dr_i,
 
   // Instructions
-  input      debug_select_i,
+  // Select the debug data register during a JTAG scan.
+  input debug_select_i,
 
   // AMBA4 APB4 Bus Interface Master Interface
-  input PCLK,
-  input PRESETn,
-  output dbg_PSEL,
-  output dbg_PENABLE,
-  output [ADDR_WIDTH-1:0] dbg_PADDR,
-  output dbg_PWRITE,
-  output [DATA_WIDTH-1:0] dbg_PWDATA,
-  output [DATA_WIDTH/8-1:0] dbg_PSTRB,
-  output [2:0] dbg_PPROT,
-  input [DATA_WIDTH-1:0] dbg_PRDATA,
-  input dbg_PREADY,
-  input dbg_PSLVERR,
+  input                     pclk,
+  input                     preset_n,
+  output                    dbg_psel,
+  output                    dbg_penable,
+  output [  ADDR_WIDTH-1:0] dbg_paddr,
+  output                    dbg_pwrite,
+  output [  DATA_WIDTH-1:0] dbg_pwdata,
+  output [DATA_WIDTH/8-1:0] dbg_pstrb,
+  output [             2:0] dbg_pprot,
+  input  [  DATA_WIDTH-1:0] dbg_prdata,
+  input                     dbg_pready,
+  input                     dbg_pslverr,
 
   // AMBA4 APB4 Bus Interface JSP Slave Interface
-  input jsp_PRESETn,
-  input jsp_PCLK,
-  input jsp_PSEL,
-  input jsp_PENABLE,
-  input jsp_PWRITE,
-  input [2:0] jsp_PADDR,
-  input [7:0] jsp_PWDATA,
-  output [7:0] jsp_PRDATA,
-  output jsp_PREADY,
-  output jsp_PSLVERR,
-  output int_o,
+  input        jsp_preset_n,
+  input        jsp_pclk,
+  input        jsp_psel,
+  input        jsp_penable,
+  input        jsp_pwrite,
+  input  [2:0] jsp_paddr,
+  input  [7:0] jsp_pwdata,
+  output [7:0] jsp_prdata,
+  output       jsp_pready,
+  output       jsp_pslverr,
+  output       int_o,
 
   // CPU/Thread debug ports
   input                                                                cpu_clk_i,
@@ -107,23 +110,29 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
   input  [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_ack_i
 );
 
-  logic                                 tdo_busif;
-  logic                                 tdo_cpu;
-  logic                                 tdo_jsp;
+  // Serial return data from each debug chain.
+  logic tdo_busif;
+  logic tdo_cpu;
+  logic tdo_jsp;
 
-  reg   [`DBG_TOP_DATAREG_LEN     -1:0] input_shift_reg;
-  reg   [`DBG_TOP_MODULE_ID_LENGTH-1:0] module_id_reg;
+  // Capture serial commands and retain the selected module identifier.
+  reg [`DBG_TOP_DATAREG_LEN     -1:0] input_shift_reg;
+  reg [`DBG_TOP_MODULE_ID_LENGTH-1:0] module_id_reg;
 
-  wire                                  select_cmd;
-  wire  [`DBG_TOP_MODULE_ID_LENGTH-1:0] module_id_in;
-  reg   [`DBG_TOP_MAX_MODULES     -1:0] module_selects;
-  wire                                  select_inhibit;
-  wire  [`DBG_TOP_MAX_MODULES     -1:0] module_inhibit;
+  // Extract the module selection request and destination from the scan register.
+  wire                                 select_cmd;
+  wire [`DBG_TOP_MODULE_ID_LENGTH-1:0] module_id_in;
+  // One select bit per debug chain.
+  reg  [`DBG_TOP_MAX_MODULES     -1:0] module_selects;
+  // Prevent chain selection changes while a transfer is active.
+  wire                                 select_inhibit;
+  wire [`DBG_TOP_MAX_MODULES     -1:0] module_inhibit;
 
   assign select_cmd   = input_shift_reg[`DBG_TOP_DATAREG_LEN-1];
   assign module_id_in = input_shift_reg[`DBG_TOP_DATAREG_LEN-2-:`DBG_TOP_MODULE_ID_LENGTH];
 
-  always @(posedge tck_i, posedge tlr_i) begin
+  // Update module_id_reg on the rising edge of tck_i.
+  always @(posedge tck_i, posedge tlr_i) begin : p_module_id_reg
     if (tlr_i) begin
       module_id_reg <= 'h0;
     end else if (debug_select_i && select_cmd && update_dr_i && !select_inhibit) begin
@@ -131,12 +140,14 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
     end
   end
 
-  always @(*) begin
+  // Compute module_selects from the current inputs.
+  always @(*) begin : p_module_selects
     module_selects                = 'h0;
     module_selects[module_id_reg] = 1'b1;
   end
 
-  always @(posedge tck_i, posedge tlr_i) begin
+  // Update input_shift_reg on the rising edge of tck_i.
+  always @(posedge tck_i, posedge tlr_i) begin : p_input_shift_reg
     if (tlr_i) begin
       input_shift_reg <= 'h0;
     end else if (debug_select_i && shift_dr_i) begin
@@ -144,11 +155,12 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
     end
   end
 
+  // Connect the DBG APB4 interface.
   peripheral_dbg_pu_riscv_module_apb4 #(
     .ADDR_WIDTH     (ADDR_WIDTH),
     .DATA_WIDTH     (DATA_WIDTH),
     .DBG_DATAREG_LEN(DATAREG_LEN)
-  ) i_dbg_apb4 (
+  ) u_dbg_apb4 (
     .tck_i          (tck_i),
     .module_tdo_o   (tdo_busif),
     .tdi_i          (tdi_i),
@@ -159,20 +171,21 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
     .data_register_i(input_shift_reg[`DBG_TOP_DATAREG_LEN-1-:DATAREG_LEN]),
     .module_select_i(module_selects[`DBG_TOP_BUSIF_DEBUG_MODULE]),
     .top_inhibit_o  (module_inhibit[`DBG_TOP_BUSIF_DEBUG_MODULE]),
-    .PCLK(PCLK),
-    .PRESETn(PRESETn),
-    .PSEL(dbg_PSEL),
-    .PENABLE(dbg_PENABLE),
-    .PADDR(dbg_PADDR),
-    .PWRITE(dbg_PWRITE),
-    .PWDATA(dbg_PWDATA),
-    .PSTRB(dbg_PSTRB),
-    .PPROT(dbg_PPROT),
-    .PRDATA(dbg_PRDATA),
-    .PREADY(dbg_PREADY),
-    .PSLVERR(dbg_PSLVERR)
+    .pclk           (pclk),
+    .preset_n       (preset_n),
+    .psel           (dbg_psel),
+    .penable        (dbg_penable),
+    .paddr          (dbg_paddr),
+    .pwrite         (dbg_pwrite),
+    .pwdata         (dbg_pwdata),
+    .pstrb          (dbg_pstrb),
+    .pprot          (dbg_pprot),
+    .prdata         (dbg_prdata),
+    .pready         (dbg_pready),
+    .pslverr        (dbg_pslverr)
   );
 
+  // Connect the processor debug interface.
   peripheral_dbg_pu_riscv_module #(
     .X                   (X),
     .Y                   (Y),
@@ -181,7 +194,7 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
     .CPU_ADDR_WIDTH      (CPU_ADDR_WIDTH),
     .CPU_DATA_WIDTH      (CPU_DATA_WIDTH),
     .DBG_OR1K_DATAREG_LEN(`DBG_OR1K_DATAREG_LEN)
-  ) i_dbg_cpu_or1k (
+  ) u_dbg_cpu_or1k (
     .tck_i          (tck_i),
     .module_tdo_o   (tdo_cpu),
     .tdi_i          (tdi_i),
@@ -204,9 +217,10 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
     .cpu_ack_i      (cpu_ack_i)
   );
 
+  // Connect the serial port debug interface.
   peripheral_dbg_pu_riscv_jsp_module_apb4 #(
     .DBG_JSP_DATAREG_LEN(`DBG_JSP_DATAREG_LEN)
-  ) i_dbg_jsp (
+  ) u_dbg_jsp (
     .rst_i          (tlr_i),
     .tck_i          (tck_i),
     .module_tdo_o   (tdo_jsp),
@@ -217,23 +231,24 @@ module peripheral_dbg_pu_riscv_top_apb4 #(
     .data_register_i(input_shift_reg[`DBG_TOP_DATAREG_LEN-1-:`DBG_JSP_DATAREG_LEN]),
     .module_select_i(module_selects[`DBG_TOP_JSP_DEBUG_MODULE]),
     .top_inhibit_o  (module_inhibit[`DBG_TOP_JSP_DEBUG_MODULE]),
-    .PRESETn(jsp_PRESETn),
-    .PCLK(jsp_PCLK),
-    .PSEL(jsp_PSEL),
-    .PENABLE(jsp_PENABLE),
-    .PWRITE(jsp_PWRITE),
-    .PADDR(jsp_PADDR),
-    .PWDATA(jsp_PWDATA),
-    .PRDATA(jsp_PRDATA),
-    .PREADY(jsp_PREADY),
-    .PSLVERR(jsp_PSLVERR),
-    .int_o(int_o)
+    .preset_n       (jsp_preset_n),
+    .pclk           (jsp_pclk),
+    .psel           (jsp_psel),
+    .penable        (jsp_penable),
+    .pwrite         (jsp_pwrite),
+    .paddr          (jsp_paddr),
+    .pwdata         (jsp_pwdata),
+    .prdata         (jsp_prdata),
+    .pready         (jsp_pready),
+    .pslverr        (jsp_pslverr),
+    .int_o          (int_o)
   );
 
   assign module_inhibit[`DBG_TOP_RESERVED_DBG_MODULE] = 1'b0;
   assign select_inhibit                               = |module_inhibit;
 
-  always @(*) begin
+  // Evaluate the TDO o logic.
+  always @(*) begin : p_tdo_o
     case (module_id_reg)
       `DBG_TOP_BUSIF_DEBUG_MODULE: tdo_o = tdo_busif;
       `DBG_TOP_CPU_DEBUG_MODULE:   tdo_o = tdo_cpu;

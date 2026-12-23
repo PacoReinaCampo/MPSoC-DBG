@@ -38,9 +38,11 @@
 //   Nico Gutmann <nicolai.gutmann@gmail.com>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Transfer memory requests and data between debug packets and the bus.
 module peripheral_dbg_soc_osd_mam_apb4 #(
+  // Bus widths and address windows for up to eight memory regions.
   parameter  XLEN        = 32,
   parameter  PLEN        = 32,
   parameter  MAX_PKT_LEN = 12,
@@ -61,18 +63,23 @@ module peripheral_dbg_soc_osd_mam_apb4 #(
   parameter  BASE_ADDR6  = 0,
   parameter  MEM_SIZE7   = 0,
   parameter  BASE_ADDR7  = 0,
+  // Define sw.
   localparam SW          = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
-  input  dii_flit         debug_in,
-  output dii_flit         debug_out,
-  output                  debug_in_ready,
-  input                   debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
-  input  [          15:0] id,
+  // Module identifier used to address debug packets.
+  input [15:0] id,
 
+  // APB select, access and completion signals.
   output                  apb4_psel_o,
   output                  apb4_penable_o,
   output [PLEN      -1:0] apb4_paddr_o,
@@ -85,6 +92,7 @@ module peripheral_dbg_soc_osd_mam_apb4 #(
   input                   apb4_pslverr_i
 );
 
+  // Flow control and payload for the transfer handshake.
   logic            req_valid;
   logic            req_ready;
   logic            req_we;
@@ -93,16 +101,19 @@ module peripheral_dbg_soc_osd_mam_apb4 #(
   logic [    12:0] req_beats;
   logic            req_sync;
 
+  // Flow control and payload for the transfer handshake.
   logic            write_valid;
   logic [XLEN-1:0] write_data;
   logic [SW  -1:0] write_strb;
   logic            write_ready;
   logic            write_complete;
 
+  // Flow control and payload for the transfer handshake.
   logic            read_valid;
   logic [XLEN-1:0] read_data;
   logic            read_ready;
 
+  // Connect the mam interface.
   peripheral_dbg_soc_osd_mam #(
     .DATA_WIDTH (XLEN),
     .ADDR_WIDTH (PLEN),
@@ -132,6 +143,7 @@ module peripheral_dbg_soc_osd_mam_apb4 #(
 
   assign write_complete = 1'b1;
 
+  // Connect the memory access module to the APB4 bus.
   peripheral_dbg_soc_osd_mam_if_apb4 #(
     .XLEN(XLEN),
     .PLEN(PLEN)

@@ -41,86 +41,147 @@
 
 `timescale 1ns / 10ps
 
+// Exercise the WB memory path through the processor JTAG interface.
 module peripheral_dbg_testbench;
-  localparam [3:0]  IR_DEBUG       = 4'b1000;
-  localparam [1:0]  DC_BUS         = 2'd0;
-  localparam [1:0]  DC_CPU0        = 2'd1;
-  localparam [3:0]  CMD_BWRITE32   = 4'h3;
-  localparam [3:0]  CMD_BREAD32    = 4'h7;
-  localparam [31:0] ADBG_CRC_POLY  = 32'hedb88320;
-  localparam        TCK_HALF       = 50;
+  // Scan instructions, module selection, CRC and test clock timing.
+  localparam [3:0] OPCODE_IR_DEBUG = 4'b1000;
+  localparam [1:0] DC_BUS = 2'd0;
+  localparam [1:0] DC_CPU0 = 2'd1;
+  localparam [3:0] OPCODE_BWRITE32 = 4'h3;
+  localparam [3:0] OPCODE_BREAD32 = 4'h7;
+  localparam [31:0] ADBG_CRC_POLY = 32'hedb88320;
+  localparam TCK_HALF = 50;
 
+  // System timing and reset.
   reg  sys_clock = 1'b0;
   reg  sys_reset = 1'b1;
+  // Test clock, mode and serial data driven by the scan tasks.
   reg  tck_pad_i = 1'b0;
   reg  tms_pad_i = 1'b1;
   reg  tdi_pad_i = 1'b0;
+  // Serial response sampled by the scan tasks.
   wire tdo_pad_o;
 
-  wire jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr;
-  wire dbg_if_tdo, dbg_if_select;
-  wire cpu0_stall_o, cpu0_rst_o;
+  // TAP pins, scan control and debug data path.
+  wire jtag_tap_tdo;
+  wire jtag_tap_shift_dr;
+  wire jtag_tap_pause_dr;
+  wire jtag_tap_update_dr;
+  wire jtag_tap_capture_dr;
+  wire dbg_if_tdo;
+  wire dbg_if_select;
+  // Processor debug connections and response signals.
+  wire cpu0_stall_o;
+  wire cpu0_rst_o;
 
-  wire [31:0] wb_adr, wb_dat, wb_sdt;
+  // Memory bus signals between the debug unit and the test RAM.
+  wire [31:0] wb_adr;
+  wire [31:0] wb_dat;
+  wire [31:0] wb_sdt;
   wire [ 3:0] wb_sel;
   wire [ 2:0] wb_cti;
   wire [ 1:0] wb_bte;
-  wire        wb_we, wb_cyc, wb_stb, wb_ack, wb_err, wb_cab;
+  wire        wb_we;
+  wire        wb_cyc;
+  wire        wb_stb;
+  wire        wb_ack;
+  wire        wb_err;
+  wire        wb_cab;
 
-  always #10 sys_clock = ~sys_clock;
+  // Burst payload, readback buffer and comparison index.
+  reg     [31:0] wr_buf[0:3];
+  reg     [31:0] rd_buf[0:3];
+  integer        idx;
 
+  // Generate the system clock with a fixed half period.
+  always begin : p_system_clock
+    #10 sys_clock = ~sys_clock;
+  end
+
+  // Decode JTAG scans and route the selected data register to TDO.
   tap_top u_tap (
-    .tdo_pad_o(tdo_pad_o), .tms_pad_i(tms_pad_i), .tck_pad_i(tck_pad_i),
-    .trst_pad_i(sys_reset), .tdi_pad_i(tdi_pad_i), .tdo_padoe_o(),
-    .tdo_o(jtag_tap_tdo),
-    .shift_dr_o(jtag_tap_shift_dr), .pause_dr_o(jtag_tap_pause_dr),
-    .update_dr_o(jtag_tap_update_dr), .capture_dr_o(jtag_tap_capture_dr),
-    .extest_select_o(), .sample_preload_select_o(), .mbist_select_o(),
-    .debug_select_o(dbg_if_select),
-    .bs_chain_tdi_i(1'b0), .mbist_tdi_i(1'b0), .debug_tdi_i(dbg_if_tdo)
+    .tdo_pad_o              (tdo_pad_o),
+    .tms_pad_i              (tms_pad_i),
+    .tck_pad_i              (tck_pad_i),
+    .trst_pad_i             (sys_reset),
+    .tdi_pad_i              (tdi_pad_i),
+    .tdo_padoe_o            (),
+    .tdo_o                  (jtag_tap_tdo),
+    .shift_dr_o             (jtag_tap_shift_dr),
+    .pause_dr_o             (jtag_tap_pause_dr),
+    .update_dr_o            (jtag_tap_update_dr),
+    .capture_dr_o           (jtag_tap_capture_dr),
+    .extest_select_o        (),
+    .sample_preload_select_o(),
+    .mbist_select_o         (),
+    .debug_select_o         (dbg_if_select),
+    .bs_chain_tdi_i         (1'b0),
+    .mbist_tdi_i            (1'b0),
+    .debug_tdi_i            (dbg_if_tdo)
   );
 
+  // Route TAP traffic to the processor debug unit.
   peripheral_dbg_pu_or1k_top u_dut (
-    .cpu0_clk_i(sys_clock), .cpu0_rst_o(cpu0_rst_o), .cpu0_addr_o(), .cpu0_data_o(),
-    .cpu0_stb_o(), .cpu0_we_o(), .cpu0_data_i(32'hCAFE_BABE), .cpu0_ack_i(1'b1),
-    .cpu0_stall_o(cpu0_stall_o), .cpu0_bp_i(1'b0),
-    .cpu1_clk_i(sys_clock), .cpu1_rst_o(), .cpu1_addr_o(), .cpu1_data_o(),
-    .cpu1_stb_o(), .cpu1_we_o(), .cpu1_data_i(32'h0), .cpu1_ack_i(1'b1),
-    .cpu1_stall_o(), .cpu1_bp_i(1'b0),
-    .tck_i(tck_pad_i), .tdi_i(jtag_tap_tdo), .tdo_o(dbg_if_tdo), .rst_i(sys_reset),
-    .capture_dr_i(jtag_tap_capture_dr), .shift_dr_i(jtag_tap_shift_dr),
-    .pause_dr_i(jtag_tap_pause_dr), .update_dr_i(jtag_tap_update_dr),
+    .cpu0_clk_i    (sys_clock),
+    .cpu0_rst_o    (cpu0_rst_o),
+    .cpu0_addr_o   (),
+    .cpu0_data_o   (),
+    .cpu0_stb_o    (),
+    .cpu0_we_o     (),
+    .cpu0_data_i   (32'hCAFE_BABE),
+    .cpu0_ack_i    (1'b1),
+    .cpu0_stall_o  (cpu0_stall_o),
+    .cpu0_bp_i     (1'b0),
+    .cpu1_clk_i    (sys_clock),
+    .cpu1_rst_o    (),
+    .cpu1_addr_o   (),
+    .cpu1_data_o   (),
+    .cpu1_stb_o    (),
+    .cpu1_we_o     (),
+    .cpu1_data_i   (32'h0),
+    .cpu1_ack_i    (1'b1),
+    .cpu1_stall_o  (),
+    .cpu1_bp_i     (1'b0),
+    .tck_i         (tck_pad_i),
+    .tdi_i         (jtag_tap_tdo),
+    .tdo_o         (dbg_if_tdo),
+    .rst_i         (sys_reset),
+    .capture_dr_i  (jtag_tap_capture_dr),
+    .shift_dr_i    (jtag_tap_shift_dr),
+    .pause_dr_i    (jtag_tap_pause_dr),
+    .update_dr_i   (jtag_tap_update_dr),
     .debug_select_i(dbg_if_select),
-    .wb_clk_i(sys_clock),
-    .wb_rst_i(sys_reset),
-    .wb_adr_o(wb_adr),
-    .wb_dat_o(wb_dat),
-    .wb_dat_i(wb_sdt),
-    .wb_cyc_o(wb_cyc),
-    .wb_stb_o(wb_stb),
-    .wb_sel_o(wb_sel),
-    .wb_we_o (wb_we),
-    .wb_ack_i(wb_ack),
-    .wb_cab_o(wb_cab),
-    .wb_err_i(wb_err),
-    .wb_cti_o(wb_cti),
-    .wb_bte_o(wb_bte),
-    .wb_jsp_adr_i(32'h0),
-    .wb_jsp_dat_o(),
-    .wb_jsp_dat_i(32'h0),
-    .wb_jsp_cyc_i(1'b0),
-    .wb_jsp_stb_i(1'b0),
-    .wb_jsp_sel_i(4'h0),
-    .wb_jsp_we_i (1'b0),
-    .wb_jsp_ack_o(),
-    .wb_jsp_cab_i(1'b0),
-    .wb_jsp_err_o(),
-    .wb_jsp_cti_i(3'h0),
-    .wb_jsp_bte_i(2'h0),
-    .int_o       ()
+    .wb_clk_i      (sys_clock),
+    .wb_rst_i      (sys_reset),
+    .wb_adr_o      (wb_adr),
+    .wb_dat_o      (wb_dat),
+    .wb_dat_i      (wb_sdt),
+    .wb_cyc_o      (wb_cyc),
+    .wb_stb_o      (wb_stb),
+    .wb_sel_o      (wb_sel),
+    .wb_we_o       (wb_we),
+    .wb_ack_i      (wb_ack),
+    .wb_cab_o      (wb_cab),
+    .wb_err_i      (wb_err),
+    .wb_cti_o      (wb_cti),
+    .wb_bte_o      (wb_bte),
+    .wb_jsp_adr_i  (32'h0),
+    .wb_jsp_dat_o  (),
+    .wb_jsp_dat_i  (32'h0),
+    .wb_jsp_cyc_i  (1'b0),
+    .wb_jsp_stb_i  (1'b0),
+    .wb_jsp_sel_i  (4'h0),
+    .wb_jsp_we_i   (1'b0),
+    .wb_jsp_ack_o  (),
+    .wb_jsp_cab_i  (1'b0),
+    .wb_jsp_err_o  (),
+    .wb_jsp_cti_i  (3'h0),
+    .wb_jsp_bte_i  (2'h0),
+    .int_o         ()
   );
 
-  peripheral_dbg_ram_b3_wb ram (
+  // Terminate bus transfers in the simulated memory.
+  peripheral_dbg_ram_b3_wb u_ram (
     .wb_clk_i(sys_clock),
     .wb_rst_i(sys_reset),
     .wb_adr_i(wb_adr),
@@ -137,13 +198,18 @@ module peripheral_dbg_testbench;
     .wb_dat_o(wb_sdt)
   );
 
+  // Advance the reflected CRC from the least significant data bit.
   function [31:0] adbg_crc32;
+    // CRC seed, data and number of bits to process.
     input [31:0] crc_in;
     input [31:0] data_in;
     input integer nbits;
-    integer i;
-    reg [31:0] c;
-    reg d, fb;
+    // Bit position and running CRC feedback.
+    integer        i;
+    reg     [31:0] c;
+    reg            d;
+    // Feed the incoming bit into the reflected CRC.
+    reg            fb;
     begin
       c = crc_in;
       for (i = 0; i < nbits; i = i + 1) begin
@@ -156,7 +222,9 @@ module peripheral_dbg_testbench;
     end
   endfunction
 
+  // Drive TMS and TDI before the rising TCK edge and sample TDO.
   task jtag_tick;
+    // Mode and data inputs with serial readback.
     input tms_v;
     input tdi_v;
     output tdo_v;
@@ -169,94 +237,105 @@ module peripheral_dbg_testbench;
     end
   endtask
 
+  // Force a TAP reset with TMS high before entering Run-Test/Idle.
   task jtag_reset_to_rti;
+    // Unused TDO sample during TAP reset.
     integer k;
-    reg dummy;
+    reg     dummy;
     begin
       for (k = 0; k < 6; k = k + 1) jtag_tick(1'b1, 1'b0, dummy);
       jtag_tick(1'b0, 1'b0, dummy);
     end
   endtask
 
+  // Shift the instruction into the TAP and return to idle.
   task jtag_ir_scan;
+    // Instruction to load into the TAP.
     input [3:0] ir_val;
+    // Instruction bit position and unused TDO sample.
     integer k;
-    reg dummy;
+    reg     dummy;
     begin
-      jtag_tick(1'b1, 1'b0, dummy); // Select-DR
-      jtag_tick(1'b1, 1'b0, dummy); // Select-IR
-      jtag_tick(1'b0, 1'b0, dummy); // Capture-IR
-      jtag_tick(1'b0, 1'b0, dummy); // Shift-IR
-      for (k = 0; k < 4; k = k + 1)
-        jtag_tick((k == 3), ir_val[k], dummy);
-      jtag_tick(1'b1, 1'b0, dummy); // Update-IR
-      jtag_tick(1'b0, 1'b0, dummy); // Run-Test-Idle
+      jtag_tick(1'b1, 1'b0, dummy);  // Select-DR
+      jtag_tick(1'b1, 1'b0, dummy);  // Select-IR
+      jtag_tick(1'b0, 1'b0, dummy);  // Capture-IR
+      jtag_tick(1'b0, 1'b0, dummy);  // Shift-IR
+      for (k = 0; k < 4; k = k + 1) jtag_tick((k == 3), ir_val[k], dummy);
+      jtag_tick(1'b1, 1'b0, dummy);  // Update-IR
+      jtag_tick(1'b0, 1'b0, dummy);  // Run-Test-Idle
     end
   endtask
 
+  // Select the debug module through the TAP data register.
   task adbg_select_module;
+    // Destination debug module identifier.
     input [1:0] mod_id;
-    reg [2:0] bits;
-    integer k;
-    reg dummy;
+    // Module selection bits and scan progress.
+    reg     [2:0] bits;
+    integer       k;
+    reg           dummy;
     begin
       bits = {1'b1, mod_id};
-      jtag_tick(1'b1, 1'b0, dummy); // Select-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Capture-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Shift-DR
-      for (k = 0; k < 3; k = k + 1)
-        jtag_tick((k == 2), bits[k], dummy);
-      jtag_tick(1'b1, 1'b0, dummy); // Update-DR
-      jtag_tick(1'b0, 1'b0, dummy); // RTI
+      jtag_tick(1'b1, 1'b0, dummy);  // Select-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Capture-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Shift-DR
+      for (k = 0; k < 3; k = k + 1) jtag_tick((k == 2), bits[k], dummy);
+      jtag_tick(1'b1, 1'b0, dummy);  // Update-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // RTI
     end
   endtask
 
+  // Shift the word count, address and opcode into the bus module.
   task adbg_burst_cmd;
-    input [3:0]  opcode;
+    // Burst opcode, byte address and word count.
+    input [3:0] opcode;
     input [31:0] addr;
     input [15:0] wcnt;
-    reg [52:0] cmd_bits;
-    integer k;
-    reg dummy;
+    // Packed serial command and scan progress.
+    reg     [52:0] cmd_bits;
+    integer        k;
+    reg            dummy;
     begin
       cmd_bits = {1'b0, opcode, addr, wcnt};
-      jtag_tick(1'b1, 1'b0, dummy); // Select-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Capture-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Shift-DR
-      for (k = 0; k < 53; k = k + 1)
-        jtag_tick((k == 52), cmd_bits[k], dummy);
-      jtag_tick(1'b1, 1'b0, dummy); // Update-DR
-      jtag_tick(1'b0, 1'b0, dummy); // RTI
+      jtag_tick(1'b1, 1'b0, dummy);  // Select-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Capture-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Shift-DR
+      for (k = 0; k < 53; k = k + 1) jtag_tick((k == 52), cmd_bits[k], dummy);
+      jtag_tick(1'b1, 1'b0, dummy);  // Update-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // RTI
     end
   endtask
 
-  reg [31:0] wr_buf [0:3];
-  reg [31:0] rd_buf [0:3];
-
+  // Shift data words and their CRC, then check the target acknowledgement.
   task adbg_burst_write32;
+    // Write address and burst length in words.
     input [31:0] addr;
     input integer nwords;
-    integer w, b;
-    reg [31:0] crc;
-    reg dummy, crc_ok;
+    // Word and bit positions in the write burst.
+    integer        w;
+    integer        b;
+    // Seed the write CRC with all bits set.
+    reg     [31:0] crc;
+    // Discarded TDO sample and CRC acknowledgement.
+    reg            dummy;
+    reg            crc_ok;
     begin
-      adbg_burst_cmd(CMD_BWRITE32, addr, nwords[15:0]);
-      jtag_tick(1'b1, 1'b0, dummy); // Select-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Capture-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Shift-DR
-      jtag_tick(1'b0, 1'b1, dummy); // Start bit = 1
+      // Send the write command before the start bit and data.
+      adbg_burst_cmd(OPCODE_BWRITE32, addr, nwords[15:0]);
+      jtag_tick(1'b1, 1'b0, dummy);  // Select-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Capture-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Shift-DR
+      jtag_tick(1'b0, 1'b1, dummy);  // Start bit = 1
       crc = 32'hffff_ffff;
       for (w = 0; w < nwords; w = w + 1) begin
         crc = adbg_crc32(crc, wr_buf[w], 32);
-        for (b = 0; b < 32; b = b + 1)
-          jtag_tick(1'b0, wr_buf[w][b], dummy);
+        for (b = 0; b < 32; b = b + 1) jtag_tick(1'b0, wr_buf[w][b], dummy);
       end
-      for (b = 0; b < 32; b = b + 1)
-        jtag_tick(1'b0, crc[b], dummy);
+      for (b = 0; b < 32; b = b + 1) jtag_tick(1'b0, crc[b], dummy);
       // Sample CRC match status bit on Exit1-DR transition
       jtag_tick(1'b1, 1'b0, crc_ok);
-      jtag_tick(1'b1, 1'b0, dummy); // Update-DR
-      jtag_tick(1'b0, 1'b0, dummy); // RTI
+      jtag_tick(1'b1, 1'b0, dummy);  // Update-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // RTI
       if (crc_ok !== 1'b1) begin
         $display("FAIL [or1k/wb]: Write CRC mismatch at 0x%08x (crc_ok=%b)", addr, crc_ok);
         $fatal(1);
@@ -265,21 +344,33 @@ module peripheral_dbg_testbench;
     end
   endtask
 
+  // Wait for read status, collect the words and verify the returned CRC.
   task adbg_burst_read32;
+    // Read address and burst length in words.
     input [31:0] addr;
     input integer nwords;
-    integer w, b, wait_cnt;
-    reg [31:0] crc_calc, crc_read, word_tmp;
-    reg dummy, tdo_bit;
+    // Word, bit and status timeout counters.
+    integer        w;
+    integer        b;
+    integer        wait_cnt;
+    // Accumulate the expected CRC separately from the received bits.
+    reg     [31:0] crc_calc;
+    reg     [31:0] crc_read;
+    // Readback word and serial samples.
+    reg     [31:0] word_tmp;
+    reg            dummy;
+    reg            tdo_bit;
     begin
-      adbg_burst_cmd(CMD_BREAD32, addr, nwords[15:0]);
-      jtag_tick(1'b1, 1'b0, dummy); // Select-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Capture-DR
-      jtag_tick(1'b0, 1'b0, dummy); // Shift-DR
+      // Issue the read command before polling target status.
+      adbg_burst_cmd(OPCODE_BREAD32, addr, nwords[15:0]);
+      jtag_tick(1'b1, 1'b0, dummy);  // Select-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Capture-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // Shift-DR
       // Wait for status '1' bit
       tdo_bit  = 1'b0;
       wait_cnt = 0;
       while (tdo_bit !== 1'b1 && wait_cnt < 128) begin
+        // Poll the target until the first read word is ready.
         jtag_tick(1'b0, 1'b0, tdo_bit);
         wait_cnt = wait_cnt + 1;
       end
@@ -291,6 +382,7 @@ module peripheral_dbg_testbench;
       for (w = 0; w < nwords; w = w + 1) begin
         word_tmp = 32'h0;
         for (b = 0; b < 32; b = b + 1) begin
+          // Shift one bit into the current read word.
           jtag_tick(1'b0, 1'b0, tdo_bit);
           word_tmp[b] = tdo_bit;
         end
@@ -299,11 +391,12 @@ module peripheral_dbg_testbench;
       end
       crc_read = 32'h0;
       for (b = 0; b < 32; b = b + 1) begin
+        // Leave Shift-DR as the final CRC bit is sampled.
         jtag_tick((b == 31), 1'b0, tdo_bit);
         crc_read[b] = tdo_bit;
       end
-      jtag_tick(1'b1, 1'b0, dummy); // Update-DR
-      jtag_tick(1'b0, 1'b0, dummy); // RTI
+      jtag_tick(1'b1, 1'b0, dummy);  // Update-DR
+      jtag_tick(1'b0, 1'b0, dummy);  // RTI
       if (crc_read !== crc_calc) begin
         $display("FAIL [or1k/wb]: Read CRC mismatch calc=0x%08x read=0x%08x", crc_calc, crc_read);
         $fatal(1);
@@ -311,16 +404,15 @@ module peripheral_dbg_testbench;
     end
   endtask
 
-  integer idx;
-
-  initial begin
+  // Release reset and check burst and single-word debug transfers.
+  initial begin : p_debug_bursts
     sys_reset = 1'b1;
     repeat (10) @(posedge sys_clock);
     sys_reset = 1'b0;
     repeat (10) @(posedge sys_clock);
 
     jtag_reset_to_rti();
-    jtag_ir_scan(IR_DEBUG);
+    jtag_ir_scan(OPCODE_IR_DEBUG);
     adbg_select_module(DC_BUS);
 
     // Test 1: 4-word 32-bit burst write & readback

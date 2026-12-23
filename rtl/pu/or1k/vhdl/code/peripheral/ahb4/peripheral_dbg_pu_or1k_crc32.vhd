@@ -40,23 +40,29 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
+  use ieee.std_logic_1164.all;
+
+-- Accumulate the serial CRC for debug data transfers.
 
 entity peripheral_dbg_pu_or1k_crc32 is
   port (
-    clk        : in  std_logic;
-    data       : in  std_logic;
-    enable     : in  std_logic;
-    shift      : in  std_logic;
-    clr        : in  std_logic;
-    rst        : in  std_logic;
-    crc_out    : out std_logic_vector(31 downto 0);
-    serial_out : out std_logic
+    -- Serial CRC inputs and comparison results.
+    clk        : in    std_logic;
+    data       : in    std_logic;
+    enable     : in    std_logic;
+    shift      : in    std_logic;
+    clr        : in    std_logic;
+    rst        : in    std_logic;
+    crc_out    : out   std_logic_vector(31 downto 0);
+    serial_out : out   std_logic
   );
 end entity peripheral_dbg_pu_or1k_crc32;
 
+-- Implement the or1k crc32 datapath and control.
+
 architecture rtl of peripheral_dbg_pu_or1k_crc32 is
 
+  -- Current CRC value and feedback for the next serial bit.
   signal crc     : std_logic_vector(31 downto 0);
   signal new_crc : std_logic_vector(31 downto 0);
 
@@ -95,8 +101,10 @@ begin
   new_crc(30) <= crc(31) xor data xor crc(0);
   new_crc(31) <= data xor crc(0);
 
+  -- Update crc on the rising edge of clk.
   p_crc : process (clk, rst)
   begin
+
     if (rst = '1') then
       crc <= X"ffffffff";
     elsif rising_edge(clk) then
@@ -108,7 +116,8 @@ begin
         crc <= '0' & crc(31 downto 1);
       end if;
     end if;
-  end process;
+
+  end process p_crc;
 
   crc_out    <= crc;
   serial_out <= crc(0);

@@ -42,21 +42,26 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 -- Top module
-library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
 
-use work.peripheral_dbg_pu_riscv_pkg.all;
+library ieee;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Transfer a four-bit value between clock domains with request and acknowledge toggles.
 
 entity peripheral_dbg_pu_riscv_syncreg is
   port (
-    CLKA     : in  std_logic;
-    CLKB     : in  std_logic;
-    RST      : in  std_logic;
-    DATA_IN  : in  std_logic_vector(3 downto 0);
-    DATA_OUT : out std_logic_vector(3 downto 0)
-    );
-end peripheral_dbg_pu_riscv_syncreg;
+    -- Clock and reset connections for the transfer logic.
+    clk_a    : in    std_logic;
+    clk_b    : in    std_logic;
+    rst      : in    std_logic;
+    data_in  : in    std_logic_vector(3 downto 0);
+    data_out : out   std_logic_vector(3 downto 0)
+  );
+end entity peripheral_dbg_pu_riscv_syncreg;
+
+-- Implement the riscv syncreg datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_syncreg is
 
@@ -66,106 +71,119 @@ architecture rtl of peripheral_dbg_pu_riscv_syncreg is
 
   component peripheral_dbg_pu_riscv_syncflop
     port (
-      DEST_CLK  : in  std_logic;
-      D_SET     : in  std_logic;
-      D_RST     : in  std_logic;
-      RESET     : in  std_logic;
-      TOGGLE_IN : in  std_logic;
-      D_OUT     : out std_logic
-      );
+      -- Sample the incoming toggle with the destination clock.
+      dest_clk  : in    std_logic;
+      d_set     : in    std_logic;
+      d_rst     : in    std_logic;
+      reset     : in    std_logic;
+      toggle_in : in    std_logic;
+      d_out     : out   std_logic
+    );
   end component;
 
   ------------------------------------------------------------------------------
   -- Variables
   ------------------------------------------------------------------------------
-  signal regA          : std_logic_vector(3 downto 0);
-  signal regB          : std_logic_vector(3 downto 0);
+  -- Hold the source and destination samples across the handshake.
+  signal reg_a         : std_logic_vector(3 downto 0);
+  signal reg_b         : std_logic_vector(3 downto 0);
   signal strobe_toggle : std_logic;
   signal ack_toggle    : std_logic;
 
+  -- Allow another sample after the destination acknowledges the previous update.
   signal a_not_equal    : std_logic;
   signal a_enable       : std_logic;
   signal strobe_sff_out : std_logic;
   signal ack_sff_out    : std_logic;
 
 begin
+
   ------------------------------------------------------------------------------
   -- Module Body
   ------------------------------------------------------------------------------
 
   -- Combinatorial assignments
   a_enable    <= a_not_equal and ack_sff_out;
-  a_not_equal <= not to_stdlogic(DATA_IN = regA);
-  DATA_OUT    <= regB;
+  a_not_equal <= not to_stdlogic(data_in = reg_a);
+  data_out    <= reg_b;
 
   -- register A (latches input any time it changes)
-  processing_0 : process (CLKA, RST)
+  p_source_sample : process (clk_a, rst)
   begin
-    if (RST = '1') then
-      regA <= "0000";
-    elsif (rising_edge(CLKA)) then
+
+    if (rst = '1') then
+      reg_a <= "0000";
+    elsif (rising_edge(clk_a)) then
       if (a_enable = '1') then
-        regA <= DATA_IN;
+        reg_a <= data_in;
       end if;
     end if;
-  end process;
+
+  end process p_source_sample;
 
   -- register B (latches data from regA when enabled by the strobe SFF)
-  processing_1 : process (CLKB, RST)
+  p_destination_sample : process (clk_b, rst)
   begin
-    if (RST = '1') then
-      regB <= "0000";
-    elsif (rising_edge(CLKB)) then
+
+    if (rst = '1') then
+      reg_b <= "0000";
+    elsif (rising_edge(clk_b)) then
       if (strobe_sff_out = '1') then
-        regB <= regA;
+        reg_b <= reg_a;
       end if;
     end if;
-  end process;
+
+  end process p_destination_sample;
 
   -- 'strobe' toggle FF
-  processing_2 : process (CLKA, RST)
+  p_strobe : process (clk_a, rst)
   begin
-    if (RST = '1') then
+
+    if (rst = '1') then
       strobe_toggle <= '0';
-    elsif (rising_edge(CLKA)) then
+    elsif (rising_edge(clk_a)) then
       if (a_enable = '1') then
         strobe_toggle <= not strobe_toggle;
       end if;
     end if;
-  end process;
+
+  end process p_strobe;
 
   -- 'ack' toggle FF
   -- This is set to '1' at reset, to initialize the unit.
-  processing_3 : process (CLKB, RST)
+  p_ack : process (clk_b, rst)
   begin
-    if (RST = '1') then
+
+    if (rst = '1') then
       ack_toggle <= '1';
-    elsif (rising_edge(CLKB)) then
+    elsif (rising_edge(clk_b)) then
       if (strobe_sff_out = '1') then
         ack_toggle <= not ack_toggle;
       end if;
     end if;
-  end process;
+
+  end process p_ack;
 
   -- 'strobe' sync element
-  strobe_sff : peripheral_dbg_pu_riscv_syncflop
+  u_strobe_sff : peripheral_dbg_pu_riscv_syncflop
     port map (
-      DEST_CLK  => CLKB,
-      D_SET     => '0',
-      D_RST     => strobe_sff_out,
-      RESET     => RST,
-      TOGGLE_IN => strobe_toggle,
-      D_OUT     => strobe_sff_out
-      );
+      dest_clk  => clk_b,
+      d_set     => '0',
+      d_rst     => strobe_sff_out,
+      reset     => rst,
+      toggle_in => strobe_toggle,
+      d_out     => strobe_sff_out
+    );
 
   -- 'ack' sync element
-  ack_sff : peripheral_dbg_pu_riscv_syncflop
+  u_ack_sff : peripheral_dbg_pu_riscv_syncflop
     port map (
-      DEST_CLK  => CLKA,
-      D_SET     => '0',
-      D_RST     => a_enable,
-      RESET     => RST,
-      TOGGLE_IN => ack_toggle,
-      D_OUT     => ack_sff_out
-      );
-end rtl;
+      dest_clk  => clk_a,
+      d_set     => '0',
+      d_rst     => a_enable,
+      reset     => rst,
+      toggle_in => ack_toggle,
+      d_out     => ack_sff_out
+    );
+
+end architecture rtl;

@@ -61,33 +61,39 @@ module peripheral_dbg_pu_or1k_biu (
   input             cpu_ack_i
 );
 
-  localparam STATE_IDLE     = 1'h0;
+  // State encodings for the transfer sequencer.
+  localparam STATE_IDLE = 1'h0;
   localparam STATE_TRANSFER = 1'h1;
 
-  reg  [31:0] addr_reg;
-  reg  [31:0] data_in_reg;
-  reg  [31:0] data_out_reg;
-  reg         wr_reg;
-  reg         str_sync;
-  reg         rdy_sync;
+  // Latch the request address and associated transfer fields.
+  reg [31:0] addr_reg;
+  reg [31:0] data_in_reg;
+  reg [31:0] data_out_reg;
+  reg        wr_reg;
+  reg        str_sync;
+  reg        rdy_sync;
 
-  reg         rdy_sync_tff1;
-  reg         rdy_sync_tff2;
-  reg         rdy_sync_tff2q;
-  reg         str_sync_wbff1;
-  reg         str_sync_wbff2;
-  reg         str_sync_wbff2q;
+  // Synchronize request and completion events between clock domains.
+  reg rdy_sync_tff1;
+  reg rdy_sync_tff2;
+  reg rdy_sync_tff2q;
+  reg str_sync_wbff1;
+  reg str_sync_wbff2;
+  reg str_sync_wbff2q;
 
-  reg         data_o_en;
-  reg         rdy_sync_en;
+  // Synchronize request and completion events between clock domains.
+  reg data_o_en;
+  reg rdy_sync_en;
 
-  wire        start_toggle;
+  // A change in the synchronized request launches a bus transaction.
+  wire start_toggle;
 
-  reg         cpu_fsm_state;
-  reg         next_fsm_state;
+  // Current state and decoded transition.
+  reg cpu_fsm_state;
+  reg next_fsm_state;
 
   // TCK clock domain
-  always @(posedge tck_i or posedge rst_i) begin
+  always @(posedge tck_i or posedge rst_i) begin : p_addr_reg
     if (rst_i) begin
       addr_reg    <= 32'h0;
       data_in_reg <= 32'h0;
@@ -101,7 +107,8 @@ module peripheral_dbg_pu_or1k_biu (
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update str_sync on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_str_sync
     if (rst_i) begin
       str_sync <= 1'b0;
     end else if (strobe_i && rdy_o) begin
@@ -109,7 +116,8 @@ module peripheral_dbg_pu_or1k_biu (
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update rdy_sync_tff1, rdy_sync_tff2 on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_rdy_sync_tff1
     if (rst_i) begin
       rdy_sync_tff1  <= 1'b0;
       rdy_sync_tff2  <= 1'b0;
@@ -134,7 +142,7 @@ module peripheral_dbg_pu_or1k_biu (
   assign data_o     = data_out_reg;
 
   // CPU clock domain
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_str_sync_wbff1
     if (rst_i) begin
       str_sync_wbff1  <= 1'b0;
       str_sync_wbff2  <= 1'b0;
@@ -148,7 +156,8 @@ module peripheral_dbg_pu_or1k_biu (
 
   assign start_toggle = (str_sync_wbff2 != str_sync_wbff2q);
 
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  // Update data_out_reg on the rising edge of cpu_clk_i.
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_data_out_reg
     if (rst_i) begin
       data_out_reg <= 32'h0;
     end else if (data_o_en) begin
@@ -156,7 +165,8 @@ module peripheral_dbg_pu_or1k_biu (
     end
   end
 
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  // Update rdy_sync on the rising edge of cpu_clk_i.
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_rdy_sync
     if (rst_i) begin
       rdy_sync <= 1'b0;
     end else if (rdy_sync_en) begin
@@ -164,7 +174,8 @@ module peripheral_dbg_pu_or1k_biu (
     end
   end
 
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  // Update cpu_fsm_state on the rising edge of cpu_clk_i.
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_cpu_fsm_state
     if (rst_i) begin
       cpu_fsm_state <= STATE_IDLE;
     end else begin
@@ -172,7 +183,8 @@ module peripheral_dbg_pu_or1k_biu (
     end
   end
 
-  always @(*) begin
+  // Compute next_fsm_state from the current inputs.
+  always @(*) begin : p_next_fsm_state
     case (cpu_fsm_state)
       STATE_IDLE: begin
         if (start_toggle && !cpu_ack_i) begin
@@ -194,7 +206,8 @@ module peripheral_dbg_pu_or1k_biu (
     endcase
   end
 
-  always @(*) begin
+  // Compute rdy_sync_en, data_o_en from the current inputs.
+  always @(*) begin : p_rdy_sync_en
     rdy_sync_en = 1'b0;
     data_o_en   = 1'b0;
     cpu_stb_o   = 1'b0;

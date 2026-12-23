@@ -42,26 +42,29 @@
 
 // Top module
 module peripheral_dbg_pu_riscv_syncreg (
-  input        CLKA,
-  input        CLKB,
-  input        RST,
-  input  [3:0] DATA_IN,
-  output [3:0] DATA_OUT
+  // Clock and reset connections for the transfer logic.
+  input        clk_a,
+  input        clk_b,
+  input        rst,
+  input  [3:0] data_in,
+  output [3:0] data_out
 );
 
   //////////////////////////////////////////////////////////////////////////////
   // Variables
   //////////////////////////////////////////////////////////////////////////////
 
-  reg  [3:0] regA;
-  reg  [3:0] regB;
-  reg        strobe_toggle;
-  reg        ack_toggle;
+  // Samples held on the source and destination sides of the transfer.
+  reg [3:0] reg_a;
+  reg [3:0] reg_b;
+  reg       strobe_toggle;
+  reg       ack_toggle;
 
-  wire       a_not_equal;
-  wire       a_enable;
-  wire       strobe_sff_out;
-  wire       ack_sff_out;
+  // Allow another sample after the destination acknowledges the previous update.
+  wire a_not_equal;
+  wire a_enable;
+  wire strobe_sff_out;
+  wire ack_sff_out;
 
   //////////////////////////////////////////////////////////////////////////////
   // Body
@@ -69,30 +72,30 @@ module peripheral_dbg_pu_riscv_syncreg (
 
   // Combinatorial assignments
   assign a_enable    = a_not_equal & ack_sff_out;
-  assign a_not_equal = !(DATA_IN == regA);
-  assign DATA_OUT    = regB;
+  assign a_not_equal = !(data_in == reg_a);
+  assign data_out    = reg_b;
 
   // register A (latches input any time it changes)
-  always @(posedge CLKA or posedge RST) begin
-    if (RST) begin
-      regA <= 4'b0;
+  always @(posedge clk_a or posedge rst) begin : p_reg_a
+    if (rst) begin
+      reg_a <= 4'b0;
     end else if (a_enable) begin
-      regA <= DATA_IN;
+      reg_a <= data_in;
     end
   end
 
   // register B (latches data from regA when enabled by the strobe SFF)
-  always @(posedge CLKB or posedge RST) begin
-    if (RST) begin
-      regB <= 4'b0;
+  always @(posedge clk_b or posedge rst) begin : p_reg_b
+    if (rst) begin
+      reg_b <= 4'b0;
     end else if (strobe_sff_out) begin
-      regB <= regA;
+      reg_b <= reg_a;
     end
   end
 
   // 'strobe' toggle FF
-  always @(posedge CLKA or posedge RST) begin
-    if (RST) begin
+  always @(posedge clk_a or posedge rst) begin : p_strobe_toggle
+    if (rst) begin
       strobe_toggle <= 1'b0;
     end else if (a_enable) begin
       strobe_toggle <= ~strobe_toggle;
@@ -101,8 +104,8 @@ module peripheral_dbg_pu_riscv_syncreg (
 
   // 'ack' toggle FF
   // This is set to '1' at reset, to initialize the unit.
-  always @(posedge CLKB or posedge RST) begin
-    if (RST) begin
+  always @(posedge clk_b or posedge rst) begin : p_ack_toggle
+    if (rst) begin
       ack_toggle <= 1'b1;
     end else if (strobe_sff_out) begin
       ack_toggle <= ~ack_toggle;
@@ -110,22 +113,22 @@ module peripheral_dbg_pu_riscv_syncreg (
   end
 
   // 'strobe' sync element
-  peripheral_dbg_pu_riscv_syncflop strobe_sff (
-    .DEST_CLK (CLKB),
-    .D_SET    (1'b0),
-    .D_RST    (strobe_sff_out),
-    .RESET    (RST),
-    .TOGGLE_IN(strobe_toggle),
-    .D_OUT    (strobe_sff_out)
+  peripheral_dbg_pu_riscv_syncflop u_strobe_sff (
+    .dest_clk (clk_b),
+    .d_set    (1'b0),
+    .d_rst    (strobe_sff_out),
+    .reset    (rst),
+    .toggle_in(strobe_toggle),
+    .d_out    (strobe_sff_out)
   );
 
   // 'ack' sync element
-  peripheral_dbg_pu_riscv_syncflop ack_sff (
-    .DEST_CLK (CLKA),
-    .D_SET    (1'b0),
-    .D_RST    (a_enable),
-    .RESET    (RST),
-    .TOGGLE_IN(ack_toggle),
-    .D_OUT    (ack_sff_out)
+  peripheral_dbg_pu_riscv_syncflop u_ack_sff (
+    .dest_clk (clk_a),
+    .d_set    (1'b0),
+    .d_rst    (a_enable),
+    .reset    (rst),
+    .toggle_in(ack_toggle),
+    .d_out    (ack_sff_out)
   );
 endmodule

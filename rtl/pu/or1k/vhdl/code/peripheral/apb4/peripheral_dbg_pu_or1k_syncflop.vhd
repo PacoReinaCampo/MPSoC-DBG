@@ -41,21 +41,27 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
+  use ieee.std_logic_1164.all;
+
+-- Synchronize a toggle into the destination clock domain.
 
 entity peripheral_dbg_pu_or1k_syncflop is
   port (
-    DEST_CLK  : in  std_logic;
-    D_SET     : in  std_logic;
-    D_RST     : in  std_logic;
-    RESET     : in  std_logic;
-    TOGGLE_IN : in  std_logic;
-    D_OUT     : out std_logic
+    -- Sample the incoming toggle with the destination clock.
+    dest_clk  : in    std_logic;
+    d_set     : in    std_logic;
+    d_rst     : in    std_logic;
+    reset     : in    std_logic;
+    toggle_in : in    std_logic;
+    d_out     : out   std_logic
   );
 end entity peripheral_dbg_pu_or1k_syncflop;
 
+-- Implement the or1k syncflop datapath and control.
+
 architecture rtl of peripheral_dbg_pu_or1k_syncflop is
 
+  -- Successive clock samples for toggle detection.
   signal sync1    : std_logic;
   signal sync2    : std_logic;
   signal syncprev : std_logic;
@@ -66,26 +72,29 @@ architecture rtl of peripheral_dbg_pu_or1k_syncflop is
 begin
 
   syncxor <= sync2 xor syncprev;
-  srinput <= syncxor or D_SET;
-  D_OUT   <= srflop or syncxor;
+  srinput <= syncxor or d_set;
+  d_out   <= srflop or syncxor;
 
-  p_sync : process (DEST_CLK, RESET)
+  -- Update sync1, sync2 on the rising edge of dest_clk.
+  p_sync : process (dest_clk, reset)
   begin
-    if (RESET = '1') then
+
+    if (reset = '1') then
       sync1    <= '0';
       sync2    <= '0';
       syncprev <= '0';
       srflop   <= '0';
-    elsif rising_edge(DEST_CLK) then
-      sync1    <= TOGGLE_IN;
+    elsif rising_edge(dest_clk) then
+      sync1    <= toggle_in;
       sync2    <= sync1;
       syncprev <= sync2;
-      if (D_RST = '1') then
+      if (d_rst = '1') then
         srflop <= '0';
       elsif (srinput = '1') then
         srflop <= '1';
       end if;
     end if;
-  end process;
+
+  end process p_sync;
 
 end architecture rtl;

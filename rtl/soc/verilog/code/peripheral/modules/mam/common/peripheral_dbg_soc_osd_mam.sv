@@ -38,8 +38,9 @@
 //   Stefan Wallentowitz <stefan.wallentowitz@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Transfer memory requests and data between debug packets and the bus.
 module peripheral_dbg_soc_osd_mam #(
   parameter DATA_WIDTH  = 16,  // data width in bits, must be multiple of 16
   parameter ADDR_WIDTH  = 32,  // address width in bits
@@ -63,15 +64,19 @@ module peripheral_dbg_soc_osd_mam #(
   parameter BASE_ADDR7  = 0,
   parameter ENDIAN      = 1
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
 
+  // Debug interconnect flits and backpressure.
   output debug_in_ready,
   input  debug_out_ready,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
   output reg                    req_valid,  // Start a new memory access request
@@ -97,10 +102,37 @@ module peripheral_dbg_soc_osd_mam #(
   // This is the number of (16 bit) words needed to form an address
   localparam ADDR_WORDS = ADDR_WIDTH >> 4;
 
+  // Size the internal fields for wcounter width.
   localparam WCOUNTER_WIDTH = (DATA_WIDTH == 16) ? 1 : $clog2(DATA_WIDTH);
 
-  logic [DATA_WIDTH-1:0] read_data_m, write_data_m;
+  // Data representation for transfer state.
+  typedef enum {
+    STATE_INACTIVE,
+    STATE_DI_SRC,
+    STATE_DI_FLAGS,
+    STATE_HDR,
+    STATE_ADDR,
+    STATE_REQUEST,
+    STATE_WRITE_PACKET,
+    STATE_WRITE,
+    STATE_WRITE_WAIT,
+    STATE_READ_PACKET,
+    STATE_READ,
+    STATE_READ_WAIT,
+    STATE_WRITE_SINGLE,
+    STATE_WRITE_SINGLE_WAIT,
+    STATE_SYNC_WAIT,
+    STATE_SYNC_PACKET
+  } transfer_state_t;
+  // Track progress through the transfer sequence.
+  transfer_state_t state;
+  transfer_state_t nxt_state;
 
+  // Working values for read_data_m through write_data_m.
+  logic [DATA_WIDTH-1:0] read_data_m;
+  logic [DATA_WIDTH-1:0] write_data_m;
+
+  // Debug register access request and response fields.
   logic        reg_request;
   logic        reg_write;
   logic [15:0] reg_addr;
@@ -110,49 +142,61 @@ module peripheral_dbg_soc_osd_mam #(
   logic        reg_err;
   logic [15:0] reg_rdata;
 
-  logic        stall;
+  // Suspend event delivery while the interface is stalled.
+  logic stall;
 
-  dii_flit dp_out, dp_in;
+  // Packets exchanged with the debug port.
+  dii_flit_t dp_out;
+  dii_flit_t dp_in;
 
-  logic dp_out_ready, dp_in_ready;
+  // Backpressure on the debug packet path.
+  logic dp_out_ready;
+  logic dp_in_ready;
 
-  logic   [                   63:0] base_addr          [8];
-  logic   [                   63:0] mem_size           [8];
+  // Base and size of each memory region exposed to the host.
+  logic [63:0] base_addr[8];
+  logic [63:0] mem_size [8];
 
   // The counter is used to count flits
-  reg     [$clog2(MAX_PKT_LEN)-1:0] counter;
-  logic   [$clog2(MAX_PKT_LEN)-1:0] nxt_counter;
+  reg   [$clog2(MAX_PKT_LEN)-1:0] counter;
+  logic [$clog2(MAX_PKT_LEN)-1:0] nxt_counter;
 
   // This counter is used to count words (that can span packets)
-  reg     [     WCOUNTER_WIDTH-1:0] wcounter;
-  logic   [     WCOUNTER_WIDTH-1:0] nxt_wcounter;
+  reg   [WCOUNTER_WIDTH-1:0] wcounter;
+  logic [WCOUNTER_WIDTH-1:0] nxt_wcounter;
 
   // Stores whether we are inside a packet
-  reg                               in_packet;
-  logic                             nxt_in_packet;
+  reg   in_packet;
+  logic nxt_in_packet;
 
   // Stores whether the last address flit is the last flit in a packet
   // Decides whether to go to STATE_WRITE or STATE_WRITE_PACKET
-  reg                               is_last_flit;
-  logic                             nxt_is_last_flit;
+  reg   is_last_flit;
+  logic nxt_is_last_flit;
 
   // Combinational part of interface
-  logic   [                   12:0] nxt_req_beats;
-  logic                             nxt_req_we;
-  logic                             nxt_req_burst;
-  logic                             nxt_req_sync;
-  logic   [       ADDR_WIDTH-  1:0] nxt_req_addr;
-  logic   [       DATA_WIDTH/8-1:0] nxt_write_strb;
+  logic [            12:0] nxt_req_beats;
+  logic                    nxt_req_we;
+  logic                    nxt_req_burst;
+  logic                    nxt_req_sync;
+  logic [ADDR_WIDTH-  1:0] nxt_req_addr;
+  logic [DATA_WIDTH/8-1:0] nxt_write_strb;
 
-  reg     [         DATA_WIDTH-1:0] write_data_reg;
-  logic   [         DATA_WIDTH-1:0] nxt_write_data_reg;
+  // Working values for write_data_reg through nxt_write_data_reg.
+  reg   [DATA_WIDTH-1:0] write_data_reg;
+  logic [DATA_WIDTH-1:0] nxt_write_data_reg;
 
-  logic   [                   15:0] req_di_src;
-  logic   [                   15:0] nxt_req_di_src;
+  // Working values for req_di_src through nxt_req_di_src.
+  logic [15:0] req_di_src;
+  logic [15:0] nxt_req_di_src;
 
-  integer                           i;
+  // Index the elements in the transfer loop.
+  integer i;
 
-  function logic [DATA_WIDTH-1:0] endian_conv(input logic [DATA_WIDTH-1:0] din);
+  function logic [DATA_WIDTH-1:0] endian_conv(
+  // Input operands beginning with din.
+                                              input logic [DATA_WIDTH-1:0] din);
+    // Index the elements in the transfer loop.
     int i;
     // should be "static int", but unsupported by Verilator currently, see
     // https:// www.veripool.org/issues/546-Verilator-Support-static-inside-task
@@ -161,7 +205,7 @@ module peripheral_dbg_soc_osd_mam #(
     end
   endfunction  // endian_conv
 
-  initial begin
+  initial begin : p_check_parameters
     if ((DATA_WIDTH % 8) != 0) begin
       $fatal(1, "datawidth of MAM read/write port must be times of bytes!");
     end
@@ -170,6 +214,7 @@ module peripheral_dbg_soc_osd_mam #(
   assign read_data_m = ENDIAN ? read_data : endian_conv(read_data);
   assign write_data  = ENDIAN ? write_data_m : endian_conv(write_data_m);
 
+  // Connect the regaccess interface.
   peripheral_dbg_soc_osd_regaccess_layer #(
     .MOD_VENDOR            (16'h1),
     .MOD_TYPE              (16'h3),
@@ -188,7 +233,7 @@ module peripheral_dbg_soc_osd_mam #(
     .module_out_ready(dp_in_ready)
   );
 
-  assign reg_ack      = 1'b1;
+  assign reg_ack = 1'b1;
 
   assign base_addr[0] = 64'(BASE_ADDR0);
   assign base_addr[1] = 64'(BASE_ADDR1);
@@ -199,16 +244,17 @@ module peripheral_dbg_soc_osd_mam #(
   assign base_addr[6] = 64'(BASE_ADDR6);
   assign base_addr[7] = 64'(BASE_ADDR7);
 
-  assign mem_size[0]  = 64'(MEM_SIZE0);
-  assign mem_size[1]  = 64'(MEM_SIZE1);
-  assign mem_size[2]  = 64'(MEM_SIZE2);
-  assign mem_size[3]  = 64'(MEM_SIZE3);
-  assign mem_size[4]  = 64'(MEM_SIZE4);
-  assign mem_size[5]  = 64'(MEM_SIZE5);
-  assign mem_size[6]  = 64'(MEM_SIZE6);
-  assign mem_size[7]  = 64'(MEM_SIZE7);
+  assign mem_size[0] = 64'(MEM_SIZE0);
+  assign mem_size[1] = 64'(MEM_SIZE1);
+  assign mem_size[2] = 64'(MEM_SIZE2);
+  assign mem_size[3] = 64'(MEM_SIZE3);
+  assign mem_size[4] = 64'(MEM_SIZE4);
+  assign mem_size[5] = 64'(MEM_SIZE5);
+  assign mem_size[6] = 64'(MEM_SIZE6);
+  assign mem_size[7] = 64'(MEM_SIZE7);
 
-  always_comb begin
+  // Compute reg_err, reg_rdata from the current inputs.
+  always_comb begin : p_reg_err
     reg_err   = 1'b0;
     reg_rdata = 16'hx;
 
@@ -242,27 +288,9 @@ module peripheral_dbg_soc_osd_mam #(
     end
   end
 
-  enum {
-    STATE_INACTIVE,
-    STATE_DI_SRC,
-    STATE_DI_FLAGS,
-    STATE_HDR,
-    STATE_ADDR,
-    STATE_REQUEST,
-    STATE_WRITE_PACKET,
-    STATE_WRITE,
-    STATE_WRITE_WAIT,
-    STATE_READ_PACKET,
-    STATE_READ,
-    STATE_READ_WAIT,
-    STATE_WRITE_SINGLE,
-    STATE_WRITE_SINGLE_WAIT,
-    STATE_SYNC_WAIT,
-    STATE_SYNC_PACKET
-  }
-    state, nxt_state;
 
-  always_ff @(posedge clk) begin
+  // Update state, req_beats on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_state
     if (rst) begin
       state <= STATE_INACTIVE;
     end else begin
@@ -283,7 +311,8 @@ module peripheral_dbg_soc_osd_mam #(
     write_strb     <= nxt_write_strb;
   end
 
-  always_comb begin
+  // Compute nxt_state, nxt_counter from the current inputs.
+  always_comb begin : p_nxt_state
     nxt_state          = state;
     nxt_counter        = counter;
     nxt_req_beats      = req_beats;
@@ -298,14 +327,14 @@ module peripheral_dbg_soc_osd_mam #(
     nxt_req_addr       = req_addr;
     nxt_req_di_src     = req_di_src;
 
-    dp_in_ready        = 0;
-    dp_out.valid       = 0;
-    dp_out.data        = 16'hx;
-    dp_out.last        = 0;
-    req_valid          = 0;
-    write_valid        = 0;
-    write_data_m       = write_data_reg;
-    read_ready         = 0;
+    dp_in_ready  = 0;
+    dp_out.valid = 0;
+    dp_out.data  = 16'hx;
+    dp_out.last  = 0;
+    req_valid    = 0;
+    write_valid  = 0;
+    write_data_m = write_data_reg;
+    read_ready   = 0;
 
     case (state)
       STATE_INACTIVE: begin
@@ -328,10 +357,10 @@ module peripheral_dbg_soc_osd_mam #(
         end
       end
       STATE_HDR: begin
-        dp_in_ready    = 1;
-        nxt_req_we     = dp_in.data[15];
-        nxt_req_burst  = dp_in.data[14];
-        nxt_req_sync   = dp_in.data[13];
+        dp_in_ready   = 1;
+        nxt_req_we    = dp_in.data[15];
+        nxt_req_burst = dp_in.data[14];
+        nxt_req_sync  = dp_in.data[13];
 
         nxt_write_strb = dp_in.data[DATA_WIDTH/8-1:0];
         if (nxt_req_burst) begin

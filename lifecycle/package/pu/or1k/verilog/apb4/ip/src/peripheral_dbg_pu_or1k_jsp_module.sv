@@ -42,19 +42,22 @@
 
 `include "peripheral_dbg_pu_or1k_defines.sv"
 
+// Decode JTAG serial port transfers.
 module peripheral_dbg_pu_or1k_jsp_module #(
+  // Enable serial transfers spanning multiple bytes.
   parameter ADBG_JSP_SUPPORT_MULTI = "ENABLED"
 ) (
   // JTAG signals
-  input         tck_i,
-  output        module_tdo_o,
-  input         tdi_i,
+  input  tck_i,
+  output module_tdo_o,
+  input  tdi_i,
 
   // TAP states
-  input         capture_dr_i,
-  input         shift_dr_i,
-  input         update_dr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [52:0] data_register_i,
   input         debug_select_i,
   input         module_select_i,
@@ -62,60 +65,66 @@ module peripheral_dbg_pu_or1k_jsp_module #(
   input         rst_i,
 
   // AMBA4 APB4 Bus Interface slave
-  input apb4_pclk_i,
-  input apb4_presetn_i,
-  input apb4_psel_i,
-  input apb4_penable_i,
-  input [31:0] apb4_paddr_i,
-  input apb4_pwrite_i,
-  input [31:0] apb4_pwdata_i,
-  input [3:0] apb4_pstrb_i,
-  input [2:0] apb4_pprot_i,
+  input         apb4_pclk_i,
+  input         apb4_presetn_i,
+  input         apb4_psel_i,
+  input         apb4_penable_i,
+  input  [31:0] apb4_paddr_i,
+  input         apb4_pwrite_i,
+  input  [31:0] apb4_pwdata_i,
+  input  [ 3:0] apb4_pstrb_i,
+  input  [ 2:0] apb4_pprot_i,
   output [31:0] apb4_prdata_o,
-  output apb4_pready_o,
-  output apb4_pslverr_o,
-  output int_o
+  output        apb4_pready_o,
+  output        apb4_pslverr_o,
+  output        int_o
 );
 
-  localparam [2:0] STATE_rd_idle   = 3'h0;
-  localparam [2:0] STATE_rd_counts = 3'h1;
-  localparam [2:0] STATE_rd_rdack  = 3'h2;
-  localparam [2:0] STATE_rd_xfer   = 3'h3;
+  // State encodings for the transfer sequencer.
+  localparam [2:0] STATE_RD_IDLE = 3'h0;
+  localparam [2:0] STATE_RD_COUNTS = 3'h1;
+  localparam [2:0] STATE_RD_RDACK = 3'h2;
+  localparam [2:0] STATE_RD_XFER = 3'h3;
 
-  localparam [2:0] STATE_wr_idle   = 3'h0;
-  localparam [2:0] STATE_wr_wait   = 3'h1;
-  localparam [2:0] STATE_wr_counts = 3'h2;
-  localparam [2:0] STATE_wr_xfer   = 3'h3;
+  // State encodings for the transfer sequencer.
+  localparam [2:0] STATE_WR_IDLE = 3'h0;
+  localparam [2:0] STATE_WR_WAIT = 3'h1;
+  localparam [2:0] STATE_WR_COUNTS = 3'h2;
+  localparam [2:0] STATE_WR_XFER = 3'h3;
 
-  reg  [3:0] read_bit_count;
-  reg  [3:0] write_bit_count;
-  reg  [3:0] input_word_count;
-  reg  [3:0] output_word_count;
-  reg  [3:0] user_word_count;
-  reg  [7:0] data_out_shift_reg;
+  // Shift outgoing data toward the serial output.
+  reg [3:0] read_bit_count;
+  reg [3:0] write_bit_count;
+  reg [3:0] input_word_count;
+  reg [3:0] output_word_count;
+  reg [3:0] user_word_count;
+  reg [7:0] data_out_shift_reg;
 
-  reg        rd_bit_ct_en;
-  reg        rd_bit_ct_rst;
-  reg        wr_bit_ct_en;
-  reg        wr_bit_ct_rst;
-  reg        in_word_ct_sel;
-  reg        out_word_ct_sel;
-  reg        in_word_ct_en;
-  reg        out_word_ct_en;
-  reg        user_word_ct_en;
-  reg        user_word_ct_sel;
-  reg        out_reg_ld_en;
-  reg        out_reg_shift_en;
-  reg        out_reg_data_sel;
-  reg        biu_rd_strobe;
-  reg        biu_wr_strobe;
+  // Coordinate serial bit counting and bus transfer strobes.
+  reg rd_bit_ct_en;
+  reg rd_bit_ct_rst;
+  reg wr_bit_ct_en;
+  reg wr_bit_ct_rst;
+  reg in_word_ct_sel;
+  reg out_word_ct_sel;
+  reg in_word_ct_en;
+  reg out_word_ct_en;
+  reg user_word_ct_en;
+  reg user_word_ct_sel;
+  reg out_reg_ld_en;
+  reg out_reg_shift_en;
+  reg out_reg_data_sel;
+  reg biu_rd_strobe;
+  reg biu_wr_strobe;
 
-  wire       in_word_count_zero;
-  wire       out_word_count_zero;
-  wire       user_word_count_zero;
-  wire       rd_bit_count_max;
-  wire       wr_bit_count_max;
+  // Track the bit position within each serial word.
+  wire in_word_count_zero;
+  wire out_word_count_zero;
+  wire user_word_count_zero;
+  wire rd_bit_count_max;
+  wire wr_bit_count_max;
 
+  // Byte counts for the serial transfer.
   wire [3:0] data_to_in_word_counter;
   wire [3:0] data_to_out_word_counter;
   wire [3:0] data_to_user_word_counter;
@@ -130,17 +139,19 @@ module peripheral_dbg_pu_or1k_jsp_module #(
   wire [7:0] count_data_from_biu;
   wire [7:0] out_reg_data;
 
-  reg  [2:0] wr_module_state;
-  reg  [2:0] wr_module_next_state;
-  reg  [2:0] rd_module_state;
-  reg  [2:0] rd_module_next_state;
+  // Current state and decoded transition.
+  reg [2:0] wr_module_state;
+  reg [2:0] wr_module_next_state;
+  reg [2:0] rd_module_state;
+  reg [2:0] rd_module_next_state;
 
   assign count_data_from_biu = {biu_bytes_available, biu_space_available};
   assign count_data_in       = {tdi_i, data_register_i[52:50]};
   assign data_to_biu         = {tdi_i, data_register_i[52:46]};
   assign top_inhibit_o       = 1'b0;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update write_bit_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_write_bit_count
     if (rst_i) begin
       write_bit_count <= 4'h0;
     end else if (wr_bit_ct_rst) begin
@@ -152,7 +163,8 @@ module peripheral_dbg_pu_or1k_jsp_module #(
 
   assign wr_bit_count_max = (write_bit_count == 4'h7);
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update read_bit_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_read_bit_count
     if (rst_i) begin
       read_bit_count <= 4'h0;
     end else if (rd_bit_ct_rst) begin
@@ -162,12 +174,13 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     end
   end
 
-  assign rd_bit_count_max          = (read_bit_count == 4'h7);
+  assign rd_bit_count_max = (read_bit_count == 4'h7);
 
   assign data_to_in_word_counter   = (in_word_ct_sel) ? decremented_in_word_count : biu_space_available;
   assign decremented_in_word_count = input_word_count - 4'h1;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update input_word_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_input_word_count
     if (rst_i) begin
       input_word_count <= 4'h0;
     end else if (in_word_ct_en) begin
@@ -175,12 +188,13 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     end
   end
 
-  assign in_word_count_zero         = (input_word_count == 4'h0);
+  assign in_word_count_zero = (input_word_count == 4'h0);
 
   assign data_to_out_word_counter   = (out_word_ct_sel) ? decremented_out_word_count : biu_bytes_available;
   assign decremented_out_word_count = output_word_count - 4'h1;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update output_word_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_output_word_count
     if (rst_i) begin
       output_word_count <= 4'h0;
     end else if (out_word_ct_en) begin
@@ -188,12 +202,13 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     end
   end
 
-  assign out_word_count_zero         = (output_word_count == 4'h0);
+  assign out_word_count_zero = (output_word_count == 4'h0);
 
   assign data_to_user_word_counter   = (user_word_ct_sel) ? decremented_user_word_count : count_data_in;
   assign decremented_user_word_count = user_word_count - 4'h1;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update user_word_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_user_word_count
     if (rst_i) begin
       user_word_count <= 4'h0;
     end else if (user_word_ct_en) begin
@@ -204,7 +219,8 @@ module peripheral_dbg_pu_or1k_jsp_module #(
   assign user_word_count_zero = (user_word_count == 4'h0);
   assign out_reg_data         = (out_reg_data_sel) ? count_data_from_biu : data_from_biu;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update data_out_shift_reg on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_data_out_shift_reg
     if (rst_i) begin
       data_out_shift_reg <= 8'h0;
     end else if (out_reg_ld_en) begin
@@ -216,7 +232,8 @@ module peripheral_dbg_pu_or1k_jsp_module #(
 
   assign module_tdo_o = data_out_shift_reg[0];
 
-  peripheral_dbg_pu_or1k_jsp_biu jsp_apb4_i (
+  // Connect the JSP APB4 interface.
+  peripheral_dbg_pu_or1k_jsp_biu u_jsp_apb4 (
     .tck_i            (tck_i),
     .rst_i            (rst_i),
     .data_i           (data_to_biu),
@@ -226,75 +243,77 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     .rd_strobe_i      (biu_rd_strobe),
     .wr_strobe_i      (biu_wr_strobe),
     .debug_select_i   (debug_select_i),
-    .apb4_pclk_i(apb4_pclk_i),
-    .apb4_presetn_i(apb4_presetn_i),
-    .apb4_psel_i(apb4_psel_i),
-    .apb4_penable_i(apb4_penable_i),
-    .apb4_paddr_i(apb4_paddr_i),
-    .apb4_pwrite_i(apb4_pwrite_i),
-    .apb4_pwdata_i(apb4_pwdata_i),
-    .apb4_pstrb_i(apb4_pstrb_i),
-    .apb4_pprot_i(apb4_pprot_i),
-    .apb4_prdata_o(apb4_prdata_o),
-    .apb4_pready_o(apb4_pready_o),
-    .apb4_pslverr_o(apb4_pslverr_o),
-    .int_o(int_o)
+    .apb4_pclk_i      (apb4_pclk_i),
+    .apb4_presetn_i   (apb4_presetn_i),
+    .apb4_psel_i      (apb4_psel_i),
+    .apb4_penable_i   (apb4_penable_i),
+    .apb4_paddr_i     (apb4_paddr_i),
+    .apb4_pwrite_i    (apb4_pwrite_i),
+    .apb4_pwdata_i    (apb4_pwdata_i),
+    .apb4_pstrb_i     (apb4_pstrb_i),
+    .apb4_pprot_i     (apb4_pprot_i),
+    .apb4_prdata_o    (apb4_prdata_o),
+    .apb4_pready_o    (apb4_pready_o),
+    .apb4_pslverr_o   (apb4_pslverr_o),
+    .int_o            (int_o)
   );
 
   // Input Control FSM
-  always @(posedge tck_i or posedge rst_i) begin
+  always @(posedge tck_i or posedge rst_i) begin : p_wr_module_state
     if (rst_i) begin
-      wr_module_state <= STATE_wr_idle;
+      wr_module_state <= STATE_WR_IDLE;
     end else begin
       wr_module_state <= wr_module_next_state;
     end
   end
 
-  always @(*) begin
+  // Compute wr_module_next_state from the current inputs.
+  always @(*) begin : p_wr_module_next_state
     case (wr_module_state)
-      STATE_wr_idle: begin
+      STATE_WR_IDLE: begin
         if (module_select_i && capture_dr_i) begin
           if (ADBG_JSP_SUPPORT_MULTI != "NONE") begin
-            wr_module_next_state = STATE_wr_wait;
+            wr_module_next_state = STATE_WR_WAIT;
           end else begin
-            wr_module_next_state = STATE_wr_counts;
+            wr_module_next_state = STATE_WR_COUNTS;
           end
         end else begin
-          wr_module_next_state = STATE_wr_idle;
+          wr_module_next_state = STATE_WR_IDLE;
         end
       end
-      STATE_wr_wait: begin
+      STATE_WR_WAIT: begin
         if (update_dr_i) begin
-          wr_module_next_state = STATE_wr_idle;
+          wr_module_next_state = STATE_WR_IDLE;
         end else if (module_select_i && tdi_i) begin
-          wr_module_next_state = STATE_wr_counts;
+          wr_module_next_state = STATE_WR_COUNTS;
         end else begin
-          wr_module_next_state = STATE_wr_wait;
+          wr_module_next_state = STATE_WR_WAIT;
         end
       end
-      STATE_wr_counts: begin
+      STATE_WR_COUNTS: begin
         if (update_dr_i) begin
-          wr_module_next_state = STATE_wr_idle;
+          wr_module_next_state = STATE_WR_IDLE;
         end else if (wr_bit_count_max) begin
-          wr_module_next_state = STATE_wr_xfer;
+          wr_module_next_state = STATE_WR_XFER;
         end else begin
-          wr_module_next_state = STATE_wr_counts;
+          wr_module_next_state = STATE_WR_COUNTS;
         end
       end
-      STATE_wr_xfer: begin
+      STATE_WR_XFER: begin
         if (update_dr_i) begin
-          wr_module_next_state = STATE_wr_idle;
+          wr_module_next_state = STATE_WR_IDLE;
         end else begin
-          wr_module_next_state = STATE_wr_xfer;
+          wr_module_next_state = STATE_WR_XFER;
         end
       end
       default: begin
-        wr_module_next_state = STATE_wr_idle;
+        wr_module_next_state = STATE_WR_IDLE;
       end
     endcase
   end
 
-  always @(*) begin
+  // Compute wr_bit_ct_en, wr_bit_ct_rst from the current inputs.
+  always @(*) begin : p_wr_bit_ct_en
     wr_bit_ct_en     = 1'b0;
     wr_bit_ct_rst    = 1'b0;
     in_word_ct_sel   = 1'b0;
@@ -304,17 +323,17 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     biu_wr_strobe    = 1'b0;
 
     case (wr_module_state)
-      STATE_wr_idle: begin
+      STATE_WR_IDLE: begin
         in_word_ct_sel = 1'b0;
-        if (wr_module_next_state != STATE_wr_idle) begin
+        if (wr_module_next_state != STATE_WR_IDLE) begin
           wr_bit_ct_rst = 1'b1;
           in_word_ct_en = 1'b1;
         end
       end
-      STATE_wr_wait: begin
+      STATE_WR_WAIT: begin
         wr_bit_ct_en = 1'b0;
       end
-      STATE_wr_counts: begin
+      STATE_WR_COUNTS: begin
         if (shift_dr_i) begin
           wr_bit_ct_en     = 1'b1;
           user_word_ct_sel = 1'b0;
@@ -324,7 +343,7 @@ module peripheral_dbg_pu_or1k_jsp_module #(
           end
         end
       end
-      STATE_wr_xfer: begin
+      STATE_WR_XFER: begin
         if (shift_dr_i) begin
           wr_bit_ct_en     = 1'b1;
           in_word_ct_sel   = 1'b1;
@@ -345,55 +364,57 @@ module peripheral_dbg_pu_or1k_jsp_module #(
   end
 
   // Output Control FSM
-  always @(posedge tck_i or posedge rst_i) begin
+  always @(posedge tck_i or posedge rst_i) begin : p_rd_module_state
     if (rst_i) begin
-      rd_module_state <= STATE_rd_idle;
+      rd_module_state <= STATE_RD_IDLE;
     end else begin
       rd_module_state <= rd_module_next_state;
     end
   end
 
-  always @(*) begin
+  // Compute rd_module_next_state from the current inputs.
+  always @(*) begin : p_rd_module_next_state
     case (rd_module_state)
-      STATE_rd_idle: begin
+      STATE_RD_IDLE: begin
         if (module_select_i && capture_dr_i) begin
-          rd_module_next_state = STATE_rd_counts;
+          rd_module_next_state = STATE_RD_COUNTS;
         end else begin
-          rd_module_next_state = STATE_rd_idle;
+          rd_module_next_state = STATE_RD_IDLE;
         end
       end
-      STATE_rd_counts: begin
+      STATE_RD_COUNTS: begin
         if (update_dr_i) begin
-          rd_module_next_state = STATE_rd_idle;
+          rd_module_next_state = STATE_RD_IDLE;
         end else if (rd_bit_count_max) begin
-          rd_module_next_state = STATE_rd_rdack;
+          rd_module_next_state = STATE_RD_RDACK;
         end else begin
-          rd_module_next_state = STATE_rd_counts;
+          rd_module_next_state = STATE_RD_COUNTS;
         end
       end
-      STATE_rd_rdack: begin
+      STATE_RD_RDACK: begin
         if (update_dr_i) begin
-          rd_module_next_state = STATE_rd_idle;
+          rd_module_next_state = STATE_RD_IDLE;
         end else begin
-          rd_module_next_state = STATE_rd_xfer;
+          rd_module_next_state = STATE_RD_XFER;
         end
       end
-      STATE_rd_xfer: begin
+      STATE_RD_XFER: begin
         if (update_dr_i) begin
-          rd_module_next_state = STATE_rd_idle;
+          rd_module_next_state = STATE_RD_IDLE;
         end else if (rd_bit_count_max) begin
-          rd_module_next_state = STATE_rd_rdack;
+          rd_module_next_state = STATE_RD_RDACK;
         end else begin
-          rd_module_next_state = STATE_rd_xfer;
+          rd_module_next_state = STATE_RD_XFER;
         end
       end
       default: begin
-        rd_module_next_state = STATE_rd_idle;
+        rd_module_next_state = STATE_RD_IDLE;
       end
     endcase
   end
 
-  always @(*) begin
+  // Compute rd_bit_ct_en, rd_bit_ct_rst from the current inputs.
+  always @(*) begin : p_rd_bit_ct_en
     rd_bit_ct_en     = 1'b0;
     rd_bit_ct_rst    = 1'b0;
     out_word_ct_sel  = 1'b0;
@@ -404,16 +425,16 @@ module peripheral_dbg_pu_or1k_jsp_module #(
     biu_rd_strobe    = 1'b0;
 
     case (rd_module_state)
-      STATE_rd_idle: begin
+      STATE_RD_IDLE: begin
         out_reg_data_sel = 1'b1;
         out_word_ct_sel  = 1'b0;
-        if (rd_module_next_state != STATE_rd_idle) begin
+        if (rd_module_next_state != STATE_RD_IDLE) begin
           out_reg_ld_en  = 1'b1;
           rd_bit_ct_rst  = 1'b1;
           out_word_ct_en = 1'b1;
         end
       end
-      STATE_rd_counts: begin
+      STATE_RD_COUNTS: begin
         if (shift_dr_i) begin
           rd_bit_ct_en     = 1'b1;
           out_reg_shift_en = 1'b1;
@@ -426,7 +447,7 @@ module peripheral_dbg_pu_or1k_jsp_module #(
           end
         end
       end
-      STATE_rd_rdack: begin
+      STATE_RD_RDACK: begin
         if (shift_dr_i) begin
           rd_bit_ct_en     = 1'b1;
           out_reg_shift_en = 1'b1;
@@ -436,7 +457,7 @@ module peripheral_dbg_pu_or1k_jsp_module #(
           end
         end
       end
-      STATE_rd_xfer: begin
+      STATE_RD_XFER: begin
         if (shift_dr_i) begin
           rd_bit_ct_en     = 1'b1;
           out_word_ct_sel  = 1'b1;

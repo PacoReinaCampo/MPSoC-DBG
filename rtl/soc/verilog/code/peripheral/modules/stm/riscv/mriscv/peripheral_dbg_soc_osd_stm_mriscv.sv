@@ -38,37 +38,48 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
-import peripheral_dbg_soc_mriscv_trace_exec_pkg::peripheral_dbg_soc_mriscv_trace_exec;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
+import peripheral_dbg_soc_mriscv_trace_exec_pkg::peripheral_dbg_soc_mriscv_trace_exec_t;
 
+// Capture software trace events.
 module peripheral_dbg_soc_osd_stm_mriscv #(
+  // Maximum packet length in debug flits.
   parameter MAX_PKT_LEN = 12
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit debug_in,
-  output          debug_in_ready,
-  output dii_flit debug_out,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output            debug_in_ready,
+  output dii_flit_t debug_out,
+  input             debug_out_ready,
 
-  input peripheral_dbg_soc_mriscv_trace_exec trace_port
+  // Processor execution trace inputs.
+  input peripheral_dbg_soc_mriscv_trace_exec_t trace_port
 );
 
+  // Size the internal fields for valwidth.
   localparam VALWIDTH = 32;
   localparam REG_ADDR_WIDTH = 5;
 
+  // Qualify the current trace sample.
   logic                      trace_valid;
   logic [              15:0] trace_id;
   logic [VALWIDTH      -1:0] trace_value;
 
+  // Working values for trace_reg_enable through trace_reg_addr.
   logic                      trace_reg_enable;
   logic [REG_ADDR_WIDTH-1:0] trace_reg_addr;
 
-  reg   [              31:0] r3_copy;
+  // Working values for r3_copy.
+  reg [31:0] r3_copy;
 
+  // Connect the stm interface.
   peripheral_dbg_soc_osd_stm #(
     .REG_ADDR_WIDTH(REG_ADDR_WIDTH),
     .VALWIDTH      (VALWIDTH),
@@ -77,7 +88,8 @@ module peripheral_dbg_soc_osd_stm_mriscv #(
     .*
   );
 
-  always @(posedge clk) begin
+  // Update r3_copy on the rising edge of clk.
+  always @(posedge clk) begin : p_r3_copy
     if (trace_port.wben && (trace_port.wbreg == 3)) begin
       r3_copy <= trace_port.wbdata;
     end

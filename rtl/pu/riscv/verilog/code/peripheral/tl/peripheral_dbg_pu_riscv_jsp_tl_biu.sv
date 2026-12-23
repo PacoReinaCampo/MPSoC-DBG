@@ -41,6 +41,7 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Connect the bus to the JTAG serial port.
 module peripheral_dbg_pu_riscv_jsp_tl_biu (
   // Debug interface signals
   input        tck_i,
@@ -53,40 +54,48 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   input        wr_strobe_i,
 
   // TileLink Bus Interface JSP slave signals
-  input tl_clk_i,
-  input tl_rst_i,
-  input [2:0] tl_a_opcode_i,
-  input [2:0] tl_a_param_i,
-  input [1:0] tl_a_size_i,
-  input [3:0] tl_a_source_i,
-  input [2:0] tl_a_address_i,
-  input [0:0] tl_a_mask_i,
-  input [7:0] tl_a_data_i,
-  input tl_a_corrupt_i,
-  input tl_a_valid_i,
-  output tl_a_ready_o,
+  input        tl_clk_i,
+  input        tl_rst_i,
+  input  [2:0] tl_a_opcode_i,
+  input  [2:0] tl_a_param_i,
+  input  [1:0] tl_a_size_i,
+  input  [3:0] tl_a_source_i,
+  input  [2:0] tl_a_address_i,
+  input  [0:0] tl_a_mask_i,
+  input  [7:0] tl_a_data_i,
+  input        tl_a_corrupt_i,
+  input        tl_a_valid_i,
+  output       tl_a_ready_o,
   output [2:0] tl_d_opcode_o,
   output [1:0] tl_d_param_o,
   output [1:0] tl_d_size_o,
   output [3:0] tl_d_source_o,
-  output tl_d_sink_o,
-  output tl_d_denied_o,
+  output       tl_d_sink_o,
+  output       tl_d_denied_o,
   output [7:0] tl_d_data_o,
-  output tl_d_corrupt_o,
-  output tl_d_valid_o,
-  input tl_d_ready_i,
-  output int_o
+  output       tl_d_corrupt_o,
+  output       tl_d_valid_o,
+  input        tl_d_ready_i,
+  output       int_o
 );
 
-  localparam [1:0] RD_IDLE  = 2'b11;
-  localparam [1:0] RD_PUSH  = 2'b10;
-  localparam [1:0] RD_POP   = 2'b01;
-  localparam [1:0] RD_LATCH = 2'b00;
+  // State encodings for the transfer sequencer.
+  localparam [1:0] STATE_RD_IDLE = 2'b11;
+  localparam [1:0] STATE_RD_PUSH = 2'b10;
+  localparam [1:0] STATE_RD_POP = 2'b01;
+  localparam [1:0] STATE_RD_LATCH = 2'b00;
 
-  localparam [1:0] WR_IDLE  = 2'b10;
-  localparam [1:0] WR_PUSH  = 2'b01;
-  localparam [1:0] WR_POP   = 2'b00;
+  // State encodings for the transfer sequencer.
+  localparam [1:0] STATE_WR_IDLE = 2'b10;
+  localparam [1:0] STATE_WR_PUSH = 2'b01;
+  localparam [1:0] STATE_WR_POP = 2'b00;
 
+  // Bus slave bridge
+  localparam [1:0] STATE_TL_IDLE = 2'd0;
+  localparam [1:0] STATE_TL_ACCESS = 2'd1;
+  localparam [1:0] STATE_TL_RESP = 2'd2;
+
+  // Clock and reset connections for the transfer logic.
   logic       bus_clk;
   logic       bus_rst;
   logic       bus_req;
@@ -96,43 +105,51 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   logic [7:0] bus_wdata;
   logic [7:0] bus_rdata;
 
-  reg   [7:0] data_in;
-  reg   [7:0] rdata;
-  reg         wen_tff;
-  reg         ren_tff;
+  // Buffer input data and transfer strobes.
+  reg [7:0] data_in;
+  reg [7:0] rdata;
+  reg       wen_tff;
+  reg       ren_tff;
 
-  wire        fifo_ack;
-  wire  [3:0] wr_bytes_free;
-  wire  [3:0] rd_bytes_avail;
-  wire  [3:0] wr_bytes_avail;
-  wire        rd_bytes_avail_not_zero;
-  wire        ren_sff_out;
-  wire  [7:0] rd_fifo_data_out;
-  wire  [7:0] data_to_extbus;
-  wire  [7:0] data_from_extbus;
-  wire        wr_fifo_not_empty;
-  wire        rx_fifo_rst;
-  wire        tx_fifo_rst;
+  // A high push control writes a byte. A low level removes the oldest byte when enabled.
+  wire       fifo_ack;
+  wire [3:0] wr_bytes_free;
+  wire [3:0] rd_bytes_avail;
+  wire [3:0] wr_bytes_avail;
+  wire       rd_bytes_avail_not_zero;
+  wire       ren_sff_out;
+  wire [7:0] rd_fifo_data_out;
+  wire [7:0] data_to_extbus;
+  wire [7:0] data_from_extbus;
+  wire       wr_fifo_not_empty;
+  wire       rx_fifo_rst;
+  wire       tx_fifo_rst;
 
-  reg         wda_rst;
-  reg         wpp;
-  reg         w_fifo_en;
-  reg         ren_rst;
-  reg         rdata_en;
-  reg         rpp;
-  reg         r_fifo_en;
-  reg         r_bus_ack;
-  reg         w_bus_ack;
+  // Control serial FIFO transfers and issue bus acknowledgments.
+  reg wda_rst;
+  reg wpp;
+  reg w_fifo_en;
+  reg ren_rst;
+  reg rdata_en;
+  reg rpp;
+  reg r_fifo_en;
+  reg r_bus_ack;
+  reg w_bus_ack;
 
-  wire        wdata_avail;
-  wire        fifo_rd;
-  wire        fifo_wr;
-  wire        pop;
-  wire        rcz;
+  // Track queued write data and the remaining receive count.
+  wire wdata_avail;
+  wire fifo_rd;
+  wire fifo_wr;
+  wire pop;
+  wire rcz;
 
-  logic [1:0] rd_fsm_state, next_rd_fsm_state;
-  logic [1:0] wr_fsm_state, next_wr_fsm_state;
+  // Current state and decoded transition.
+  logic [1:0] rd_fsm_state;
+  logic [1:0] next_rd_fsm_state;
+  logic [1:0] wr_fsm_state;
+  logic [1:0] next_wr_fsm_state;
 
+  // UART control, status and scratch registers.
   logic [3:0] ier;
   logic [7:0] iir;
   logic [7:0] lcr;
@@ -141,17 +158,18 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   logic [7:0] msr;
   logic [7:0] scr;
 
-  reg         reg_ack;
-  wire        rd_fifo_not_full;
-  wire        rd_fifo_becoming_empty;
-  reg         thr_int_arm;
-  wire        iir_read;
+  // Acknowledge the register request.
+  reg  reg_ack;
+  // Indicate available room and pending empty status in the receive FIFO.
+  wire rd_fifo_not_full;
+  wire rd_fifo_becoming_empty;
+  // Arm the transmit holding register interrupt.
+  reg  thr_int_arm;
+  // Identify a read of the interrupt identification register.
+  wire iir_read;
 
-  // Bus slave bridge
-  localparam [1:0] TL_IDLE   = 2'd0;
-  localparam [1:0] TL_ACCESS = 2'd1;
-  localparam [1:0] TL_RESP   = 2'd2;
 
+  // Latch the request address and associated transfer fields.
   logic [1:0] tl_s_state;
   logic       tl_is_wr;
   logic [1:0] tl_size_reg;
@@ -163,9 +181,10 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   assign bus_clk = tl_clk_i;
   assign bus_rst = tl_rst_i;
 
-  always @(posedge bus_clk or posedge bus_rst) begin
+  // Update tl_s_state, tl_is_wr on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_tl_s_state
     if (bus_rst) begin
-      tl_s_state   <= TL_IDLE;
+      tl_s_state   <= STATE_TL_IDLE;
       tl_is_wr     <= 1'b0;
       tl_size_reg  <= 2'd0;
       tl_src_reg   <= 4'h0;
@@ -174,37 +193,37 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
       tl_rdata_reg <= 8'h0;
     end else begin
       case (tl_s_state)
-        TL_IDLE: begin
+        STATE_TL_IDLE: begin
           if (tl_a_valid_i) begin
             tl_is_wr     <= (tl_a_opcode_i == 3'd0) || (tl_a_opcode_i == 3'd1);
             tl_size_reg  <= tl_a_size_i;
             tl_src_reg   <= tl_a_source_i;
             tl_addr_reg  <= tl_a_address_i;
             tl_wdata_reg <= tl_a_data_i;
-            tl_s_state   <= TL_ACCESS;
+            tl_s_state   <= STATE_TL_ACCESS;
           end
         end
-        TL_ACCESS: begin
+        STATE_TL_ACCESS: begin
           if (fifo_ack || reg_ack) begin
             tl_rdata_reg <= bus_rdata;
-            tl_s_state   <= TL_RESP;
+            tl_s_state   <= STATE_TL_RESP;
           end
         end
-        TL_RESP: begin
-          if (tl_d_ready_i) tl_s_state <= TL_IDLE;
+        STATE_TL_RESP: begin
+          if (tl_d_ready_i) tl_s_state <= STATE_TL_IDLE;
         end
-        default: tl_s_state <= TL_IDLE;
+        default: tl_s_state <= STATE_TL_IDLE;
       endcase
     end
   end
 
-  assign bus_req        = (tl_s_state == TL_ACCESS);
-  assign bus_access     = bus_req;
-  assign bus_we         = tl_is_wr;
-  assign bus_addr       = tl_addr_reg;
-  assign bus_wdata      = tl_wdata_reg;
+  assign bus_req    = (tl_s_state == STATE_TL_ACCESS);
+  assign bus_access = bus_req;
+  assign bus_we     = tl_is_wr;
+  assign bus_addr   = tl_addr_reg;
+  assign bus_wdata  = tl_wdata_reg;
 
-  assign tl_a_ready_o   = (tl_s_state == TL_IDLE);
+  assign tl_a_ready_o   = (tl_s_state == STATE_TL_IDLE);
   assign tl_d_opcode_o  = tl_is_wr ? 3'd0 : 3'd1;
   assign tl_d_param_o   = 2'b00;
   assign tl_d_size_o    = tl_size_reg;
@@ -213,13 +232,14 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   assign tl_d_denied_o  = 1'b0;
   assign tl_d_data_o    = tl_rdata_reg;
   assign tl_d_corrupt_o = 1'b0;
-  assign tl_d_valid_o   = (tl_s_state == TL_RESP);
+  assign tl_d_valid_o   = (tl_s_state == STATE_TL_RESP);
 
 
   // TCK clock domain
   assign data_o = rdata;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update wen_tff, ren_tff on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_wen_tff
     if (rst_i) begin
       wen_tff <= 1'b0;
       ren_tff <= 1'b0;
@@ -242,7 +262,8 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   assign fifo_ack                = r_bus_ack | w_bus_ack;
   assign wr_fifo_not_empty       = |wr_bytes_avail;
 
-  always @(posedge bus_clk or posedge bus_rst) begin
+  // Update rdata on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_rdata
     if (bus_rst) begin
       rdata <= 8'h0;
     end else if (rdata_en) begin
@@ -250,124 +271,136 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
     end
   end
 
-  peripheral_dbg_pu_riscv_syncflop wen_sff (
-    .RESET    (rst_i),
-    .DEST_CLK (bus_clk),
-    .D_SET    (1'b0),
-    .D_RST    (wda_rst),
-    .TOGGLE_IN(wen_tff),
-    .D_OUT    (wdata_avail)
+  // Connect the write-enable synchronizer interface.
+  peripheral_dbg_pu_riscv_syncflop u_wen_sff (
+    .reset    (rst_i),
+    .dest_clk (bus_clk),
+    .d_set    (1'b0),
+    .d_rst    (wda_rst),
+    .toggle_in(wen_tff),
+    .d_out    (wdata_avail)
   );
 
-  peripheral_dbg_pu_riscv_syncflop ren_sff (
-    .RESET    (rst_i),
-    .DEST_CLK (bus_clk),
-    .D_SET    (1'b0),
-    .D_RST    (ren_rst),
-    .TOGGLE_IN(ren_tff),
-    .D_OUT    (ren_sff_out)
+  // Connect the read-enable synchronizer interface.
+  peripheral_dbg_pu_riscv_syncflop u_ren_sff (
+    .reset    (rst_i),
+    .dest_clk (bus_clk),
+    .d_set    (1'b0),
+    .d_rst    (ren_rst),
+    .toggle_in(ren_tff),
+    .d_out    (ren_sff_out)
   );
 
-  peripheral_dbg_pu_riscv_syncreg freespace_syncreg (
-    .RST     (rst_i),
-    .CLKA    (bus_clk),
-    .CLKB    (tck_i),
-    .DATA_IN (wr_bytes_free),
-    .DATA_OUT(bytes_free_o)
+  // Connect the free-space counter synchronizer interface.
+  peripheral_dbg_pu_riscv_syncreg u_freespace_syncreg (
+    .rst     (rst_i),
+    .clk_a   (bus_clk),
+    .clk_b   (tck_i),
+    .data_in (wr_bytes_free),
+    .data_out(bytes_free_o)
   );
 
-  peripheral_dbg_pu_riscv_syncreg bytesavail_syncreg (
-    .RST     (rst_i),
-    .CLKA    (bus_clk),
-    .CLKB    (tck_i),
-    .DATA_IN (rd_bytes_avail),
-    .DATA_OUT(bytes_available_o)
+  // Connect the byte-count synchronizer interface.
+  peripheral_dbg_pu_riscv_syncreg u_bytesavail_syncreg (
+    .rst     (rst_i),
+    .clk_a   (bus_clk),
+    .clk_b   (tck_i),
+    .data_in (rd_bytes_avail),
+    .data_out(bytes_available_o)
   );
 
-  peripheral_dbg_pu_riscv_bytefifo wr_fifo (
-    .RST        (rst_i | rx_fifo_rst),
-    .CLK        (bus_clk),
-    .DATA_IN    (data_in),
-    .DATA_OUT   (data_to_extbus),
-    .PUSH_POPn  (wpp),
-    .EN         (w_fifo_en),
-    .BYTES_AVAIL(wr_bytes_avail),
-    .BYTES_FREE (wr_bytes_free)
+  // Connect the write FIFO interface.
+  peripheral_dbg_pu_riscv_bytefifo u_wr_fifo (
+    .rst        (rst_i | rx_fifo_rst),
+    .clk        (bus_clk),
+    .data_in    (data_in),
+    .data_out   (data_to_extbus),
+    .push_pop_n (wpp),
+    .en         (w_fifo_en),
+    .bytes_avail(wr_bytes_avail),
+    .bytes_free (wr_bytes_free)
   );
 
-  peripheral_dbg_pu_riscv_bytefifo rd_fifo (
-    .RST        (rst_i | tx_fifo_rst),
-    .CLK        (bus_clk),
-    .DATA_IN    (data_from_extbus),
-    .DATA_OUT   (rd_fifo_data_out),
-    .PUSH_POPn  (rpp),
-    .EN         (r_fifo_en),
-    .BYTES_AVAIL(rd_bytes_avail),
-    .BYTES_FREE ()
+  // Connect the read FIFO interface.
+  peripheral_dbg_pu_riscv_bytefifo u_rd_fifo (
+    .rst        (rst_i | tx_fifo_rst),
+    .clk        (bus_clk),
+    .data_in    (data_from_extbus),
+    .data_out   (rd_fifo_data_out),
+    .push_pop_n (rpp),
+    .en         (r_fifo_en),
+    .bytes_avail(rd_bytes_avail),
+    .bytes_free ()
   );
 
-  always @(posedge bus_clk or posedge bus_rst) begin
-    if (bus_rst) rd_fsm_state <= RD_IDLE;
-    else         rd_fsm_state <= next_rd_fsm_state;
+  // Update rd FSM state on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_rd_fsm_state
+    if (bus_rst) rd_fsm_state <= STATE_RD_IDLE;
+    else rd_fsm_state <= next_rd_fsm_state;
   end
 
-  always @(*) begin
+  // Compute STATE_RD_IDLE, STATE_RD_PUSH from the current inputs.
+  always @(*) begin : p_next_rd_fsm_state
     case (rd_fsm_state)
-      RD_IDLE:  next_rd_fsm_state = fifo_wr ? RD_PUSH : (pop ? RD_POP : RD_IDLE);
-      RD_PUSH:  next_rd_fsm_state = rcz ? RD_LATCH : (pop ? RD_POP : RD_IDLE);
-      RD_POP:   next_rd_fsm_state = RD_LATCH;
-      RD_LATCH: next_rd_fsm_state = fifo_wr ? RD_PUSH : (pop ? RD_POP : RD_IDLE);
-      default:  next_rd_fsm_state = RD_IDLE;
+      STATE_RD_IDLE:  next_rd_fsm_state = fifo_wr ? STATE_RD_PUSH : (pop ? STATE_RD_POP : STATE_RD_IDLE);
+      STATE_RD_PUSH:  next_rd_fsm_state = rcz ? STATE_RD_LATCH : (pop ? STATE_RD_POP : STATE_RD_IDLE);
+      STATE_RD_POP:   next_rd_fsm_state = STATE_RD_LATCH;
+      STATE_RD_LATCH: next_rd_fsm_state = fifo_wr ? STATE_RD_PUSH : (pop ? STATE_RD_POP : STATE_RD_IDLE);
+      default:        next_rd_fsm_state = STATE_RD_IDLE;
     endcase
   end
 
-  always @(*) begin
+  // Compute ren_rst, rpp from the current inputs.
+  always @(*) begin : p_ren_rst
     ren_rst   = 1'b0;
     rpp       = 1'b0;
     r_fifo_en = 1'b0;
     rdata_en  = 1'b0;
     r_bus_ack = 1'b0;
     case (rd_fsm_state)
-      RD_PUSH: begin
+      STATE_RD_PUSH: begin
         rpp       = 1'b1;
         r_fifo_en = 1'b1;
         r_bus_ack = 1'b1;
       end
-      RD_POP: begin
+      STATE_RD_POP: begin
         ren_rst   = 1'b1;
         r_fifo_en = 1'b1;
       end
-      RD_LATCH: rdata_en = 1'b1;
-      default: ;
+      STATE_RD_LATCH: rdata_en = 1'b1;
+      default:        ;
     endcase
   end
 
-  always @(posedge bus_clk or posedge bus_rst) begin
-    if (bus_rst) wr_fsm_state <= WR_IDLE;
-    else         wr_fsm_state <= next_wr_fsm_state;
+  // Update wr FSM state on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_wr_fsm_state
+    if (bus_rst) wr_fsm_state <= STATE_WR_IDLE;
+    else wr_fsm_state <= next_wr_fsm_state;
   end
 
-  always @(*) begin
+  // Compute STATE_WR_IDLE, STATE_WR_PUSH from the current inputs.
+  always @(*) begin : p_next_wr_fsm_state
     case (wr_fsm_state)
-      WR_IDLE: next_wr_fsm_state = fifo_rd ? WR_POP : (wdata_avail ? WR_PUSH : WR_IDLE);
-      WR_PUSH: next_wr_fsm_state = fifo_rd ? WR_POP : WR_IDLE;
-      WR_POP:  next_wr_fsm_state = wdata_avail ? WR_PUSH : WR_IDLE;
-      default: next_wr_fsm_state = WR_IDLE;
+      STATE_WR_IDLE: next_wr_fsm_state = fifo_rd ? STATE_WR_POP : (wdata_avail ? STATE_WR_PUSH : STATE_WR_IDLE);
+      STATE_WR_PUSH: next_wr_fsm_state = fifo_rd ? STATE_WR_POP : STATE_WR_IDLE;
+      STATE_WR_POP:  next_wr_fsm_state = wdata_avail ? STATE_WR_PUSH : STATE_WR_IDLE;
+      default:       next_wr_fsm_state = STATE_WR_IDLE;
     endcase
   end
 
-  always @(*) begin
+  // Compute wda_rst, wpp from the current inputs.
+  always @(*) begin : p_wda_rst
     wda_rst   = 1'b0;
     wpp       = 1'b0;
     w_fifo_en = 1'b0;
     w_bus_ack = 1'b0;
     case (wr_fsm_state)
-      WR_PUSH: begin
+      STATE_WR_PUSH: begin
         wda_rst   = 1'b1;
         wpp       = 1'b1;
         w_fifo_en = 1'b1;
       end
-      WR_POP: begin
+      STATE_WR_POP: begin
         w_bus_ack = 1'b1;
         w_fifo_en = 1'b1;
       end
@@ -380,27 +413,29 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   assign rd_fifo_not_full = !(rd_bytes_avail == 4'h8);
   assign lsr              = {1'b0, rd_fifo_not_full, rd_fifo_not_full, 4'h0, wr_fifo_not_empty};
 
-  always @(posedge bus_clk or posedge bus_rst) begin
+  // Update ier, lcr on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_ier
     if (bus_rst) begin
       ier <= 4'h0;
       lcr <= 8'h0;
       scr <= 8'h0;
     end else if (bus_access & bus_we) begin
       case (bus_addr)
-        3'b001: if (!lcr[7]) ier <= bus_wdata[3:0];
-        3'b011: lcr <= bus_wdata;
-        3'b111: scr <= bus_wdata;
+        3'b001:  if (!lcr[7]) ier <= bus_wdata[3:0];
+        3'b011:  lcr <= bus_wdata;
+        3'b111:  scr <= bus_wdata;
         default: ;
       endcase
     end
   end
 
   assign fifo_rd = bus_req & ~bus_we & (bus_addr == 3'b000) & ~lcr[7];
-  assign fifo_wr = bus_req &  bus_we & (bus_addr == 3'b000) & ~lcr[7];
+  assign fifo_wr = bus_req & bus_we & (bus_addr == 3'b000) & ~lcr[7];
 
-  always @(posedge bus_clk or posedge bus_rst) begin
+  // Update reg ack on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_reg_ack
     if (bus_rst) reg_ack <= 1'b0;
-    else         reg_ack <= bus_req & (lcr[7] | (bus_addr != 3'b000));
+    else reg_ack <= bus_req & (lcr[7] | (bus_addr != 3'b000));
   end
 
   assign rx_fifo_rst            = bus_access & bus_we & (bus_addr == 3'b010) & bus_wdata[1];
@@ -408,7 +443,8 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
   assign rd_fifo_becoming_empty = r_fifo_en & (~rpp) & (rd_bytes_avail == 4'h1);
   assign iir_read               = bus_access & ~bus_we & (bus_addr == 3'b010);
 
-  always @(posedge bus_clk or posedge bus_rst) begin
+  // Update thr_int_arm on the rising edge of bus_clk.
+  always @(posedge bus_clk or posedge bus_rst) begin : p_thr_int_arm
     if (bus_rst) begin
       thr_int_arm <= 1'b0;
     end else if (fifo_wr || rd_fifo_becoming_empty) begin
@@ -418,13 +454,15 @@ module peripheral_dbg_pu_riscv_jsp_tl_biu (
     end
   end
 
-  always @(*) begin
-    if (wr_fifo_not_empty)               iir = 8'b0000_0100;
+  // Evaluate the iir logic.
+  always @(*) begin : p_iir
+    if (wr_fifo_not_empty) iir = 8'b0000_0100;
     else if (thr_int_arm && rd_fifo_not_full) iir = 8'b0000_0010;
-    else                                 iir = 8'b0000_0001;
+    else iir = 8'b0000_0001;
   end
 
-  always @(*) begin
+  // Select the UART register addressed by the bus.
+  always @(*) begin : p_bus_rdata
     case (bus_addr)
       3'b000:  bus_rdata = data_to_extbus;
       3'b001:  bus_rdata = {4'h0, ier};

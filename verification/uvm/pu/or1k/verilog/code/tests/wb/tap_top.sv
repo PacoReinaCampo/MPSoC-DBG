@@ -40,6 +40,7 @@
 //   Igor Mohor <igorm@opencores.org>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Route serial debug data through the TAP instruction and data paths.
 module tap_top #(
   // 0001             version
   // 0100100101010001 part number (IQ)
@@ -54,7 +55,7 @@ module tap_top #(
   input      trst_pad_i,  // JTAG test reset pad
   input      tdi_pad_i,   // JTAG test data input pad
   output reg tdo_pad_o,   // JTAG test data output pad
-  output reg tdo_padoe_o, // Output enable for JTAG test data output pad 
+  output reg tdo_padoe_o, // Output enable for JTAG test data output pad
 
   // TAP states
   output shift_dr_o,
@@ -81,72 +82,80 @@ module tap_top #(
   // Constants
   //////////////////////////////////////////////////////////////////////////////
 
-  // Internal constants
-  localparam EXTEST = 4'b0000;
-  localparam SAMPLE_PRELOAD = 4'b0001;
-  localparam IDCODE = 4'b0010;
-  localparam DEBUG = 4'b1000;
-  localparam MBIST = 4'b1001;
-  localparam BYPASS = 4'b1111;
+  // TAP instruction opcodes.
+  localparam OPCODE_EXTEST = 4'b0000;
+  localparam OPCODE_SAMPLE_PRELOAD = 4'b0001;
+  localparam OPCODE_IDCODE = 4'b0010;
+  localparam OPCODE_DEBUG = 4'b1000;
+  localparam OPCODE_MBIST = 4'b1001;
+  localparam OPCODE_BYPASS = 4'b1111;
 
   //////////////////////////////////////////////////////////////////////////////
   // Variables
   //////////////////////////////////////////////////////////////////////////////
 
-  // Registers
-  reg test_logic_reset;
-  reg run_test_idle;
-  reg select_dr_scan;
-  reg capture_dr;
-  reg shift_dr;
-  reg exit1_dr;
-  reg pause_dr;
-  reg exit2_dr;
-  reg update_dr;
-  reg select_ir_scan;
-  reg capture_ir;
-  reg shift_ir, shift_ir_neg;
-  reg exit1_ir;
-  reg pause_ir;
-  reg exit2_ir;
-  reg update_ir;
-  reg extest_select;
-  reg sample_preload_select;
-  reg idcode_select;
-  reg mbist_select;
-  reg debug_select;
-  reg bypass_select;
-  reg tms_q1, tms_q2, tms_q3, tms_q4;
-  wire                 tms_reset;
+  // TAP state, instruction selects and TMS reset history.
+  reg  test_logic_reset;
+  reg  run_test_idle;
+  reg  select_dr_scan;
+  reg  capture_dr;
+  reg  shift_dr;
+  reg  exit1_dr;
+  reg  pause_dr;
+  reg  exit2_dr;
+  reg  update_dr;
+  reg  select_ir_scan;
+  reg  capture_ir;
+  reg  shift_ir;
+  reg  shift_ir_neg;
+  reg  exit1_ir;
+  reg  pause_ir;
+  reg  exit2_ir;
+  reg  update_ir;
+  reg  extest_select;
+  reg  sample_preload_select;
+  reg  idcode_select;
+  reg  mbist_select;
+  reg  debug_select;
+  reg  bypass_select;
+  reg  tms_q1;
+  reg  tms_q2;
+  reg  tms_q3;
+  reg  tms_q4;
+  // Detect consecutive high TMS samples.
+  wire tms_reset;
 
   // Instruction register
-  reg  [IR_LENGTH-1:0] jtag_ir;
-  reg  [IR_LENGTH-1:0] latched_jtag_ir;
-  reg  [IR_LENGTH-1:0] latched_jtag_ir_neg;
-  reg                  instruction_tdo;
+  reg [IR_LENGTH-1:0] jtag_ir;
+  reg [IR_LENGTH-1:0] latched_jtag_ir;
+  reg [IR_LENGTH-1:0] latched_jtag_ir_neg;
+  reg                 instruction_tdo;
 
-  reg  [         31:0] idcode_reg;
-  reg                  idcode_tdo;
+  // Device identification shift register and serial output.
+  reg [31:0] idcode_reg;
+  reg        idcode_tdo;
 
-  reg                  bypassed_tdo;
-  reg                  bypass_reg;
+  // Single-bit bypass path and its falling-edge sample.
+  reg bypassed_tdo;
+  reg bypass_reg;
 
   //////////////////////////////////////////////////////////////////////////////
   // Body
   //////////////////////////////////////////////////////////////////////////////
 
-  assign tdo_o                   = tdi_pad_i;
-  assign shift_dr_o              = shift_dr;
-  assign pause_dr_o              = pause_dr;
-  assign update_dr_o             = update_dr;
-  assign capture_dr_o            = capture_dr;
+  assign tdo_o        = tdi_pad_i;
+  assign shift_dr_o   = shift_dr;
+  assign pause_dr_o   = pause_dr;
+  assign update_dr_o  = update_dr;
+  assign capture_dr_o = capture_dr;
 
   assign extest_select_o         = extest_select;
   assign sample_preload_select_o = sample_preload_select;
   assign mbist_select_o          = mbist_select;
   assign debug_select_o          = debug_select;
 
-  always @(posedge tck_pad_i) begin
+  // Retain the four preceding TMS samples for the five-cycle reset detector.
+  always @(posedge tck_pad_i) begin : p_tms_history
     tms_q1 <= tms_pad_i;
     tms_q2 <= tms_q1;
     tms_q3 <= tms_q2;
@@ -158,7 +167,7 @@ module tap_top #(
   // TAP State Machine: Fully JTAG compliant
 
   // test_logic_reset state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_test_logic_reset
     if (trst_pad_i) begin
       test_logic_reset <= 1'b1;
     end else if (tms_reset) begin
@@ -173,7 +182,7 @@ module tap_top #(
   end
 
   // run_test_idle state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_run_test_idle
     if (trst_pad_i) begin
       run_test_idle <= 1'b0;
     end else if (tms_reset) begin
@@ -188,7 +197,7 @@ module tap_top #(
   end
 
   // select_dr_scan state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_select_dr_scan
     if (trst_pad_i) begin
       select_dr_scan <= 1'b0;
     end else if (tms_reset) begin
@@ -203,7 +212,7 @@ module tap_top #(
   end
 
   // capture_dr state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_capture_dr
     if (trst_pad_i) begin
       capture_dr <= 1'b0;
     end else if (tms_reset) begin
@@ -218,7 +227,7 @@ module tap_top #(
   end
 
   // shift_dr state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_shift_dr
     if (trst_pad_i) begin
       shift_dr <= 1'b0;
     end else if (tms_reset) begin
@@ -233,7 +242,7 @@ module tap_top #(
   end
 
   // exit1_dr state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_exit1_dr
     if (trst_pad_i) begin
       exit1_dr <= 1'b0;
     end else if (tms_reset) begin
@@ -248,7 +257,7 @@ module tap_top #(
   end
 
   // pause_dr state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_pause_dr
     if (trst_pad_i) begin
       pause_dr <= 1'b0;
     end else if (tms_reset) begin
@@ -263,7 +272,7 @@ module tap_top #(
   end
 
   // exit2_dr state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_exit2_dr
     if (trst_pad_i) begin
       exit2_dr <= 1'b0;
     end else if (tms_reset) begin
@@ -278,7 +287,7 @@ module tap_top #(
   end
 
   // update_dr state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_update_dr
     if (trst_pad_i) begin
       update_dr <= 1'b0;
     end else if (tms_reset) begin
@@ -291,7 +300,7 @@ module tap_top #(
   end
 
   // select_ir_scan state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_select_ir_scan
     if (trst_pad_i) begin
       select_ir_scan <= 1'b0;
     end else if (tms_reset) begin
@@ -306,7 +315,7 @@ module tap_top #(
   end
 
   // capture_ir state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_capture_ir
     if (trst_pad_i) begin
       capture_ir <= 1'b0;
     end else if (tms_reset) begin
@@ -321,7 +330,7 @@ module tap_top #(
   end
 
   // shift_ir state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_shift_ir
     if (trst_pad_i) begin
       shift_ir <= 1'b0;
     end else if (tms_reset) begin
@@ -336,7 +345,7 @@ module tap_top #(
   end
 
   // exit1_ir state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_exit1_ir
     if (trst_pad_i) begin
       exit1_ir <= 1'b0;
     end else if (tms_reset) begin
@@ -351,7 +360,7 @@ module tap_top #(
   end
 
   // pause_ir state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_pause_ir
     if (trst_pad_i) begin
       pause_ir <= 1'b0;
     end else if (tms_reset) begin
@@ -366,7 +375,7 @@ module tap_top #(
   end
 
   // exit2_ir state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_exit2_ir
     if (trst_pad_i) begin
       exit2_ir <= 1'b0;
     end else if (tms_reset) begin
@@ -381,7 +390,7 @@ module tap_top #(
   end
 
   // update_ir state
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_update_ir
     if (trst_pad_i) begin
       update_ir <= 1'b0;
     end else if (tms_reset) begin
@@ -399,7 +408,8 @@ module tap_top #(
 
   // jtag_ir:  JTAG Instruction Register
 
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  // Capture the fixed pattern or shift the next instruction bit.
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_instruction_shift
     if (trst_pad_i) begin
       jtag_ir[IR_LENGTH-1:0] <= {IR_LENGTH{1'b0}};
     end else if (capture_ir) begin
@@ -409,7 +419,8 @@ module tap_top #(
     end
   end
 
-  always @(negedge tck_pad_i) begin
+  // Present the least significant instruction bit on the falling edge.
+  always @(negedge tck_pad_i) begin : p_instruction_tdo
     instruction_tdo <= jtag_ir[0];
   end
 
@@ -417,7 +428,8 @@ module tap_top #(
 
   // idcode logic
 
-  always @(posedge tck_pad_i) begin
+  // Reload the device ID when the IDCODE data path is not shifting.
+  always @(posedge tck_pad_i) begin : p_idcode_shift
     if (idcode_select & shift_dr) begin
       idcode_reg <= {tdi_pad_i, idcode_reg[31:1]};
     end else begin
@@ -425,7 +437,8 @@ module tap_top #(
     end
   end
 
-  always @(negedge tck_pad_i) begin
+  // Sample the outgoing ID bit on the falling edge.
+  always @(negedge tck_pad_i) begin : p_idcode_tdo
     idcode_tdo <= idcode_reg[0];
   end
 
@@ -433,7 +446,8 @@ module tap_top #(
 
   // Bypass logic
 
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  // Capture serial input in the one-bit bypass register.
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_bypass_shift
     if (trst_pad_i) begin
       bypass_reg <= 1'b0;
     end else if (shift_dr) begin
@@ -441,7 +455,8 @@ module tap_top #(
     end
   end
 
-  always @(negedge tck_pad_i) begin
+  // Hold bypass data stable across the rising edge.
+  always @(negedge tck_pad_i) begin : p_bypass_tdo
     bypassed_tdo <= bypass_reg;
   end
 
@@ -449,12 +464,12 @@ module tap_top #(
 
   // Activating Instructions
 
-  // Updating jtag_ir (Instruction Register)
-  always @(posedge tck_pad_i or posedge trst_pad_i) begin
+  // Select IDCODE on reset and latch the scanned instruction on Update-IR.
+  always @(posedge tck_pad_i or posedge trst_pad_i) begin : p_instruction_update
     if (trst_pad_i) begin
-      latched_jtag_ir <= IDCODE;  // IDCODE selected after reset
+      latched_jtag_ir <= OPCODE_IDCODE;  // IDCODE selected after reset
     end else if (tms_reset) begin
-      latched_jtag_ir <= IDCODE;  // IDCODE selected after reset
+      latched_jtag_ir <= OPCODE_IDCODE;  // IDCODE selected after reset
     end else if (update_ir) begin
       latched_jtag_ir <= jtag_ir;
     end
@@ -462,8 +477,8 @@ module tap_top #(
 
   // End: Activating Instructions
 
-  // Updating jtag_ir (Instruction Register)
-  always @(latched_jtag_ir) begin
+  // Decode the active instruction, defaulting to the bypass path.
+  always @(latched_jtag_ir) begin : p_instruction_decode
     extest_select         = 1'b0;
     sample_preload_select = 1'b0;
     idcode_select         = 1'b0;
@@ -472,39 +487,43 @@ module tap_top #(
     bypass_select         = 1'b0;
 
     case (latched_jtag_ir)
-      EXTEST:         extest_select = 1'b1;  // External test
-      SAMPLE_PRELOAD: sample_preload_select = 1'b1;  // Sample preload
-      IDCODE:         idcode_select = 1'b1;  // ID Code
-      MBIST:          mbist_select = 1'b1;  // Mbist test
-      DEBUG:          debug_select = 1'b1;  // Debug
-      BYPASS:         bypass_select = 1'b1;  // BYPASS
-      default:        bypass_select = 1'b1;  // BYPASS
+      OPCODE_EXTEST:         extest_select = 1'b1;  // External test
+      OPCODE_SAMPLE_PRELOAD: sample_preload_select = 1'b1;  // Sample preload
+      OPCODE_IDCODE:         idcode_select = 1'b1;  // ID Code
+      OPCODE_MBIST:          mbist_select = 1'b1;  // Mbist test
+      OPCODE_DEBUG:          debug_select = 1'b1;  // Debug
+      OPCODE_BYPASS:         bypass_select = 1'b1;  // BYPASS
+      default:               bypass_select = 1'b1;  // BYPASS
     endcase
   end
 
   // Multiplexing TDO data
-  always @(shift_ir_neg or exit1_ir or instruction_tdo or latched_jtag_ir_neg or idcode_tdo or debug_tdi_i or bs_chain_tdi_i or mbist_tdi_i or bypassed_tdo) begin
+  // Select the serial response from the instruction or data path.
+  always @(shift_ir_neg or exit1_ir or instruction_tdo or latched_jtag_ir_neg or idcode_tdo or debug_tdi_i or
+           bs_chain_tdi_i or mbist_tdi_i or bypassed_tdo) begin : p_tdo_mux
     if (shift_ir_neg) begin
       tdo_pad_o = instruction_tdo;
     end else begin
       case (latched_jtag_ir_neg)  // synthesis parallel_case
-        IDCODE:         tdo_pad_o = idcode_tdo;  // Reading ID code
-        DEBUG:          tdo_pad_o = debug_tdi_i;  // Debug
-        SAMPLE_PRELOAD: tdo_pad_o = bs_chain_tdi_i;  // Sampling/Preloading
-        EXTEST:         tdo_pad_o = bs_chain_tdi_i;  // External test
-        MBIST:          tdo_pad_o = mbist_tdi_i;  // Mbist test
-        default:        tdo_pad_o = bypassed_tdo;  // BYPASS instruction
+        OPCODE_IDCODE:         tdo_pad_o = idcode_tdo;  // Reading ID code
+        OPCODE_DEBUG:          tdo_pad_o = debug_tdi_i;  // Debug
+        OPCODE_SAMPLE_PRELOAD: tdo_pad_o = bs_chain_tdi_i;  // Sampling/Preloading
+        OPCODE_EXTEST:         tdo_pad_o = bs_chain_tdi_i;  // External test
+        OPCODE_MBIST:          tdo_pad_o = mbist_tdi_i;  // Mbist test
+        default:               tdo_pad_o = bypassed_tdo;  // BYPASS instruction
       endcase
     end
   end
 
   // Tristate control for tdo_pad_o pin
-  always @(negedge tck_pad_i) begin
+  // Drive the output during scans and during debug pause.
+  always @(negedge tck_pad_i) begin : p_tdo_enable
     tdo_padoe_o <= shift_ir | shift_dr | (pause_dr & debug_select);
   end
 
-  // End: Multiplexing TDO data 
-  always @(negedge tck_pad_i) begin
+  // End: Multiplexing TDO data
+  // Retain scan selection on the falling edge for the TDO multiplexer.
+  always @(negedge tck_pad_i) begin : p_falling_edge_select
     shift_ir_neg        <= shift_ir;
     latched_jtag_ir_neg <= latched_jtag_ir;
   end

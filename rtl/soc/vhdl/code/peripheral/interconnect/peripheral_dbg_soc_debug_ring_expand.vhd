@@ -39,73 +39,85 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_pkg.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_pkg.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Route debug packets through the ring.
 
 entity peripheral_dbg_soc_debug_ring_expand is
   generic (
+    -- Number of local debug ports and routing parameters.
     PORTS       : integer := 1;
     BUFFER_SIZE : integer := 4
   );
   port (
-    clk            : in  std_logic;
-    rst            : in  std_logic;
-    id_map         : in  slv16_vector(PORTS-1 downto 0);
-    dii_in         : in  dii_flit_vector(PORTS-1 downto 0);
-    dii_in_ready   : out std_logic_vector(PORTS-1 downto 0);
-    dii_out        : out dii_flit_vector(PORTS-1 downto 0);
-    dii_out_ready  : in  std_logic_vector(PORTS-1 downto 0);
-    ext_in         : in  dii_flit_vector(1 downto 0);
-    ext_in_ready   : out std_logic_vector(1 downto 0);
-    ext_out        : out dii_flit_vector(1 downto 0);
-    ext_out_ready  : in  std_logic_vector(1 downto 0)
+    -- Clock and reset connections for the transfer logic.
+    clk           : in    std_logic;
+    rst           : in    std_logic;
+    id_map        : in    slv16_vector_t(PORTS - 1 downto 0);
+    dii_in        : in    dii_flit_vector_t(PORTS - 1 downto 0);
+    dii_in_ready  : out   std_logic_vector(PORTS - 1 downto 0);
+    dii_out       : out   dii_flit_vector_t(PORTS - 1 downto 0);
+    dii_out_ready : in    std_logic_vector(PORTS - 1 downto 0);
+    ext_in        : in    dii_flit_vector_t(1 downto 0);
+    ext_in_ready  : out   std_logic_vector(1 downto 0);
+    ext_out       : out   dii_flit_vector_t(1 downto 0);
+    ext_out_ready : in    std_logic_vector(1 downto 0)
   );
 end entity peripheral_dbg_soc_debug_ring_expand;
+
+-- Implement the soc debug ring expand datapath and control.
 
 architecture rtl of peripheral_dbg_soc_debug_ring_expand is
 
   component peripheral_dbg_soc_ring_router is
     generic (
+      -- Buffer capacity in debug flits.
       BUFFER_SIZE : integer := 4
     );
     port (
-      clk             : in  std_logic;
-      rst             : in  std_logic;
-      id              : in  std_logic_vector(15 downto 0);
-      ring_in0        : in  dii_flit;
-      ring_in0_ready  : out std_logic;
-      ring_in1        : in  dii_flit;
-      ring_in1_ready  : out std_logic;
-      ring_out0       : out dii_flit;
-      ring_out0_ready : in  std_logic;
-      ring_out1       : out dii_flit;
-      ring_out1_ready : in  std_logic;
-      local_in        : in  dii_flit;
-      local_in_ready  : out std_logic;
-      local_out       : out dii_flit;
-      local_out_ready : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk             : in    std_logic;
+      rst             : in    std_logic;
+      id              : in    std_logic_vector(15 downto 0);
+      ring_in0        : in    dii_flit_t;
+      ring_in0_ready  : out   std_logic;
+      ring_in1        : in    dii_flit_t;
+      ring_in1_ready  : out   std_logic;
+      ring_out0       : out   dii_flit_t;
+      ring_out0_ready : in    std_logic;
+      ring_out1       : out   dii_flit_t;
+      ring_out1_ready : in    std_logic;
+      local_in        : in    dii_flit_t;
+      local_in_ready  : out   std_logic;
+      local_out       : out   dii_flit_t;
+      local_out_ready : in    std_logic
     );
   end component;
 
-  signal chain0     : dii_flit_vector(PORTS downto 0);
+  -- Flits and backpressure for the two ring directions.
+  signal chain0     : dii_flit_vector_t(PORTS downto 0);
   signal chain0_rdy : std_logic_vector(PORTS downto 0);
-  signal chain1     : dii_flit_vector(PORTS downto 0);
+  signal chain1     : dii_flit_vector_t(PORTS downto 0);
   signal chain1_rdy : std_logic_vector(PORTS downto 0);
 
 begin
 
-  chain0(0)       <= ext_in(0);
-  ext_in_ready(0) <= chain0_rdy(0);
-  ext_out(0)      <= chain0(PORTS);
+  chain0(0)         <= ext_in(0);
+  ext_in_ready(0)   <= chain0_rdy(0);
+  ext_out(0)        <= chain0(PORTS);
   chain0_rdy(PORTS) <= ext_out_ready(0);
 
-  chain1(PORTS)     <= ext_in(1);
-  ext_in_ready(1)   <= chain1_rdy(PORTS);
-  ext_out(1)        <= chain1(0);
-  chain1_rdy(0)     <= ext_out_ready(1);
+  chain1(PORTS)   <= ext_in(1);
+  ext_in_ready(1) <= chain1_rdy(PORTS);
+  ext_out(1)      <= chain1(0);
+  chain1_rdy(0)   <= ext_out_ready(1);
 
-  gen_routers : for i in 0 to PORTS-1 generate
+  -- Insert one debug router per local port.
+
+  gen_routers : for i in 0 to PORTS - 1 generate
+    -- Connect the router interface.
     u_router : peripheral_dbg_soc_ring_router
       generic map (BUFFER_SIZE => BUFFER_SIZE)
       port map (
@@ -125,6 +137,7 @@ begin
         local_out       => dii_out(i),
         local_out_ready => dii_out_ready(i)
       );
-  end generate;
+
+  end generate gen_routers;
 
 end architecture rtl;

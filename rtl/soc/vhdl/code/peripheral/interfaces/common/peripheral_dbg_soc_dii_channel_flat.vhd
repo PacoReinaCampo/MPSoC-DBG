@@ -40,12 +40,16 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
 
-package peripheral_dbg_soc_dii_channel_flat is
+-- Share soc DII channel flat definitions across design units.
+package peripheral_dbg_soc_dii_channel_flat_pkg is
 
-  type dii_channel_flat_rec is record
+  -- Data representation for DII channel flat rec.
+
+  type dii_channel_flat_rec_t is record
+    -- Flow control and payload for the transfer handshake.
     data  : std_logic_vector(15 downto 0);
     first : std_logic;
     last  : std_logic;
@@ -53,33 +57,67 @@ package peripheral_dbg_soc_dii_channel_flat is
     ready : std_logic;
   end record;
 
-  type dii_channel_flat_vector is array (natural range <>) of dii_channel_flat_rec;
+  -- Data representation for DII channel flat vector.
 
-  function dii_to_flat (f : dii_flit; rdy : std_logic := '0') return dii_channel_flat_rec;
-  function flat_to_dii (f : dii_channel_flat_rec) return dii_flit;
+  type dii_channel_flat_vector_t is array (natural range <>) of dii_channel_flat_rec_t;
 
-end package peripheral_dbg_soc_dii_channel_flat;
+  -- Compute the DII to flat result.
 
-package body peripheral_dbg_soc_dii_channel_flat is
+  function dii_to_flat (
+    -- Flit fields for interface conversion.
+    f : dii_flit_t;
+    rdy : std_logic := '0'
+  ) return dii_channel_flat_rec_t;
+  -- Compute the flat to DII result.
 
-  function dii_to_flat (f : dii_flit; rdy : std_logic := '0') return dii_channel_flat_rec is
-    variable res : dii_channel_flat_rec;
+  function flat_to_dii (
+    -- Flit fields for interface conversion.
+    f : dii_channel_flat_rec_t
+  ) return dii_flit_t;
+
+end package peripheral_dbg_soc_dii_channel_flat_pkg;
+
+package body peripheral_dbg_soc_dii_channel_flat_pkg is
+
+  -- Compute the DII to flat result.
+
+  function dii_to_flat (
+    -- Flit fields for interface conversion.
+    f : dii_flit_t;
+    rdy : std_logic := '0'
+  ) return dii_channel_flat_rec_t is
+
+    -- Accumulate the return value.
+    variable res : dii_channel_flat_rec_t;
+
   begin
+
     res.data  := f.data;
     res.first := '0';
     res.last  := f.last;
     res.valid := f.valid;
     res.ready := rdy;
     return res;
+
   end function;
 
-  function flat_to_dii (f : dii_channel_flat_rec) return dii_flit is
-    variable res : dii_flit;
+  -- Compute the flat to DII result.
+
+  function flat_to_dii (
+    -- Flit fields for interface conversion.
+    f : dii_channel_flat_rec_t
+  ) return dii_flit_t is
+
+    -- Accumulate the return value.
+    variable res : dii_flit_t;
+
   begin
+
     res.data  := f.data;
     res.last  := f.last;
     res.valid := f.valid;
     return res;
+
   end function;
 
-end package body peripheral_dbg_soc_dii_channel_flat;
+end package body peripheral_dbg_soc_dii_channel_flat_pkg;

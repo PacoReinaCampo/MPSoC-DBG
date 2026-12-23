@@ -39,20 +39,31 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Connect the active agent to its reference scoreboard.
 class peripheral_environment;
-  peripheral_agent      agent;
-  peripheral_scoreboard scoreboard;
+  // Agent and response checking components.
+  peripheral_agent                  agent;
+  peripheral_scoreboard             scoreboard;
   mailbox #(peripheral_transaction) monitor_to_scoreboard;
 
-  function new(virtual peripheral_design_if vif);
+  // Bind the driver environment to the shared test interface.
+  function new(
+    input virtual peripheral_design_if vif  // Shared test pins.
+      );
     monitor_to_scoreboard = new();
-    agent      = new(vif, monitor_to_scoreboard);
-    scoreboard = new(monitor_to_scoreboard);
+    agent                 = new(vif, monitor_to_scoreboard);
+    scoreboard            = new(monitor_to_scoreboard);
   endfunction
 
+  // Wait for the scoreboard to check both halves of each transaction pair.
   task run();
+    // Count one write and one read per generated pair.
     int expected_total = 2 * agent.generator.count;
-    fork agent.run(); scoreboard.run(); join_none
+    // The caller resumes before the forked tasks complete.
+    fork : blk_environment_tasks
+      agent.run();
+      scoreboard.run();
+    join_none
     wait (scoreboard.compare_cnt == expected_total);
     if (scoreboard.errors != 0) $fatal(1, "FAIL [classes/soc/bb]");
     $display("PASS [classes/soc/bb]: %0d OSD MAM transactions verified", scoreboard.compare_cnt);

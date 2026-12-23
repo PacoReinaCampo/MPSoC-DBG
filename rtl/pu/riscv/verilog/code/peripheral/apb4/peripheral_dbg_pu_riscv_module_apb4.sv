@@ -41,41 +41,45 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode serial commands and control debug transfers.
 module peripheral_dbg_pu_riscv_module_apb4 #(
+  // Address width and transfer field sizes in bits.
   parameter ADDR_WIDTH      = 32,
   parameter DATA_WIDTH      = 32,
   parameter DBG_DATAREG_LEN = 64
 ) (
   // JTAG signals
-  input                        tck_i,
-  output                       module_tdo_o,
-  input                        tdi_i,
+  input  tck_i,
+  output module_tdo_o,
+  input  tdi_i,
 
   // TAP states
-  input                        tlr_i,
-  input                        capture_dr_i,
-  input                        shift_dr_i,
-  input                        update_dr_i,
+  input tlr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_DATAREG_LEN-1:0] data_register_i,
   input                        module_select_i,
   output                       top_inhibit_o,
 
   // AMBA4 APB4 Bus Interface master
-  input PCLK,
-  input PRESETn,
-  output PSEL,
-  output PENABLE,
-  output [ADDR_WIDTH-1:0] PADDR,
-  output PWRITE,
-  output [DATA_WIDTH-1:0] PWDATA,
-  output [DATA_WIDTH/8-1:0] PSTRB,
-  output [2:0] PPROT,
-  input [DATA_WIDTH-1:0] PRDATA,
-  input PREADY,
-  input PSLVERR
+  input                     pclk,
+  input                     preset_n,
+  output                    psel,
+  output                    penable,
+  output [  ADDR_WIDTH-1:0] paddr,
+  output                    pwrite,
+  output [  DATA_WIDTH-1:0] pwdata,
+  output [DATA_WIDTH/8-1:0] pstrb,
+  output [             2:0] pprot,
+  input  [  DATA_WIDTH-1:0] prdata,
+  input                     pready,
+  input                     pslverr
 );
 
+  // Clock and reset connections for the transfer logic.
   logic                  biu_clk;
   logic                  biu_rst;
   logic [DATA_WIDTH-1:0] biu_do;
@@ -87,11 +91,12 @@ module peripheral_dbg_pu_riscv_module_apb4 #(
   logic                  biu_err;
   logic [           3:0] biu_word_size;
 
+  // Connect the bus module core interface.
   peripheral_dbg_pu_riscv_bus_module_core #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
     .DATAREG_LEN(DBG_DATAREG_LEN)
-  ) bus_module_core_inst (
+  ) u_bus_module_core (
     .dbg_rst      (tlr_i),
     .dbg_clk      (tck_i),
     .dbg_tdi      (tdi_i),
@@ -114,10 +119,11 @@ module peripheral_dbg_pu_riscv_module_apb4 #(
     .biu_word_size(biu_word_size)
   );
 
+  // Connect the APB4 BIU interface.
   peripheral_dbg_pu_riscv_apb4_biu #(
     .ADDR_WIDTH(ADDR_WIDTH),
     .DATA_WIDTH(DATA_WIDTH)
-  ) apb4_biu_i (
+  ) u_apb4_biu (
     .biu_clk      (biu_clk),
     .biu_rst      (biu_rst),
     .biu_di       (biu_di),
@@ -128,17 +134,17 @@ module peripheral_dbg_pu_riscv_module_apb4 #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-    .PCLK(PCLK),
-    .PRESETn(PRESETn),
-    .PSEL(PSEL),
-    .PENABLE(PENABLE),
-    .PADDR(PADDR),
-    .PWRITE(PWRITE),
-    .PWDATA(PWDATA),
-    .PSTRB(PSTRB),
-    .PPROT(PPROT),
-    .PRDATA(PRDATA),
-    .PREADY(PREADY),
-    .PSLVERR(PSLVERR)
+    .pclk         (pclk),
+    .preset_n     (preset_n),
+    .psel         (psel),
+    .penable      (penable),
+    .paddr        (paddr),
+    .pwrite       (pwrite),
+    .pwdata       (pwdata),
+    .pstrb        (pstrb),
+    .pprot        (pprot),
+    .prdata       (prdata),
+    .pready       (pready),
+    .pslverr      (pslverr)
   );
 endmodule

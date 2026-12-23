@@ -40,444 +40,752 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
 
+-- Declare the JTAG debug transaction helpers for the testbench.
 package peripheral_types_model_pkg is
+
+  -- Four 32-bit words for single transfers and bursts.
 
   type word4_t is array (0 to 3) of std_logic_vector(31 downto 0);
 
-  function adbg_crc32(crc_in : std_logic_vector(31 downto 0); data_in : std_logic_vector(31 downto 0); nbits : integer) return std_logic_vector;
-
-  procedure jtag_tick(
-    signal tms_s   : out std_logic;
-    signal tdi_s   : out std_logic;
-    signal tck_s   : out std_logic;
-    signal tdo_s   : in  std_logic;
-    constant tms_v : in  std_logic;
-    constant tdi_v : in  std_logic;
-    variable tdo_v : out std_logic
-  );
-
-  procedure jtag_init_debug(
-    signal tms_s    : out std_logic;
-    signal tdi_s    : out std_logic;
-    signal tck_s    : out std_logic;
-    signal tdo_s    : in  std_logic;
-    constant mod_id : in  std_logic_vector(1 downto 0)
-  );
-
-  procedure adbg_send_cmd(
-    signal tms_s   : out std_logic;
-    signal tdi_s   : out std_logic;
-    signal tck_s   : out std_logic;
-    signal tdo_s   : in  std_logic;
-    constant op    : in  std_logic_vector(3 downto 0);
-    constant addr  : in  std_logic_vector(31 downto 0);
-    constant cnt   : in  std_logic_vector(15 downto 0)
-  );
-
-  procedure adbg_burst_write32(
-    signal tms_s    : out std_logic;
-    signal tdi_s    : out std_logic;
-    signal tck_s    : out std_logic;
-    signal tdo_s    : in  std_logic;
-    constant addr   : in  std_logic_vector(31 downto 0);
-    constant words  : in  word4_t;
-    constant nwords : in  integer;
-    variable crc_ok : out std_logic
-  );
-
-  procedure adbg_burst_read32(
-    signal tms_s    : out std_logic;
-    signal tdi_s    : out std_logic;
-    signal tck_s    : out std_logic;
-    signal tdo_s    : in  std_logic;
-    constant addr   : in  std_logic_vector(31 downto 0);
-    variable words  : out word4_t;
-    constant nwords : in  integer;
-    variable crc_ok : out std_logic
-  );
+  -- One read or write with its reference payload.
 
   type dbg_tx_t is record
+    -- Direction, byte address, transfer length in words and expected values.
     is_write : boolean;
     addr     : std_logic_vector(31 downto 0);
     nwords   : integer;
     data     : word4_t;
   end record;
+
+  -- Ordered sequence of typed memory accesses.
+
   type dbg_cases_t is array (natural range <>) of dbg_tx_t;
 
-  constant DBG_TEST_VECTOR : dbg_cases_t(0 to 3) := (
-    (true,  X"00000010", 4, (X"11223344", X"55667788", X"99AABBCC", X"DDEEFF00")),
-    (false, X"00000010", 4, (X"11223344", X"55667788", X"99AABBCC", X"DDEEFF00")),
-    (true,  X"00000060", 1, (X"A55A1234", X"00000000", X"00000000", X"00000000")),
-    (false, X"00000060", 1, (X"A55A1234", X"00000000", X"00000000", X"00000000"))
+  -- Pair each write with a read at the same address to check the stored words.
+  constant DBG_TEST_VECTOR : dbg_cases_t(0 to 3) := ((true,  X"00000010", 4, (X"11223344", X"55667788", X"99AABBCC", X"DDEEFF00")), (false, X"00000010", 4, (X"11223344", X"55667788", X"99AABBCC", X"DDEEFF00")), (true,  X"00000060", 1, (X"A55A1234", X"00000000", X"00000000", X"00000000")), (false, X"00000060", 1, (X"A55A1234", X"00000000", X"00000000", X"00000000")));
+
+  -- Compute the reflected CRC over the low bits of a word.
+
+  function adbg_crc32 (
+    -- Initial CRC, input word and number of low bits to process.
+    crc_in : std_logic_vector(31 downto 0);
+    data_in : std_logic_vector(31 downto 0);
+    nbits : integer
+  ) return std_logic_vector;
+
+  -- Clock one bit through the test access port.
+
+  procedure jtag_tick (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- TMS and TDI values driven before the rising edge.
+    constant TMS_V : in  std_logic;
+    constant TDI_V : in  std_logic;
+    -- TDO sample returned to the caller.
+    variable tdo_v : out std_logic
   );
+
+  -- Reset the TAP, load DEBUG and select a debug module.
+
+  procedure jtag_init_debug (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Two-bit module selector sent during the data scan.
+    constant MOD_ID : in  std_logic_vector(1 downto 0)
+  );
+
+  -- Serialize the debug opcode, byte address and word count.
+
+  procedure adbg_send_cmd (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Command fields in descending order of bit significance.
+    constant OP   : in  std_logic_vector(3 downto 0);
+    constant ADDR : in  std_logic_vector(31 downto 0);
+    constant CNT  : in  std_logic_vector(15 downto 0)
+  );
+
+  -- Send a burst of 32-bit words and sample the target CRC status.
+
+  procedure adbg_burst_write32 (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Starting byte address, source buffer and number of words to send.
+    constant ADDR   : in  std_logic_vector(31 downto 0);
+    constant WORDS  : in  word4_t;
+    constant NWORDS : in  integer;
+    -- High when the target accepts the write checksum.
+    variable crc_ok : out std_logic
+  );
+
+  -- Receive a burst of 32-bit words and verify its trailing CRC.
+
+  procedure adbg_burst_read32 (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Starting byte address for the read request.
+    constant ADDR : in  std_logic_vector(31 downto 0);
+    -- Read buffer filled in transfer order.
+    variable words : out word4_t;
+    -- Number of 32-bit words to receive.
+    constant NWORDS : in  integer;
+    -- High when the calculated and received checksums match.
+    variable crc_ok : out std_logic
+  );
+
 end package peripheral_types_model_pkg;
+
+-- Implement the JTAG debug transaction helpers for the testbench.
 
 package body peripheral_types_model_pkg is
 
-  function adbg_crc32(crc_in : std_logic_vector(31 downto 0); data_in : std_logic_vector(31 downto 0); nbits : integer) return std_logic_vector is
-    variable c  : std_logic_vector(31 downto 0) := crc_in;
-    variable fb : std_logic;
-  begin
-    for i in 0 to nbits - 1 loop
-      fb := data_in(i) xor c(0);
-      c  := '0' & c(31 downto 1);
-      if fb = '1' then
-        c := c xor X"EDB88320";
-      end if;
-    end loop;
-    return c;
-  end function;
+  -- Feed the least significant bit first and apply the reflected polynomial on feedback.
 
-  procedure jtag_tick(
-    signal tms_s   : out std_logic;
-    signal tdi_s   : out std_logic;
-    signal tck_s   : out std_logic;
-    signal tdo_s   : in  std_logic;
-    constant tms_v : in  std_logic;
-    constant tdi_v : in  std_logic;
+  function adbg_crc32 (
+    -- Initial CRC, input word and number of low bits to process.
+    crc_in : std_logic_vector(31 downto 0);
+    data_in : std_logic_vector(31 downto 0);
+    nbits : integer
+  ) return std_logic_vector is
+
+    -- CRC accumulator and feedback bit for the current input bit.
+    variable crc_state  : std_logic_vector(31 downto 0) := crc_in;
+    variable fb : std_logic;
+
+  begin
+
+    for i in 0 to nbits - 1 loop
+
+      fb        := data_in(i) xor crc_state(0);
+      crc_state := '0' & crc_state(31 downto 1);
+
+      if fb = '1' then
+        crc_state := crc_state xor X"EDB88320";
+      end if;
+
+    end loop;
+
+    return crc_state;
+
+  end function adbg_crc32;
+
+  -- Set up TMS and TDI for 50 ns and sample TDO 1 ns after the rising edge.
+
+  procedure jtag_tick (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- TMS and TDI values driven before the rising edge.
+    constant TMS_V : in  std_logic;
+    constant TDI_V : in  std_logic;
+    -- TDO sample returned to the caller.
     variable tdo_v : out std_logic
   ) is
   begin
-    tms_s <= tms_v;
-    tdi_s <= tdi_v;
+
+    tms_s <= TMS_V;
+    tdi_s <= TDI_V;
     wait for 50 ns;
     tck_s <= '1';
     wait for 1 ns;
     tdo_v := tdo_s;
     wait for 49 ns;
     tck_s <= '0';
-  end procedure;
 
-  procedure jtag_init_debug(
+  end procedure jtag_tick;
+
+  -- Hold TMS high to reach Test-Logic-Reset before shifting the instruction and module ID.
+
+  procedure jtag_init_debug (
+    -- JTAG control and data pins for the scan sequence.
     signal tms_s : out std_logic;
     signal tdi_s : out std_logic;
     signal tck_s : out std_logic;
     signal tdo_s : in  std_logic;
-    constant mod_id : in std_logic_vector(1 downto 0)
+    -- Two-bit module selector sent during the data scan.
+    constant MOD_ID : in std_logic_vector(1 downto 0)
   ) is
-    variable d : std_logic;
-    variable ir : std_logic_vector(3 downto 0) := "1000";
-    variable sel : std_logic_vector(2 downto 0) := '1' & mod_id;
+
+    -- Discarded TDO sample, debug instruction and module selection bits.
+    variable unused_tdo : std_logic;
+    variable ir         : std_logic_vector(3 downto 0) := "1000";
+    variable sel        : std_logic_vector(2 downto 0) := '1' & MOD_ID;
+
   begin
-    for k in 0 to 5 loop jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d); end loop;
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
+
+    for k in 0 to 5 loop
+
+      jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+
+    end loop;
+
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
     -- IR scan DEBUG
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+
     for k in 0 to 3 loop
-      if k = 3 then jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', ir(k), d);
-      else          jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', ir(k), d); end if;
+
+      if k = 3 then
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', ir(k), unused_tdo);
+      else
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', ir(k), unused_tdo);
+      end if;
+
     end loop;
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
+
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
     -- DR scan module select
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+
     for k in 0 to 2 loop
-      if k = 2 then jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', sel(k), d);
-      else          jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', sel(k), d); end if;
-    end loop;
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-  end procedure;
 
-  procedure adbg_send_cmd(
-    signal tms_s   : out std_logic;
-    signal tdi_s   : out std_logic;
-    signal tck_s   : out std_logic;
-    signal tdo_s   : in  std_logic;
-    constant op    : in  std_logic_vector(3 downto 0);
-    constant addr  : in  std_logic_vector(31 downto 0);
-    constant cnt   : in  std_logic_vector(15 downto 0)
+      if k = 2 then
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', sel(k), unused_tdo);
+      else
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', sel(k), unused_tdo);
+      end if;
+
+    end loop;
+
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+
+  end procedure jtag_init_debug;
+
+  -- Shift the 53-bit command from bit zero, exiting Shift-DR on the final bit.
+
+  procedure adbg_send_cmd (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Command fields in descending order of bit significance.
+    constant OP   : in  std_logic_vector(3 downto 0);
+    constant ADDR : in  std_logic_vector(31 downto 0);
+    constant CNT  : in  std_logic_vector(15 downto 0)
   ) is
-    variable cmd : std_logic_vector(52 downto 0) := '0' & op & addr & cnt;
-    variable d   : std_logic;
+
+    -- Command scan register and unused return bit.
+    variable cmd        : std_logic_vector(52 downto 0) := '0' & OP & ADDR & CNT;
+    variable unused_tdo : std_logic;
+
   begin
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
+
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+
     for k in 0 to 52 loop
-      if k = 52 then jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', cmd(k), d);
-      else           jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', cmd(k), d); end if;
-    end loop;
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-  end procedure;
 
-  procedure adbg_burst_write32(
-    signal tms_s    : out std_logic;
-    signal tdi_s    : out std_logic;
-    signal tck_s    : out std_logic;
-    signal tdo_s    : in  std_logic;
-    constant addr   : in  std_logic_vector(31 downto 0);
-    constant words  : in  word4_t;
-    constant nwords : in  integer;
+      if k = 52 then
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', cmd(k), unused_tdo);
+      else
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', cmd(k), unused_tdo);
+      end if;
+
+    end loop;
+
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+
+  end procedure adbg_send_cmd;
+
+  -- Follow the start bit and payload with the running CRC, then clock out the status bit.
+
+  procedure adbg_burst_write32 (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Starting byte address, source buffer and number of words to send.
+    constant ADDR   : in  std_logic_vector(31 downto 0);
+    constant WORDS  : in  word4_t;
+    constant NWORDS : in  integer;
+    -- High when the target accepts the write checksum.
     variable crc_ok : out std_logic
   ) is
-    variable crc : std_logic_vector(31 downto 0) := X"FFFFFFFF";
-    variable d   : std_logic;
+
+    -- Running checksum initialized to all ones and discarded scan output.
+    variable crc        : std_logic_vector(31 downto 0) := X"FFFFFFFF";
+    variable unused_tdo : std_logic;
+
   begin
-    adbg_send_cmd(tms_s, tdi_s, tck_s, tdo_s, X"3", addr, std_logic_vector(to_unsigned(nwords, 16)));
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '1', d); -- start bit
-    for w in 0 to nwords - 1 loop
-      crc := adbg_crc32(crc, words(w), 32);
+
+    adbg_send_cmd(tms_s, tdi_s, tck_s, tdo_s, X"3", ADDR, std_logic_vector(to_unsigned(NWORDS, 16)));
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '1', unused_tdo); -- start bit
+
+    for w in 0 to NWORDS - 1 loop
+
+      crc := adbg_crc32(crc, WORDS(w), 32);
+
       for b in 0 to 31 loop
-        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', words(w)(b), d);
+
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', WORDS(w)(b), unused_tdo);
+
       end loop;
+
     end loop;
+
     for b in 0 to 31 loop
-      jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', crc(b), d);
+
+      jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', crc(b), unused_tdo);
+
     end loop;
+
     jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', crc_ok);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-  end procedure;
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
 
-  procedure adbg_burst_read32(
-    signal tms_s    : out std_logic;
-    signal tdi_s    : out std_logic;
-    signal tck_s    : out std_logic;
-    signal tdo_s    : in  std_logic;
-    constant addr   : in  std_logic_vector(31 downto 0);
-    variable words  : out word4_t;
-    constant nwords : in  integer;
+  end procedure adbg_burst_write32;
+
+  -- Poll for the ready bit before collecting each word and checking the returned CRC.
+
+  procedure adbg_burst_read32 (
+    -- JTAG control and data pins for the scan sequence.
+    signal tms_s : out std_logic;
+    signal tdi_s : out std_logic;
+    signal tck_s : out std_logic;
+    signal tdo_s : in  std_logic;
+    -- Starting byte address for the read request.
+    constant ADDR : in  std_logic_vector(31 downto 0);
+    -- Read buffer filled in transfer order.
+    variable words : out word4_t;
+    -- Number of 32-bit words to receive.
+    constant NWORDS : in  integer;
+    -- High when the calculated and received checksums match.
     variable crc_ok : out std_logic
   ) is
-    variable crc_calc : std_logic_vector(31 downto 0) := X"FFFFFFFF";
-    variable crc_read : std_logic_vector(31 downto 0) := (others => '0');
-    variable wtmp     : std_logic_vector(31 downto 0);
-    variable d, tb    : std_logic;
-    variable wait_c   : integer := 0;
+
+    -- Calculated and received checksums, word assembly and ready polling state.
+    variable crc_calc    : std_logic_vector(31 downto 0) := X"FFFFFFFF";
+    variable crc_read    : std_logic_vector(31 downto 0) := (others => '0');
+    variable read_word   : std_logic_vector(31 downto 0);
+    variable unused_tdo  : std_logic;
+    variable sampled_bit : std_logic;
+    variable wait_cycles : integer                       := 0;
+
   begin
-    words := (others => (others => '0'));
-    adbg_send_cmd(tms_s, tdi_s, tck_s, tdo_s, X"7", addr, std_logic_vector(to_unsigned(nwords, 16)));
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    tb := '0';
-    while tb /= '1' and wait_c < 128 loop
-      jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', tb);
-      wait_c := wait_c + 1;
+
+    words       := (others => (others => '0'));
+    adbg_send_cmd(tms_s, tdi_s, tck_s, tdo_s, X"7", ADDR, std_logic_vector(to_unsigned(NWORDS, 16)));
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+    sampled_bit := '0';
+
+    while sampled_bit /= '1' and wait_cycles < 128 loop
+
+      jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', sampled_bit);
+      wait_cycles := wait_cycles + 1;
+
     end loop;
-    assert tb = '1' report "Timeout waiting for read status bit" severity failure;
-    for w in 0 to nwords - 1 loop
-      wtmp := (others => '0');
+
+    -- The target must signal readiness within 128 shifts.
+    a_read_ready : assert sampled_bit = '1'
+      report "Timeout waiting for read status bit" severity failure;
+
+    for w in 0 to NWORDS - 1 loop
+
+      read_word := (others => '0');
+
       for b in 0 to 31 loop
-        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', tb);
-        wtmp(b) := tb;
+
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', sampled_bit);
+        read_word(b) := sampled_bit;
+
       end loop;
-      words(w) := wtmp;
-      crc_calc := adbg_crc32(crc_calc, wtmp, 32);
+
+      words(w) := read_word;
+      crc_calc := adbg_crc32(crc_calc, read_word, 32);
+
     end loop;
+
     for b in 0 to 31 loop
-      if b = 31 then jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', tb);
-      else           jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', tb); end if;
-      crc_read(b) := tb;
+
+      if b = 31 then
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', sampled_bit);
+      else
+        jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', sampled_bit);
+      end if;
+
+      crc_read(b) := sampled_bit;
+
     end loop;
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', d);
-    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', d);
-    if crc_read = crc_calc then crc_ok := '1'; else crc_ok := '0'; end if;
-  end procedure;
+
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '1', '0', unused_tdo);
+    jtag_tick(tms_s, tdi_s, tck_s, tdo_s, '0', '0', unused_tdo);
+
+    if crc_read = crc_calc then
+      crc_ok := '1';
+    else
+      crc_ok := '0';
+    end if;
+
+  end procedure adbg_burst_read32;
 
 end package body peripheral_types_model_pkg;
 
 library ieee;
-use ieee.std_logic_1164.all;
+  use ieee.std_logic_1164.all;
+
+-- Bridge the JTAG pads and the internal scan chains.
 
 entity tap_top is
   port (
-    tms_pad_i               : in  std_logic;
-    tck_pad_i               : in  std_logic;
-    trst_pad_i              : in  std_logic;
-    tdi_pad_i               : in  std_logic;
-    tdo_pad_o               : out std_logic;
-    tdo_padoe_o             : out std_logic;
-    shift_dr_o              : out std_logic;
-    pause_dr_o              : out std_logic;
-    update_dr_o             : out std_logic;
-    capture_dr_o            : out std_logic;
-    tlr_o                   : out std_logic;
-    extest_select_o         : out std_logic;
-    sample_preload_select_o : out std_logic;
-    mbist_select_o          : out std_logic;
-    debug_select_o          : out std_logic;
-    tdo_o                   : out std_logic;
-    debug_tdi_i             : in  std_logic;
-    bs_chain_tdi_i          : in  std_logic;
-    mbist_tdi_i             : in  std_logic
+    -- Mode, clock, active-high reset and serial pad signals.
+    tms_pad_i   : in    std_logic;
+    tck_pad_i   : in    std_logic;
+    trst_pad_i  : in    std_logic;
+    tdi_pad_i   : in    std_logic;
+    tdo_pad_o   : out   std_logic;
+    tdo_padoe_o : out   std_logic;
+    -- Data scan phase flags and instruction decodes.
+    shift_dr_o              : out   std_logic;
+    pause_dr_o              : out   std_logic;
+    update_dr_o             : out   std_logic;
+    capture_dr_o            : out   std_logic;
+    tlr_o                   : out   std_logic;
+    extest_select_o         : out   std_logic;
+    sample_preload_select_o : out   std_logic;
+    mbist_select_o          : out   std_logic;
+    debug_select_o          : out   std_logic;
+    -- Serial connections to the internal scan chains.
+    tdo_o          : out   std_logic;
+    debug_tdi_i    : in    std_logic;
+    bs_chain_tdi_i : in    std_logic;
+    mbist_tdi_i    : in    std_logic
   );
 end entity tap_top;
 
+-- Model instruction and bypass shifting with separate rising and falling edge behavior.
+
 architecture rtl of tap_top is
+
+  -- JTAG TAP states for the data and instruction scan paths.
+
   type tap_state_t is (
-    TLR, RTI,
-    SEL_DR, CAP_DR, SH_DR, EX1_DR, PAUSE_DR, EX2_DR, UPD_DR,
-    SEL_IR, CAP_IR, SH_IR, EX1_IR, PAUSE_IR, EX2_IR, UPD_IR
+    STATE_TLR, STATE_RTI,
+    STATE_SEL_DR, STATE_CAP_DR, STATE_SH_DR, STATE_EX1_DR, STATE_PAUSE_DR, STATE_EX2_DR, STATE_UPD_DR,
+    STATE_SEL_IR, STATE_CAP_IR, STATE_SH_IR, STATE_EX1_IR, STATE_PAUSE_IR, STATE_EX2_IR, STATE_UPD_IR
   );
-  signal state      : tap_state_t := TLR;
+
+  -- Current scan state, instruction registers and serial data path.
+  signal state      : tap_state_t                  := STATE_TLR;
   signal ir_shift   : std_logic_vector(3 downto 0) := "0010";
   signal ir_latched : std_logic_vector(3 downto 0) := "0010";
-  signal bypass_reg : std_logic := '0';
-  signal tdo_mux    : std_logic := '0';
+  signal bypass_reg : std_logic                    := '0';
+  signal tdo_mux    : std_logic                    := '0';
+
 begin
+
   tdo_o                   <= tdi_pad_i;
-  tlr_o                   <= '1' when state = TLR      else '0';
-  capture_dr_o            <= '1' when state = CAP_DR   else '0';
-  shift_dr_o              <= '1' when state = SH_DR    else '0';
-  pause_dr_o              <= '1' when state = PAUSE_DR else '0';
-  update_dr_o             <= '1' when state = UPD_DR   else '0';
+  tlr_o                   <= '1' when state = STATE_TLR else '0';
+  capture_dr_o            <= '1' when state = STATE_CAP_DR else '0';
+  shift_dr_o              <= '1' when state = STATE_SH_DR else '0';
+  pause_dr_o              <= '1' when state = STATE_PAUSE_DR else '0';
+  update_dr_o             <= '1' when state = STATE_UPD_DR else '0';
   extest_select_o         <= '1' when ir_latched = "0000" else '0';
   sample_preload_select_o <= '1' when ir_latched = "0001" else '0';
   debug_select_o          <= '1' when ir_latched = "1000" else '0';
   mbist_select_o          <= '1' when ir_latched = "1001" else '0';
 
+  -- Advance the TAP on rising TCK edges and reset asynchronously when TRST is high.
   p_fsm : process (tck_pad_i, trst_pad_i)
   begin
+
     if trst_pad_i = '1' then
-      state      <= TLR;
+      state      <= STATE_TLR;
       ir_shift   <= "0010";
       bypass_reg <= '0';
     elsif rising_edge(tck_pad_i) then
+
       case state is
-        when TLR      => if tms_pad_i = '0' then state <= RTI;      end if;
-        when RTI      => if tms_pad_i = '1' then state <= SEL_DR;   end if;
-        when SEL_DR   => if tms_pad_i = '1' then state <= SEL_IR;   else state <= CAP_DR;   end if;
-        when CAP_DR   => if tms_pad_i = '1' then state <= EX1_DR;   else state <= SH_DR;    end if;
-        when SH_DR    => if tms_pad_i = '1' then state <= EX1_DR;   end if;
-        when EX1_DR   => if tms_pad_i = '1' then state <= UPD_DR;   else state <= PAUSE_DR; end if;
-        when PAUSE_DR => if tms_pad_i = '1' then state <= EX2_DR;   end if;
-        when EX2_DR   => if tms_pad_i = '1' then state <= UPD_DR;   else state <= SH_DR;    end if;
-        when UPD_DR   => if tms_pad_i = '1' then state <= SEL_DR;   else state <= RTI;      end if;
-        when SEL_IR   => if tms_pad_i = '1' then state <= TLR;      else state <= CAP_IR;   end if;
-        when CAP_IR   => if tms_pad_i = '1' then state <= EX1_IR;   else state <= SH_IR;    end if;
-        when SH_IR    => if tms_pad_i = '1' then state <= EX1_IR;   end if;
-        when EX1_IR   => if tms_pad_i = '1' then state <= UPD_IR;   else state <= PAUSE_IR; end if;
-        when PAUSE_IR => if tms_pad_i = '1' then state <= EX2_IR;   end if;
-        when EX2_IR   => if tms_pad_i = '1' then state <= UPD_IR;   else state <= SH_IR;    end if;
-        when UPD_IR   => if tms_pad_i = '1' then state <= SEL_DR;   else state <= RTI;      end if;
+
+        when STATE_TLR =>
+
+          if tms_pad_i = '0' then
+            state <= STATE_RTI;
+          end if;
+
+        when STATE_RTI =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_SEL_DR;
+          end if;
+
+        when STATE_SEL_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_SEL_IR;
+          else
+            state <= STATE_CAP_DR;
+          end if;
+
+        when STATE_CAP_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_EX1_DR;
+          else
+            state <= STATE_SH_DR;
+          end if;
+
+        when STATE_SH_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_EX1_DR;
+          end if;
+
+        when STATE_EX1_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_UPD_DR;
+          else
+            state <= STATE_PAUSE_DR;
+          end if;
+
+        when STATE_PAUSE_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_EX2_DR;
+          end if;
+
+        when STATE_EX2_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_UPD_DR;
+          else
+            state <= STATE_SH_DR;
+          end if;
+
+        when STATE_UPD_DR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_SEL_DR;
+          else
+            state <= STATE_RTI;
+          end if;
+
+        when STATE_SEL_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_TLR;
+          else
+            state <= STATE_CAP_IR;
+          end if;
+
+        when STATE_CAP_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_EX1_IR;
+          else
+            state <= STATE_SH_IR;
+          end if;
+
+        when STATE_SH_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_EX1_IR;
+          end if;
+
+        when STATE_EX1_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_UPD_IR;
+          else
+            state <= STATE_PAUSE_IR;
+          end if;
+
+        when STATE_PAUSE_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_EX2_IR;
+          end if;
+
+        when STATE_EX2_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_UPD_IR;
+          else
+            state <= STATE_SH_IR;
+          end if;
+
+        when STATE_UPD_IR =>
+
+          if tms_pad_i = '1' then
+            state <= STATE_SEL_DR;
+          else
+            state <= STATE_RTI;
+          end if;
+
       end case;
 
-      if state = CAP_IR then
+      if state = STATE_CAP_IR then
         ir_shift <= "0001";
-      elsif state = SH_IR then
+      elsif state = STATE_SH_IR then
         ir_shift <= tdi_pad_i & ir_shift(3 downto 1);
       end if;
 
-      if state = CAP_DR then
+      if state = STATE_CAP_DR then
         bypass_reg <= '0';
-      elsif state = SH_DR then
+      elsif state = STATE_SH_DR then
         bypass_reg <= tdi_pad_i;
       end if;
     end if;
-  end process;
 
-  tdo_mux <= ir_shift(0) when state = SH_IR else
+  end process p_fsm;
+
+  tdo_mux <= ir_shift(0) when state = STATE_SH_IR else
              debug_tdi_i when ir_latched = "1000" else
              bypass_reg;
 
+  -- Latch the instruction and drive TDO on falling TCK edges, enabling output only during shifts.
   p_neg : process (tck_pad_i, trst_pad_i)
   begin
+
     if trst_pad_i = '1' then
       ir_latched  <= "0010";
       tdo_pad_o   <= '0';
       tdo_padoe_o <= '0';
     elsif falling_edge(tck_pad_i) then
-      if state = TLR then
+      if state = STATE_TLR then
         ir_latched <= "0010";
-      elsif state = UPD_IR then
+      elsif state = STATE_UPD_IR then
         ir_latched <= ir_shift;
       end if;
       tdo_pad_o <= tdo_mux;
-      if (state = SH_IR) or (state = SH_DR) then
+      if (state = STATE_SH_IR) or (state = STATE_SH_DR) then
         tdo_padoe_o <= '1';
       else
         tdo_padoe_o <= '0';
       end if;
     end if;
-  end process;
+
+  end process p_neg;
+
 end architecture rtl;
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Serve AXI4 transactions in the debug memory test.
 
 entity peripheral_dbg_ram_b3_axi4 is
   port (
-    axi4_aclk_i    : in  std_logic;
-    axi4_aresetn_i : in  std_logic;
-    axi4_awid_i    : in  std_logic_vector(3 downto 0);
-    axi4_awaddr_i  : in  std_logic_vector(31 downto 0);
-    axi4_awlen_i   : in  std_logic_vector(7 downto 0);
-    axi4_awsize_i  : in  std_logic_vector(2 downto 0);
-    axi4_awburst_i : in  std_logic_vector(1 downto 0);
-    axi4_awlock_i  : in  std_logic;
-    axi4_awcache_i : in  std_logic_vector(3 downto 0);
-    axi4_awprot_i  : in  std_logic_vector(2 downto 0);
-    axi4_awqos_i   : in  std_logic_vector(3 downto 0);
-    axi4_awvalid_i : in  std_logic;
-    axi4_awready_o : out std_logic;
-    axi4_wdata_i   : in  std_logic_vector(31 downto 0);
-    axi4_wstrb_i   : in  std_logic_vector(3 downto 0);
-    axi4_wlast_i   : in  std_logic;
-    axi4_wvalid_i  : in  std_logic;
-    axi4_wready_o  : out std_logic;
-    axi4_bid_o     : out std_logic_vector(3 downto 0);
-    axi4_bresp_o   : out std_logic_vector(1 downto 0);
-    axi4_bvalid_o  : out std_logic;
-    axi4_bready_i  : in  std_logic;
-    axi4_arid_i    : in  std_logic_vector(3 downto 0);
-    axi4_araddr_i  : in  std_logic_vector(31 downto 0);
-    axi4_arlen_i   : in  std_logic_vector(7 downto 0);
-    axi4_arsize_i  : in  std_logic_vector(2 downto 0);
-    axi4_arburst_i : in  std_logic_vector(1 downto 0);
-    axi4_arlock_i  : in  std_logic;
-    axi4_arcache_i : in  std_logic_vector(3 downto 0);
-    axi4_arprot_i  : in  std_logic_vector(2 downto 0);
-    axi4_arqos_i   : in  std_logic_vector(3 downto 0);
-    axi4_arvalid_i : in  std_logic;
-    axi4_arready_o : out std_logic;
-    axi4_rid_o     : out std_logic_vector(3 downto 0);
-    axi4_rdata_o   : out std_logic_vector(31 downto 0);
-    axi4_rresp_o   : out std_logic_vector(1 downto 0);
-    axi4_rlast_o   : out std_logic;
-    axi4_rvalid_o  : out std_logic;
-    axi4_rready_i  : in  std_logic
+    -- Bus clock, active-low asynchronous reset and memory transfer signals.
+    axi4_aclk_i    : in    std_logic;
+    axi4_aresetn_i : in    std_logic;
+    axi4_awid_i    : in    std_logic_vector(3 downto 0);
+    axi4_awaddr_i  : in    std_logic_vector(31 downto 0);
+    axi4_awlen_i   : in    std_logic_vector(7 downto 0);
+    axi4_awsize_i  : in    std_logic_vector(2 downto 0);
+    axi4_awburst_i : in    std_logic_vector(1 downto 0);
+    axi4_awlock_i  : in    std_logic;
+    axi4_awcache_i : in    std_logic_vector(3 downto 0);
+    axi4_awprot_i  : in    std_logic_vector(2 downto 0);
+    axi4_awqos_i   : in    std_logic_vector(3 downto 0);
+    axi4_awvalid_i : in    std_logic;
+    axi4_awready_o : out   std_logic;
+    axi4_wdata_i   : in    std_logic_vector(31 downto 0);
+    axi4_wstrb_i   : in    std_logic_vector(3 downto 0);
+    axi4_wlast_i   : in    std_logic;
+    axi4_wvalid_i  : in    std_logic;
+    axi4_wready_o  : out   std_logic;
+    axi4_bid_o     : out   std_logic_vector(3 downto 0);
+    axi4_bresp_o   : out   std_logic_vector(1 downto 0);
+    axi4_bvalid_o  : out   std_logic;
+    axi4_bready_i  : in    std_logic;
+    axi4_arid_i    : in    std_logic_vector(3 downto 0);
+    axi4_araddr_i  : in    std_logic_vector(31 downto 0);
+    axi4_arlen_i   : in    std_logic_vector(7 downto 0);
+    axi4_arsize_i  : in    std_logic_vector(2 downto 0);
+    axi4_arburst_i : in    std_logic_vector(1 downto 0);
+    axi4_arlock_i  : in    std_logic;
+    axi4_arcache_i : in    std_logic_vector(3 downto 0);
+    axi4_arprot_i  : in    std_logic_vector(2 downto 0);
+    axi4_arqos_i   : in    std_logic_vector(3 downto 0);
+    axi4_arvalid_i : in    std_logic;
+    axi4_arready_o : out   std_logic;
+    axi4_rid_o     : out   std_logic_vector(3 downto 0);
+    axi4_rdata_o   : out   std_logic_vector(31 downto 0);
+    axi4_rresp_o   : out   std_logic_vector(1 downto 0);
+    axi4_rlast_o   : out   std_logic;
+    axi4_rvalid_o  : out   std_logic;
+    axi4_rready_i  : in    std_logic
   );
 end entity peripheral_dbg_ram_b3_axi4;
 
+-- Model a zero-initialized, 32-bit memory on the AXI4 bus.
+
 architecture rtl of peripheral_dbg_ram_b3_axi4 is
+
+  -- Address bits 9 through 2 select one of 256 words.
+
   type mem_t is array (0 to 255) of std_logic_vector(31 downto 0);
-  signal mem      : mem_t := (others => (others => '0'));
-  signal bvalid_r : std_logic := '0';
-  signal rvalid_r : std_logic := '0';
-  signal aw_seen  : std_logic := '0';
-  signal w_seen   : std_logic := '0';
-  signal w_idx    : integer range 0 to 255 := 0;
-  signal w_id     : std_logic_vector(3 downto 0) := "0000";
+
+  -- RAM contents initialized to zero.
+  signal mem : mem_t := (others => (others => '0'));
+
+  -- Outstanding response flags and separately buffered write address and data.
+  signal bvalid_r : std_logic                     := '0';
+  signal rvalid_r : std_logic                     := '0';
+  signal aw_seen  : std_logic                     := '0';
+  signal w_seen   : std_logic                     := '0';
+  signal w_idx    : integer range 0 to 255        := 0;
+  signal w_id     : std_logic_vector(3 downto 0)  := "0000";
   signal w_dat    : std_logic_vector(31 downto 0) := (others => '0');
-  signal w_strb   : std_logic_vector(3 downto 0) := "0000";
+  signal w_strb   : std_logic_vector(3 downto 0)  := "0000";
+
 begin
+
   axi4_awready_o <= '1';
   axi4_wready_o  <= '1';
   axi4_arready_o <= '1';
   axi4_bvalid_o  <= bvalid_r;
   axi4_rvalid_o  <= rvalid_r;
 
-  process (axi4_aclk_i, axi4_aresetn_i)
+  -- Capture address and data independently, then commit the selected byte lanes.
+  p_memory : process (axi4_aclk_i, axi4_aresetn_i)
+
+    -- Selected RAM word and write channel payload.
     variable idx  : integer;
     variable dat  : std_logic_vector(31 downto 0);
     variable strb : std_logic_vector(3 downto 0);
     variable idv  : std_logic_vector(3 downto 0);
+
   begin
+
     if axi4_aresetn_i = '0' then
       bvalid_r     <= '0';
       rvalid_r     <= '0';
@@ -496,14 +804,32 @@ begin
       end if;
 
       if (aw_seen = '1' or axi4_awvalid_i = '1') and (w_seen = '1' or axi4_wvalid_i = '1') then
-        if aw_seen = '1' then idx := w_idx; idv := w_id;
-        else idx := to_integer(unsigned(axi4_awaddr_i(9 downto 2))); idv := axi4_awid_i; end if;
-        if w_seen = '1' then dat := w_dat; strb := w_strb;
-        else dat := axi4_wdata_i; strb := axi4_wstrb_i; end if;
-        if strb(0) = '1' then mem(idx)( 7 downto  0) <= dat( 7 downto  0); end if;
-        if strb(1) = '1' then mem(idx)(15 downto  8) <= dat(15 downto  8); end if;
-        if strb(2) = '1' then mem(idx)(23 downto 16) <= dat(23 downto 16); end if;
-        if strb(3) = '1' then mem(idx)(31 downto 24) <= dat(31 downto 24); end if;
+        if aw_seen = '1' then
+          idx := w_idx;
+          idv := w_id;
+        else
+          idx := to_integer(unsigned(axi4_awaddr_i(9 downto 2)));
+          idv := axi4_awid_i;
+        end if;
+        if w_seen = '1' then
+          dat  := w_dat;
+          strb := w_strb;
+        else
+          dat  := axi4_wdata_i;
+          strb := axi4_wstrb_i;
+        end if;
+        if strb(0) = '1' then
+          mem(idx)( 7 downto  0) <= dat( 7 downto  0);
+        end if;
+        if strb(1) = '1' then
+          mem(idx)(15 downto  8) <= dat(15 downto  8);
+        end if;
+        if strb(2) = '1' then
+          mem(idx)(23 downto 16) <= dat(23 downto 16);
+        end if;
+        if strb(3) = '1' then
+          mem(idx)(31 downto 24) <= dat(31 downto 24);
+        end if;
         axi4_bid_o   <= idv;
         axi4_bresp_o <= "00";
         bvalid_r     <= '1';
@@ -533,5 +859,7 @@ begin
         rvalid_r     <= '1';
       end if;
     end if;
-  end process;
+
+  end process p_memory;
+
 end architecture rtl;

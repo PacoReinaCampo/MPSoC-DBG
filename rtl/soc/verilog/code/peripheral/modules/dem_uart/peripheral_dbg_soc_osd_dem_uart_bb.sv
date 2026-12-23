@@ -38,32 +38,42 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exchange debug packets with the UART.
 module peripheral_dbg_soc_osd_dem_uart_bb #(
-  parameter DW  = 32,
+  // Number of data bits per bus word.
+  parameter  DW = 32,
+  // Define sw.
   localparam SW = DW / 8
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
+  // Interrupt request to the processor.
   output irq,
 
+  // Interface connections for bb_addr_i through bb_we_i.
   input [   3:0] bb_addr_i,
   input [DW-1:0] bb_din_i,
   input          bb_en_i,
   input [SW-1:0] bb_we_i,
 
+  // Interface connections for bb_dout_o.
   output [DW-1:0] bb_dout_o
 );
 
+  // Bus request control, addressing and transfer data.
   logic       bus_req;
   logic [2:0] bus_addr;
   logic       bus_write;
@@ -71,16 +81,20 @@ module peripheral_dbg_soc_osd_dem_uart_bb #(
   logic       bus_ack;
   logic [7:0] bus_rdata;
 
-  logic       drop;
+  // Suppress delivery of a discarded packet.
+  logic drop;
 
+  // Flow control and payload for the transfer handshake.
   logic       out_valid;
   logic [7:0] out_char;
   logic       out_ready;
 
+  // Flow control and payload for the transfer handshake.
   logic       in_valid;
   logic [7:0] in_char;
   logic       in_ready;
 
+  // Connect the UART emul interface.
   peripheral_dbg_soc_osd_dem_uart u_uart_emul (
     .clk(clk),
     .rst(rst),
@@ -103,6 +117,7 @@ module peripheral_dbg_soc_osd_dem_uart_bb #(
     .drop(drop)
   );
 
+  // Connect the 16550 interface.
   peripheral_dbg_soc_osd_dem_uart_16550 u_16550 (
     .clk(clk),
     .rst(rst),

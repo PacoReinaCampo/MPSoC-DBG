@@ -52,8 +52,9 @@
 // first payload flit. The number of overflowed packets is passed in
 // event_data[15:0].
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Format trace events as debug packets.
 module peripheral_dbg_soc_osd_event_packetization_fixedwidth #(
   // The maximum length of a DI packet in flits, including the header flits
   parameter MAX_PKT_LEN = 12,
@@ -61,13 +62,16 @@ module peripheral_dbg_soc_osd_event_packetization_fixedwidth #(
   // Width of |data| in bit
   parameter DATA_WIDTH = 64,
 
+  // Define data num words.
   localparam DATA_NUM_WORDS = ((DATA_WIDTH + 15) >> 4)
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  output dii_flit debug_out,
-  input           debug_out_ready,
+  // Interface connections for debug_out through debug_out_ready.
+  output dii_flit_t debug_out,
+  input             debug_out_ready,
 
   // DI address of this module (SRC)
   input [15:0] id,
@@ -84,18 +88,21 @@ module peripheral_dbg_soc_osd_event_packetization_fixedwidth #(
   // the packet has been sent
   output event_consumed,
 
+  // Interface connections for data.
   input [DATA_WIDTH-1:0] data
 );
 
+  // Select the data word to include in the event packet.
   logic [$clog2(DATA_NUM_WORDS)-1:0] data_req_idx;
   logic [                      15:0] data_word;
 
   // number of bits to fill in the last word
-  logic [                       3:0] fill_last;
+  logic [3:0] fill_last;
 
   assign fill_last = 4'(16 - DATA_WIDTH % 16);
 
-  always_comb begin
+  // Compute data_word from the current inputs.
+  always_comb begin : p_data_word
     if (data_req_idx < DATA_NUM_WORDS - 1) begin
       data_word = data[(data_req_idx+1)*16-1-:16];
     end else if (data_req_idx == DATA_NUM_WORDS - 1) begin
@@ -113,6 +120,7 @@ module peripheral_dbg_soc_osd_event_packetization_fixedwidth #(
     end
   end
 
+  // Connect the packetization interface.
   peripheral_dbg_soc_osd_event_packetization #(
     .MAX_PKT_LEN       (MAX_PKT_LEN),
     .MAX_DATA_NUM_WORDS(DATA_NUM_WORDS)

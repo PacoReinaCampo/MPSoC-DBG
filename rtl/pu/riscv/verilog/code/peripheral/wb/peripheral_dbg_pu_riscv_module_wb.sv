@@ -41,41 +41,45 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode serial commands and control debug transfers.
 module peripheral_dbg_pu_riscv_module_wb #(
+  // Address width and transfer field sizes in bits.
   parameter ADDR_WIDTH      = 32,
   parameter DATA_WIDTH      = 32,
   parameter DBG_DATAREG_LEN = 64
 ) (
   // JTAG signals
-  input                        tck_i,
-  output                       module_tdo_o,
-  input                        tdi_i,
+  input  tck_i,
+  output module_tdo_o,
+  input  tdi_i,
 
   // TAP states
-  input                        tlr_i,
-  input                        capture_dr_i,
-  input                        shift_dr_i,
-  input                        update_dr_i,
+  input tlr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_DATAREG_LEN-1:0] data_register_i,
   input                        module_select_i,
   output                       top_inhibit_o,
 
   // WishBone Bus Interface master
-  input wb_clk_i,
-  output wb_cyc_o,
-  output wb_stb_o,
-  output [2:0] wb_cti_o,
-  output [1:0] wb_bte_o,
-  output wb_we_o,
-  output [ADDR_WIDTH-1:0] wb_adr_o,
+  input                     wb_clk_i,
+  output                    wb_cyc_o,
+  output                    wb_stb_o,
+  output [             2:0] wb_cti_o,
+  output [             1:0] wb_bte_o,
+  output                    wb_we_o,
+  output [  ADDR_WIDTH-1:0] wb_adr_o,
   output [DATA_WIDTH/8-1:0] wb_sel_o,
-  output [DATA_WIDTH-1:0] wb_dat_o,
-  input [DATA_WIDTH-1:0] wb_dat_i,
-  input wb_ack_i,
-  input wb_err_i
+  output [  DATA_WIDTH-1:0] wb_dat_o,
+  input  [  DATA_WIDTH-1:0] wb_dat_i,
+  input                     wb_ack_i,
+  input                     wb_err_i
 );
 
+  // Clock and reset connections for the transfer logic.
   logic                  biu_clk;
   logic                  biu_rst;
   logic [DATA_WIDTH-1:0] biu_do;
@@ -87,11 +91,12 @@ module peripheral_dbg_pu_riscv_module_wb #(
   logic                  biu_err;
   logic [           3:0] biu_word_size;
 
+  // Connect the bus module core interface.
   peripheral_dbg_pu_riscv_bus_module_core #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
     .DATAREG_LEN(DBG_DATAREG_LEN)
-  ) bus_module_core_inst (
+  ) u_bus_module_core (
     .dbg_rst      (tlr_i),
     .dbg_clk      (tck_i),
     .dbg_tdi      (tdi_i),
@@ -114,10 +119,11 @@ module peripheral_dbg_pu_riscv_module_wb #(
     .biu_word_size(biu_word_size)
   );
 
+  // Connect the WB BIU interface.
   peripheral_dbg_pu_riscv_wb_biu #(
     .ADDR_WIDTH(ADDR_WIDTH),
     .DATA_WIDTH(DATA_WIDTH)
-  ) wb_biu_i (
+  ) u_wb_biu (
     .biu_clk      (biu_clk),
     .biu_rst      (biu_rst),
     .biu_di       (biu_di),
@@ -128,17 +134,17 @@ module peripheral_dbg_pu_riscv_module_wb #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-    .wb_clk_i(wb_clk_i),
-    .wb_cyc_o(wb_cyc_o),
-    .wb_stb_o(wb_stb_o),
-    .wb_cti_o(wb_cti_o),
-    .wb_bte_o(wb_bte_o),
-    .wb_we_o(wb_we_o),
-    .wb_adr_o(wb_adr_o),
-    .wb_sel_o(wb_sel_o),
-    .wb_dat_o(wb_dat_o),
-    .wb_dat_i(wb_dat_i),
-    .wb_ack_i(wb_ack_i),
-    .wb_err_i(wb_err_i)
+    .wb_clk_i     (wb_clk_i),
+    .wb_cyc_o     (wb_cyc_o),
+    .wb_stb_o     (wb_stb_o),
+    .wb_cti_o     (wb_cti_o),
+    .wb_bte_o     (wb_bte_o),
+    .wb_we_o      (wb_we_o),
+    .wb_adr_o     (wb_adr_o),
+    .wb_sel_o     (wb_sel_o),
+    .wb_dat_o     (wb_dat_o),
+    .wb_dat_i     (wb_dat_i),
+    .wb_ack_i     (wb_ack_i),
+    .wb_err_i     (wb_err_i)
   );
 endmodule

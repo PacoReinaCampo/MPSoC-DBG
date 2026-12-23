@@ -40,121 +40,132 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Decode serial commands and control debug transfers.
 
 entity peripheral_dbg_pu_riscv_module_ahb4 is
   generic (
+    -- Address width and transfer field sizes in bits.
     ADDR_WIDTH      : integer := 32;
     DATA_WIDTH      : integer := 32;
     DBG_DATAREG_LEN : integer := 64
   );
   port (
     -- JTAG signals
-    tck_i           : in  std_logic;
-    module_tdo_o    : out std_logic;
-    tdi_i           : in  std_logic;
+    tck_i        : in    std_logic;
+    module_tdo_o : out   std_logic;
+    tdi_i        : in    std_logic;
 
     -- TAP states
-    tlr_i           : in  std_logic;
-    capture_dr_i    : in  std_logic;
-    shift_dr_i      : in  std_logic;
-    update_dr_i     : in  std_logic;
+    tlr_i        : in    std_logic;
+    capture_dr_i : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
 
-    data_register_i : in  std_logic_vector(DBG_DATAREG_LEN-1 downto 0);
-    module_select_i : in  std_logic;
-    top_inhibit_o   : out std_logic;
+    -- Shared scan data and control for the selected debug chain.
+    data_register_i : in    std_logic_vector(DBG_DATAREG_LEN - 1 downto 0);
+    module_select_i : in    std_logic;
+    top_inhibit_o   : out   std_logic;
 
     -- AMBA4 AHB-Lite Bus Interface master
-    HCLK             : in  std_logic;
-    HRESETn          : in  std_logic;
-    HSEL             : out std_logic;
-    HADDR            : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    HWDATA           : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    HRDATA           : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-    HWRITE           : out std_logic;
-    HSIZE            : out std_logic_vector(2 downto 0);
-    HBURST           : out std_logic_vector(2 downto 0);
-    HPROT            : out std_logic_vector(3 downto 0);
-    HTRANS           : out std_logic_vector(1 downto 0);
-    HMASTLOCK        : out std_logic;
-    HREADY           : in  std_logic;
-    HRESP            : in  std_logic
+    hclk      : in    std_logic;
+    hreset_n  : in    std_logic;
+    hsel      : out   std_logic;
+    haddr     : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    hwdata    : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    hrdata    : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+    hwrite    : out   std_logic;
+    hsize     : out   std_logic_vector(2 downto 0);
+    hburst    : out   std_logic_vector(2 downto 0);
+    hprot     : out   std_logic_vector(3 downto 0);
+    htrans    : out   std_logic_vector(1 downto 0);
+    hmastlock : out   std_logic;
+    hready    : in    std_logic;
+    hresp     : in    std_logic
   );
 end entity peripheral_dbg_pu_riscv_module_ahb4;
+
+-- Implement the riscv module AHB4 datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_module_ahb4 is
 
   component peripheral_dbg_pu_riscv_bus_module_core is
     generic (
+      -- Address width and transfer field sizes in bits.
       ADDR_WIDTH  : integer := 32;
       DATA_WIDTH  : integer := 32;
       DATAREG_LEN : integer := 64
     );
     port (
-      dbg_clk       : in  std_logic;
-      dbg_rst       : in  std_logic;
-      dbg_tdi       : in  std_logic;
-      dbg_tdo       : out std_logic;
-      capture_dr_i  : in  std_logic;
-      shift_dr_i    : in  std_logic;
-      update_dr_i   : in  std_logic;
-      data_register : in  std_logic_vector(DATAREG_LEN-1 downto 0);
-      module_select : in  std_logic;
-      inhibit       : out std_logic;
-      biu_clk       : out std_logic;
-      biu_rst       : out std_logic;
-      biu_di        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_do        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_addr      : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      biu_strb      : out std_logic;
-      biu_rw        : out std_logic;
-      biu_rdy       : in  std_logic;
-      biu_err       : in  std_logic;
-      biu_word_size : out std_logic_vector(3 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      dbg_clk       : in    std_logic;
+      dbg_rst       : in    std_logic;
+      dbg_tdi       : in    std_logic;
+      dbg_tdo       : out   std_logic;
+      capture_dr_i  : in    std_logic;
+      shift_dr_i    : in    std_logic;
+      update_dr_i   : in    std_logic;
+      data_register : in    std_logic_vector(DATAREG_LEN - 1 downto 0);
+      module_select : in    std_logic;
+      inhibit       : out   std_logic;
+      biu_clk       : out   std_logic;
+      biu_rst       : out   std_logic;
+      biu_di        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_do        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_addr      : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      biu_strb      : out   std_logic;
+      biu_rw        : out   std_logic;
+      biu_rdy       : in    std_logic;
+      biu_err       : in    std_logic;
+      biu_word_size : out   std_logic_vector(3 downto 0)
     );
   end component;
 
   component peripheral_dbg_pu_riscv_ahb4_biu is
     generic (
+      -- Byte order and bus widths for aligning debug transfers.
       LITTLE_ENDIAN : std_logic := '1';
       ADDR_WIDTH    : integer   := 32;
       DATA_WIDTH    : integer   := 32
     );
     port (
-      biu_clk       : in  std_logic;
-      biu_rst       : in  std_logic;
-      biu_di        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_do        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_addr      : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-      biu_strb      : in  std_logic;
-      biu_rw        : in  std_logic;
-      biu_rdy       : out std_logic;
-      biu_err       : out std_logic;
-      biu_word_size : in  std_logic_vector(3 downto 0);
-      HCLK             : in  std_logic;
-      HRESETn          : in  std_logic;
-      HSEL             : out std_logic;
-      HADDR            : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      HWDATA           : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      HRDATA           : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      HWRITE           : out std_logic;
-      HSIZE            : out std_logic_vector(2 downto 0);
-      HBURST           : out std_logic_vector(2 downto 0);
-      HPROT            : out std_logic_vector(3 downto 0);
-      HTRANS           : out std_logic_vector(1 downto 0);
-      HMASTLOCK        : out std_logic;
-      HREADY           : in  std_logic;
-      HRESP            : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      biu_clk       : in    std_logic;
+      biu_rst       : in    std_logic;
+      biu_di        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_do        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_addr      : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      biu_strb      : in    std_logic;
+      biu_rw        : in    std_logic;
+      biu_rdy       : out   std_logic;
+      biu_err       : out   std_logic;
+      biu_word_size : in    std_logic_vector(3 downto 0);
+      hclk          : in    std_logic;
+      hreset_n      : in    std_logic;
+      hsel          : out   std_logic;
+      haddr         : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      hwdata        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      hrdata        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      hwrite        : out   std_logic;
+      hsize         : out   std_logic_vector(2 downto 0);
+      hburst        : out   std_logic_vector(2 downto 0);
+      hprot         : out   std_logic_vector(3 downto 0);
+      htrans        : out   std_logic_vector(1 downto 0);
+      hmastlock     : out   std_logic;
+      hready        : in    std_logic;
+      hresp         : in    std_logic
     );
   end component;
 
+  -- Clock and reset connections for the transfer logic.
   signal biu_clk       : std_logic;
   signal biu_rst       : std_logic;
-  signal biu_do        : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal biu_di        : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal biu_addr      : std_logic_vector(ADDR_WIDTH-1 downto 0);
+  signal biu_do        : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal biu_di        : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal biu_addr      : std_logic_vector(ADDR_WIDTH - 1 downto 0);
   signal biu_strb      : std_logic;
   signal biu_rw        : std_logic;
   signal biu_rdy       : std_logic;
@@ -163,7 +174,8 @@ architecture rtl of peripheral_dbg_pu_riscv_module_ahb4 is
 
 begin
 
-  bus_module_core_inst : peripheral_dbg_pu_riscv_bus_module_core
+  -- Connect the bus module core interface.
+  u_bus_module_core : peripheral_dbg_pu_riscv_bus_module_core
     generic map (
       ADDR_WIDTH  => ADDR_WIDTH,
       DATA_WIDTH  => DATA_WIDTH,
@@ -192,7 +204,8 @@ begin
       biu_word_size => biu_word_size
     );
 
-  ahb4_biu_i : peripheral_dbg_pu_riscv_ahb4_biu
+  -- Connect the AHB4 BIU interface.
+  u_ahb4_biu : peripheral_dbg_pu_riscv_ahb4_biu
     generic map (
       LITTLE_ENDIAN => '1',
       ADDR_WIDTH    => ADDR_WIDTH,
@@ -209,20 +222,20 @@ begin
       biu_rdy       => biu_rdy,
       biu_err       => biu_err,
       biu_word_size => biu_word_size,
-      HCLK             => HCLK,
-      HRESETn          => HRESETn,
-      HSEL             => HSEL,
-      HADDR            => HADDR,
-      HWDATA           => HWDATA,
-      HRDATA           => HRDATA,
-      HWRITE           => HWRITE,
-      HSIZE            => HSIZE,
-      HBURST           => HBURST,
-      HPROT            => HPROT,
-      HTRANS           => HTRANS,
-      HMASTLOCK        => HMASTLOCK,
-      HREADY           => HREADY,
-      HRESP            => HRESP
+      hclk          => hclk,
+      hreset_n      => hreset_n,
+      hsel          => hsel,
+      haddr         => haddr,
+      hwdata        => hwdata,
+      hrdata        => hrdata,
+      hwrite        => hwrite,
+      hsize         => hsize,
+      hburst        => hburst,
+      hprot         => hprot,
+      htrans        => htrans,
+      hmastlock     => hmastlock,
+      hready        => hready,
+      hresp         => hresp
     );
 
 end architecture rtl;

@@ -39,34 +39,43 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug packets through the ring.
 module peripheral_dbg_soc_debug_ring #(
+  // Number of local debug ports and routing parameters.
   parameter PORTS        = 1,
   parameter BUFFER_SIZE  = 4,
   parameter SUBNET_BITS  = 6,
   parameter LOCAL_SUBNET = 0
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Interface connections for id_map.
   input [PORTS-1:0][15:0] id_map,
 
-  input  dii_flit [PORTS-1:0] dii_in,
-  output dii_flit [PORTS-1:0] dii_out,
+  // Interface connections for dii_in through dii_out.
+  input  dii_flit_t [PORTS-1:0] dii_in,
+  output dii_flit_t [PORTS-1:0] dii_out,
 
+  // Interface connections for dii_in_ready through dii_out_ready.
   output [PORTS-1:0] dii_in_ready,
   input  [PORTS-1:0] dii_out_ready
 );
 
-  dii_flit [1:0][1:0] ext_port;
+  // External ring connection.
+  dii_flit_t [1:0][1:0] ext_port;
 
-  logic    [1:0][1:0] ext_port_ready;
+  // Backpressure from the external ring port.
+  logic [1:0][1:0] ext_port_ready;
 
+  // Connect the ring interface.
   peripheral_dbg_soc_debug_ring_expand #(
     .PORTS      (PORTS),
     .BUFFER_SIZE(BUFFER_SIZE)
-  ) ring (
+  ) u_ring (
     .*,
     .ext_in       (ext_port[0]),
     .ext_in_ready (ext_port_ready[0]),

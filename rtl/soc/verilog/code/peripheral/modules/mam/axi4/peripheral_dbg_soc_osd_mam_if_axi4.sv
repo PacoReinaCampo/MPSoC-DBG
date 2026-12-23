@@ -39,13 +39,17 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_axi4 #(
+  // Processor data width and associated bus dimensions in bits.
   parameter  XLEN = 32,
   parameter  PLEN = 32,
+  // Define sw.
   localparam SW   = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
+  // Flow control and payload for the transfer handshake.
   input                   req_valid,
   output reg              req_ready,
   input                   req_we,
@@ -53,58 +57,66 @@ module peripheral_dbg_soc_osd_mam_if_axi4 #(
   input                   req_burst,
   input      [      12:0] req_beats,
 
+  // Flow control and payload for the transfer handshake.
   input                   write_valid,
   input      [XLEN  -1:0] write_data,
   input      [SW    -1:0] write_strb,
   output reg              write_ready,
 
+  // Flow control and payload for the transfer handshake.
   output reg              read_valid,
   output reg [XLEN  -1:0] read_data,
   input                   read_ready,
 
-  output     [       3:0] axi4_awid_o,
-  output     [PLEN  -1:0] axi4_awaddr_o,
-  output     [       7:0] axi4_awlen_o,
-  output     [       2:0] axi4_awsize_o,
-  output     [       1:0] axi4_awburst_o,
-  output                  axi4_awlock_o,
-  output     [       3:0] axi4_awcache_o,
-  output     [       2:0] axi4_awprot_o,
-  output     [       3:0] axi4_awqos_o,
-  output                  axi4_awvalid_o,
-  input                   axi4_awready_i,
+  // AXI address, data and response handshakes.
+  output [       3:0] axi4_awid_o,
+  output [PLEN  -1:0] axi4_awaddr_o,
+  output [       7:0] axi4_awlen_o,
+  output [       2:0] axi4_awsize_o,
+  output [       1:0] axi4_awburst_o,
+  output              axi4_awlock_o,
+  output [       3:0] axi4_awcache_o,
+  output [       2:0] axi4_awprot_o,
+  output [       3:0] axi4_awqos_o,
+  output              axi4_awvalid_o,
+  input               axi4_awready_i,
 
-  output     [XLEN  -1:0] axi4_wdata_o,
-  output     [SW    -1:0] axi4_wstrb_o,
-  output                  axi4_wlast_o,
-  output                  axi4_wvalid_o,
-  input                   axi4_wready_i,
+  // Flow control and payload for the transfer handshake.
+  output [XLEN  -1:0] axi4_wdata_o,
+  output [SW    -1:0] axi4_wstrb_o,
+  output              axi4_wlast_o,
+  output              axi4_wvalid_o,
+  input               axi4_wready_i,
 
-  input      [       3:0] axi4_bid_i,
-  input      [       1:0] axi4_bresp_i,
-  input                   axi4_bvalid_i,
-  output                  axi4_bready_o,
+  // Flow control and payload for the transfer handshake.
+  input  [3:0] axi4_bid_i,
+  input  [1:0] axi4_bresp_i,
+  input        axi4_bvalid_i,
+  output       axi4_bready_o,
 
-  output     [       3:0] axi4_arid_o,
-  output     [PLEN  -1:0] axi4_araddr_o,
-  output     [       7:0] axi4_arlen_o,
-  output     [       2:0] axi4_arsize_o,
-  output     [       1:0] axi4_arburst_o,
-  output                  axi4_arlock_o,
-  output     [       3:0] axi4_arcache_o,
-  output     [       2:0] axi4_arprot_o,
-  output     [       3:0] axi4_arqos_o,
-  output                  axi4_arvalid_o,
-  input                   axi4_arready_i,
+  // Flow control and payload for the transfer handshake.
+  output [       3:0] axi4_arid_o,
+  output [PLEN  -1:0] axi4_araddr_o,
+  output [       7:0] axi4_arlen_o,
+  output [       2:0] axi4_arsize_o,
+  output [       1:0] axi4_arburst_o,
+  output              axi4_arlock_o,
+  output [       3:0] axi4_arcache_o,
+  output [       2:0] axi4_arprot_o,
+  output [       3:0] axi4_arqos_o,
+  output              axi4_arvalid_o,
+  input               axi4_arready_i,
 
-  input      [       3:0] axi4_rid_i,
-  input      [XLEN  -1:0] axi4_rdata_i,
-  input      [       1:0] axi4_rresp_i,
-  input                   axi4_rlast_i,
-  input                   axi4_rvalid_i,
-  output                  axi4_rready_o
+  // Flow control and payload for the transfer handshake.
+  input  [       3:0] axi4_rid_i,
+  input  [XLEN  -1:0] axi4_rdata_i,
+  input  [       1:0] axi4_rresp_i,
+  input               axi4_rlast_i,
+  input               axi4_rvalid_i,
+  output              axi4_rready_o
 );
 
+  // Data representation for state.
   typedef enum logic [2:0] {
     STATE_IDLE,
     STATE_WWAIT,
@@ -115,19 +127,23 @@ module peripheral_dbg_soc_osd_mam_if_axi4 #(
     STATE_RWAIT
   } state_t;
 
-  state_t          state;
-  reg              burst_reg;
-  reg [PLEN  -1:0] addr_reg;
-  reg [XLEN  -1:0] wdata_reg;
-  reg [SW    -1:0] wstrb_reg;
-  reg [XLEN  -1:0] rdata_reg;
-  reg [      12:0] beats_reg;
-  reg              aw_done;
-  reg              w_done;
+  // Track progress through the transfer sequence.
+  state_t              state;
+  // Latch the request address and associated transfer fields.
+  reg                  burst_reg;
+  reg     [PLEN  -1:0] addr_reg;
+  reg     [XLEN  -1:0] wdata_reg;
+  reg     [SW    -1:0] wstrb_reg;
+  reg     [XLEN  -1:0] rdata_reg;
+  reg     [      12:0] beats_reg;
+  reg                  aw_done;
+  reg                  w_done;
 
+  // Encode the number of bytes per AXI transfer.
   wire [2:0] axsize = (XLEN == 64) ? 3'b011 : (XLEN == 32) ? 3'b010 : (XLEN == 16) ? 3'b001 : 3'b000;
 
-  always_ff @(posedge clk_i) begin
+  // Update state, burst_reg on the rising edge of clk_i.
+  always_ff @(posedge clk_i) begin : p_state
     if (rst_i) begin
       state     <= STATE_IDLE;
       burst_reg <= 1'b0;
@@ -171,9 +187,8 @@ module peripheral_dbg_soc_osd_mam_if_axi4 #(
         end
         STATE_WREQ: begin
           if (axi4_awvalid_o && axi4_awready_i) aw_done <= 1'b1;
-          if (axi4_wvalid_o  && axi4_wready_i)  w_done  <= 1'b1;
-          if ((aw_done || (axi4_awvalid_o && axi4_awready_i)) &&
-              (w_done  || (axi4_wvalid_o  && axi4_wready_i))) begin
+          if (axi4_wvalid_o && axi4_wready_i) w_done <= 1'b1;
+          if ((aw_done || (axi4_awvalid_o && axi4_awready_i)) && (w_done || (axi4_wvalid_o && axi4_wready_i))) begin
             state <= STATE_WRESP;
           end
         end
@@ -221,12 +236,11 @@ module peripheral_dbg_soc_osd_mam_if_axi4 #(
     end
   end
 
-  assign req_ready      = (state == STATE_IDLE);
-  assign write_ready    = ((state == STATE_IDLE) && req_valid && req_we) ||
-                          (state == STATE_WWAIT) ||
-                          ((state == STATE_WRESP) && axi4_bvalid_i && (beats_reg > 13'd1));
-  assign read_valid     = (state == STATE_RWAIT);
-  assign read_data      = rdata_reg;
+  assign req_ready = (state == STATE_IDLE);
+  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) || (state == STATE_WWAIT) ||
+    ((state == STATE_WRESP) && axi4_bvalid_i && (beats_reg > 13'd1));
+  assign read_valid = (state == STATE_RWAIT);
+  assign read_data = rdata_reg;
 
   assign axi4_awid_o    = 4'h0;
   assign axi4_awaddr_o  = addr_reg;
@@ -239,11 +253,11 @@ module peripheral_dbg_soc_osd_mam_if_axi4 #(
   assign axi4_awqos_o   = 4'h0;
   assign axi4_awvalid_o = (state == STATE_WREQ) && !aw_done;
 
-  assign axi4_wdata_o   = wdata_reg;
-  assign axi4_wstrb_o   = wstrb_reg;
-  assign axi4_wlast_o   = 1'b1;
-  assign axi4_wvalid_o  = (state == STATE_WREQ) && !w_done;
-  assign axi4_bready_o  = (state == STATE_WRESP);
+  assign axi4_wdata_o  = wdata_reg;
+  assign axi4_wstrb_o  = wstrb_reg;
+  assign axi4_wlast_o  = 1'b1;
+  assign axi4_wvalid_o = (state == STATE_WREQ) && !w_done;
+  assign axi4_bready_o = (state == STATE_WRESP);
 
   assign axi4_arid_o    = 4'h0;
   assign axi4_araddr_o  = addr_reg;

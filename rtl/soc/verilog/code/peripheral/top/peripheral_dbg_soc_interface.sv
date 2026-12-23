@@ -39,9 +39,11 @@
 //   Stefan Wallentowitz <stefan.wallentowitz@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Interconnect host and debug modules.
 module peripheral_dbg_soc_interface #(
+  // Vendor and system identification fields for discovery.
   parameter SYSTEM_VENDOR_ID         = 0,
   parameter SYSTEM_DEVICE_ID         = 0,
   parameter NUM_MODULES              = 0,
@@ -50,6 +52,7 @@ module peripheral_dbg_soc_interface #(
   parameter LOCAL_SUBNET             = 0,
   parameter DEBUG_ROUTER_BUFFER_SIZE = 4
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
@@ -58,15 +61,16 @@ module peripheral_dbg_soc_interface #(
   input         glip_in_valid,
   output        glip_in_ready,
 
+  // Flow control and payload for the transfer handshake.
   output [15:0] glip_out_data,
   output        glip_out_valid,
   input         glip_out_ready,
 
   // ring connection
-  output dii_flit [1:0] ring_out,
-  input  dii_flit [1:0] ring_in,
-  input           [1:0] ring_out_ready,
-  output          [1:0] ring_in_ready,
+  output dii_flit_t [1:0] ring_out,
+  input  dii_flit_t [1:0] ring_in,
+  input             [1:0] ring_out_ready,
+  output            [1:0] ring_in_ready,
 
   // system reset request
   output sys_rst,
@@ -75,29 +79,38 @@ module peripheral_dbg_soc_interface #(
   output cpu_rst
 );
 
-  dii_flit       ring_tie;
-  logic          ring_tie_ready;
+  // Interconnect for ring_tie.
+  dii_flit_t ring_tie;
+  // Working values for ring_tie_ready.
+  logic      ring_tie_ready;
 
-  dii_flit [1:0] dii_in;
-  dii_flit [1:0] dii_out;
+  // Incoming and outgoing debug flits.
+  dii_flit_t [1:0] dii_in;
+  dii_flit_t [1:0] dii_out;
 
-  logic    [1:0] dii_out_ready;
-  logic    [1:0] dii_in_ready;
+  // Carry backpressure in each direction.
+  logic [1:0] dii_out_ready;
+  logic [1:0] dii_in_ready;
 
-  dii_flit       him_debug_in;
-  dii_flit       him_debug_out;
+  // Debug interconnect flits and backpressure.
+  dii_flit_t him_debug_in;
+  dii_flit_t him_debug_out;
 
-  logic          him_debug_in_ready;
-  logic          him_debug_out_ready;
+  // Debug interconnect flits and backpressure.
+  logic him_debug_in_ready;
+  logic him_debug_out_ready;
 
-  dii_flit       scm_debug_in;
-  dii_flit       scm_debug_out;
+  // Debug interconnect flits and backpressure.
+  dii_flit_t scm_debug_in;
+  dii_flit_t scm_debug_out;
 
-  logic          scm_debug_in_ready;
-  logic          scm_debug_out_ready;
+  // Debug interconnect flits and backpressure.
+  logic scm_debug_in_ready;
+  logic scm_debug_out_ready;
 
   assign ring_tie.valid = 0;
 
+  // Connect the peripheral DBG soc ring router gateway interface.
   peripheral_dbg_soc_ring_router_gateway #(
     .BUFFER_SIZE (DEBUG_ROUTER_BUFFER_SIZE),
     .SUBNET_BITS (SUBNET_BITS),

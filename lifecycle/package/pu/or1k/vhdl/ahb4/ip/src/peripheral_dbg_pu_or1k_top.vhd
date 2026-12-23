@@ -41,13 +41,16 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_or1k_defines.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_or1k_defines_pkg.all;
+
+-- Select the active debug chain and route its serial response.
 
 entity peripheral_dbg_pu_or1k_top is
   generic (
-    DBG_AHB4_SUPPORTED : string := "ENABLED";
+    -- Select which debug chains to instantiate and whether to use high-speed transfers.
+    DBG_AHB4_SUPPORTED     : string := "ENABLED";
     DBG_CPU0_SUPPORTED     : string := "ENABLED";
     DBG_CPU1_SUPPORTED     : string := "NONE";
     DBG_JSP_SUPPORTED      : string := "ENABLED";
@@ -56,195 +59,209 @@ entity peripheral_dbg_pu_or1k_top is
   );
   port (
     -- JTAG signals
-    tck_i          : in  std_logic;
-    tdi_i          : in  std_logic;
-    tdo_o          : out std_logic;
-    rst_i          : in  std_logic;
+    tck_i : in    std_logic;
+    tdi_i : in    std_logic;
+    tdo_o : out   std_logic;
+    rst_i : in    std_logic;
 
     -- TAP states
-    shift_dr_i     : in  std_logic;
-    pause_dr_i     : in  std_logic;
-    update_dr_i    : in  std_logic;
-    capture_dr_i   : in  std_logic;
+    shift_dr_i   : in    std_logic;
+    pause_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
+    capture_dr_i : in    std_logic;
 
     -- Module select from TAP
-    debug_select_i : in  std_logic;
+    debug_select_i : in    std_logic;
 
     -- AMBA4 AHB-Lite Bus Interface master
-    ahb4_clk_i         : in  std_logic;
-    ahb4_rstn_i        : in  std_logic;
-    ahb4_hsel_o        : out std_logic;
-    ahb4_haddr_o       : out std_logic_vector(31 downto 0);
-    ahb4_hwdata_o      : out std_logic_vector(31 downto 0);
-    ahb4_hrdata_i      : in  std_logic_vector(31 downto 0);
-    ahb4_hwrite_o      : out std_logic;
-    ahb4_hsize_o       : out std_logic_vector(2 downto 0);
-    ahb4_hburst_o      : out std_logic_vector(2 downto 0);
-    ahb4_hprot_o       : out std_logic_vector(3 downto 0);
-    ahb4_htrans_o      : out std_logic_vector(1 downto 0);
-    ahb4_hmastlock_o   : out std_logic;
-    ahb4_hready_i      : in  std_logic;
-    ahb4_hresp_i       : in  std_logic;
+    ahb4_clk_i       : in    std_logic;
+    ahb4_rstn_i      : in    std_logic;
+    ahb4_hsel_o      : out   std_logic;
+    ahb4_haddr_o     : out   std_logic_vector(31 downto 0);
+    ahb4_hwdata_o    : out   std_logic_vector(31 downto 0);
+    ahb4_hrdata_i    : in    std_logic_vector(31 downto 0);
+    ahb4_hwrite_o    : out   std_logic;
+    ahb4_hsize_o     : out   std_logic_vector(2 downto 0);
+    ahb4_hburst_o    : out   std_logic_vector(2 downto 0);
+    ahb4_hprot_o     : out   std_logic_vector(3 downto 0);
+    ahb4_htrans_o    : out   std_logic_vector(1 downto 0);
+    ahb4_hmastlock_o : out   std_logic;
+    ahb4_hready_i    : in    std_logic;
+    ahb4_hresp_i     : in    std_logic;
 
     -- CPU signals
-    cpu0_clk_i     : in  std_logic;
-    cpu0_addr_o    : out std_logic_vector(31 downto 0);
-    cpu0_data_i    : in  std_logic_vector(31 downto 0);
-    cpu0_data_o    : out std_logic_vector(31 downto 0);
-    cpu0_bp_i      : in  std_logic;
-    cpu0_stall_o   : out std_logic;
-    cpu0_stb_o     : out std_logic;
-    cpu0_we_o      : out std_logic;
-    cpu0_ack_i     : in  std_logic;
-    cpu0_rst_o     : out std_logic;
+    cpu0_clk_i   : in    std_logic;
+    cpu0_addr_o  : out   std_logic_vector(31 downto 0);
+    cpu0_data_i  : in    std_logic_vector(31 downto 0);
+    cpu0_data_o  : out   std_logic_vector(31 downto 0);
+    cpu0_bp_i    : in    std_logic;
+    cpu0_stall_o : out   std_logic;
+    cpu0_stb_o   : out   std_logic;
+    cpu0_we_o    : out   std_logic;
+    cpu0_ack_i   : in    std_logic;
+    cpu0_rst_o   : out   std_logic;
 
-    cpu1_clk_i     : in  std_logic;
-    cpu1_addr_o    : out std_logic_vector(31 downto 0);
-    cpu1_data_i    : in  std_logic_vector(31 downto 0);
-    cpu1_data_o    : out std_logic_vector(31 downto 0);
-    cpu1_bp_i      : in  std_logic;
-    cpu1_stall_o   : out std_logic;
-    cpu1_stb_o     : out std_logic;
-    cpu1_we_o      : out std_logic;
-    cpu1_ack_i     : in  std_logic;
-    cpu1_rst_o     : out std_logic;
+    -- Clock and reset connections for the transfer logic.
+    cpu1_clk_i   : in    std_logic;
+    cpu1_addr_o  : out   std_logic_vector(31 downto 0);
+    cpu1_data_i  : in    std_logic_vector(31 downto 0);
+    cpu1_data_o  : out   std_logic_vector(31 downto 0);
+    cpu1_bp_i    : in    std_logic;
+    cpu1_stall_o : out   std_logic;
+    cpu1_stb_o   : out   std_logic;
+    cpu1_we_o    : out   std_logic;
+    cpu1_ack_i   : in    std_logic;
+    cpu1_rst_o   : out   std_logic;
 
     -- AMBA4 AHB-Lite Bus Interface JSP slave
-    ahb4_jsp_hsel_i    : in  std_logic;
-    ahb4_jsp_haddr_i   : in  std_logic_vector(31 downto 0);
-    ahb4_jsp_hwdata_i  : in  std_logic_vector(31 downto 0);
-    ahb4_jsp_hrdata_o  : out std_logic_vector(31 downto 0);
-    ahb4_jsp_hwrite_i  : in  std_logic;
-    ahb4_jsp_hsize_i   : in  std_logic_vector(2 downto 0);
-    ahb4_jsp_hburst_i  : in  std_logic_vector(2 downto 0);
-    ahb4_jsp_hprot_i   : in  std_logic_vector(3 downto 0);
-    ahb4_jsp_htrans_i  : in  std_logic_vector(1 downto 0);
-    ahb4_jsp_hmastlock_i : in  std_logic;
-    ahb4_jsp_hready_i  : in  std_logic;
-    ahb4_jsp_hready_o  : out std_logic;
-    ahb4_jsp_hresp_o   : out std_logic;
-    int_o              : out std_logic
+    ahb4_jsp_hsel_i      : in    std_logic;
+    ahb4_jsp_haddr_i     : in    std_logic_vector(31 downto 0);
+    ahb4_jsp_hwdata_i    : in    std_logic_vector(31 downto 0);
+    ahb4_jsp_hrdata_o    : out   std_logic_vector(31 downto 0);
+    ahb4_jsp_hwrite_i    : in    std_logic;
+    ahb4_jsp_hsize_i     : in    std_logic_vector(2 downto 0);
+    ahb4_jsp_hburst_i    : in    std_logic_vector(2 downto 0);
+    ahb4_jsp_hprot_i     : in    std_logic_vector(3 downto 0);
+    ahb4_jsp_htrans_i    : in    std_logic_vector(1 downto 0);
+    ahb4_jsp_hmastlock_i : in    std_logic;
+    ahb4_jsp_hready_i    : in    std_logic;
+    ahb4_jsp_hready_o    : out   std_logic;
+    ahb4_jsp_hresp_o     : out   std_logic;
+    int_o                : out   std_logic
   );
 end entity peripheral_dbg_pu_or1k_top;
+
+-- Implement the or1k top datapath and control.
 
 architecture rtl of peripheral_dbg_pu_or1k_top is
 
   component peripheral_dbg_pu_or1k_module_ahb4 is
     generic (
+      -- Select high-speed or standard serial transfer timing.
       ADBG_USE_HISPEED : string := "ENABLED"
     );
     port (
-      tck_i           : in  std_logic;
-      module_tdo_o    : out std_logic;
-      tdi_i           : in  std_logic;
-      capture_dr_i    : in  std_logic;
-      shift_dr_i      : in  std_logic;
-      update_dr_i     : in  std_logic;
-      data_register_i : in  std_logic_vector(52 downto 0);
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-      rst_i           : in  std_logic;
-      ahb4_clk_i         : in  std_logic;
-      ahb4_rstn_i        : in  std_logic;
-      ahb4_hsel_o        : out std_logic;
-      ahb4_haddr_o       : out std_logic_vector(31 downto 0);
-      ahb4_hwdata_o      : out std_logic_vector(31 downto 0);
-      ahb4_hrdata_i      : in  std_logic_vector(31 downto 0);
-      ahb4_hwrite_o      : out std_logic;
-      ahb4_hsize_o       : out std_logic_vector(2 downto 0);
-      ahb4_hburst_o      : out std_logic_vector(2 downto 0);
-      ahb4_hprot_o       : out std_logic_vector(3 downto 0);
-      ahb4_htrans_o      : out std_logic_vector(1 downto 0);
-      ahb4_hmastlock_o   : out std_logic;
-      ahb4_hready_i      : in  std_logic;
-      ahb4_hresp_i       : in  std_logic
+      -- Clock and reset connections for the serial debug path.
+      tck_i            : in    std_logic;
+      module_tdo_o     : out   std_logic;
+      tdi_i            : in    std_logic;
+      capture_dr_i     : in    std_logic;
+      shift_dr_i       : in    std_logic;
+      update_dr_i      : in    std_logic;
+      data_register_i  : in    std_logic_vector(52 downto 0);
+      module_select_i  : in    std_logic;
+      top_inhibit_o    : out   std_logic;
+      rst_i            : in    std_logic;
+      ahb4_clk_i       : in    std_logic;
+      ahb4_rstn_i      : in    std_logic;
+      ahb4_hsel_o      : out   std_logic;
+      ahb4_haddr_o     : out   std_logic_vector(31 downto 0);
+      ahb4_hwdata_o    : out   std_logic_vector(31 downto 0);
+      ahb4_hrdata_i    : in    std_logic_vector(31 downto 0);
+      ahb4_hwrite_o    : out   std_logic;
+      ahb4_hsize_o     : out   std_logic_vector(2 downto 0);
+      ahb4_hburst_o    : out   std_logic_vector(2 downto 0);
+      ahb4_hprot_o     : out   std_logic_vector(3 downto 0);
+      ahb4_htrans_o    : out   std_logic_vector(1 downto 0);
+      ahb4_hmastlock_o : out   std_logic;
+      ahb4_hready_i    : in    std_logic;
+      ahb4_hresp_i     : in    std_logic
     );
   end component;
 
   component peripheral_dbg_pu_or1k_module is
     generic (
+      -- Select high-speed or standard serial transfer timing.
       ADBG_USE_HISPEED : string := "ENABLED"
     );
     port (
-      tck_i           : in  std_logic;
-      module_tdo_o    : out std_logic;
-      tdi_i           : in  std_logic;
-      capture_dr_i    : in  std_logic;
-      shift_dr_i      : in  std_logic;
-      update_dr_i     : in  std_logic;
-      data_register_i : in  std_logic_vector(52 downto 0);
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-      rst_i           : in  std_logic;
-      cpu_clk_i       : in  std_logic;
-      cpu_addr_o      : out std_logic_vector(31 downto 0);
-      cpu_data_i      : in  std_logic_vector(31 downto 0);
-      cpu_data_o      : out std_logic_vector(31 downto 0);
-      cpu_stb_o       : out std_logic;
-      cpu_we_o        : out std_logic;
-      cpu_ack_i       : in  std_logic;
-      cpu_rst_o       : out std_logic;
-      cpu_bp_i        : in  std_logic;
-      cpu_stall_o     : out std_logic
+      -- Clock and reset connections for the serial debug path.
+      tck_i           : in    std_logic;
+      module_tdo_o    : out   std_logic;
+      tdi_i           : in    std_logic;
+      capture_dr_i    : in    std_logic;
+      shift_dr_i      : in    std_logic;
+      update_dr_i     : in    std_logic;
+      data_register_i : in    std_logic_vector(52 downto 0);
+      module_select_i : in    std_logic;
+      top_inhibit_o   : out   std_logic;
+      rst_i           : in    std_logic;
+      cpu_clk_i       : in    std_logic;
+      cpu_addr_o      : out   std_logic_vector(31 downto 0);
+      cpu_data_i      : in    std_logic_vector(31 downto 0);
+      cpu_data_o      : out   std_logic_vector(31 downto 0);
+      cpu_stb_o       : out   std_logic;
+      cpu_we_o        : out   std_logic;
+      cpu_ack_i       : in    std_logic;
+      cpu_rst_o       : out   std_logic;
+      cpu_bp_i        : in    std_logic;
+      cpu_stall_o     : out   std_logic
     );
   end component;
 
   component peripheral_dbg_pu_or1k_jsp_module is
     generic (
+      -- Enable serial transfers spanning multiple bytes.
       ADBG_JSP_SUPPORT_MULTI : string := "ENABLED"
     );
     port (
-      tck_i           : in  std_logic;
-      module_tdo_o    : out std_logic;
-      tdi_i           : in  std_logic;
-      capture_dr_i    : in  std_logic;
-      shift_dr_i      : in  std_logic;
-      update_dr_i     : in  std_logic;
-      data_register_i : in  std_logic_vector(52 downto 0);
-      debug_select_i  : in  std_logic;
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-      rst_i           : in  std_logic;
-      ahb4_clk_i         : in  std_logic;
-      ahb4_rstn_i        : in  std_logic;
-      ahb4_hsel_i        : in  std_logic;
-      ahb4_haddr_i       : in  std_logic_vector(31 downto 0);
-      ahb4_hwdata_i      : in  std_logic_vector(31 downto 0);
-      ahb4_hrdata_o      : out std_logic_vector(31 downto 0);
-      ahb4_hwrite_i      : in  std_logic;
-      ahb4_hsize_i       : in  std_logic_vector(2 downto 0);
-      ahb4_hburst_i      : in  std_logic_vector(2 downto 0);
-      ahb4_hprot_i       : in  std_logic_vector(3 downto 0);
-      ahb4_htrans_i      : in  std_logic_vector(1 downto 0);
-      ahb4_hmastlock_i   : in  std_logic;
-      ahb4_hready_i      : in  std_logic;
-      ahb4_hready_o      : out std_logic;
-      ahb4_hresp_o       : out std_logic;
-      int_o              : out std_logic
+      -- Clock and reset connections for the serial debug path.
+      tck_i            : in    std_logic;
+      module_tdo_o     : out   std_logic;
+      tdi_i            : in    std_logic;
+      capture_dr_i     : in    std_logic;
+      shift_dr_i       : in    std_logic;
+      update_dr_i      : in    std_logic;
+      data_register_i  : in    std_logic_vector(52 downto 0);
+      debug_select_i   : in    std_logic;
+      module_select_i  : in    std_logic;
+      top_inhibit_o    : out   std_logic;
+      rst_i            : in    std_logic;
+      ahb4_clk_i       : in    std_logic;
+      ahb4_rstn_i      : in    std_logic;
+      ahb4_hsel_i      : in    std_logic;
+      ahb4_haddr_i     : in    std_logic_vector(31 downto 0);
+      ahb4_hwdata_i    : in    std_logic_vector(31 downto 0);
+      ahb4_hrdata_o    : out   std_logic_vector(31 downto 0);
+      ahb4_hwrite_i    : in    std_logic;
+      ahb4_hsize_i     : in    std_logic_vector(2 downto 0);
+      ahb4_hburst_i    : in    std_logic_vector(2 downto 0);
+      ahb4_hprot_i     : in    std_logic_vector(3 downto 0);
+      ahb4_htrans_i    : in    std_logic_vector(1 downto 0);
+      ahb4_hmastlock_i : in    std_logic;
+      ahb4_hready_i    : in    std_logic;
+      ahb4_hready_o    : out   std_logic;
+      ahb4_hresp_o     : out   std_logic;
+      int_o            : out   std_logic
     );
   end component;
 
-  signal tdo_ahb4       : std_logic;
-  signal tdo_cpu0        : std_logic;
-  signal tdo_cpu1        : std_logic;
-  signal tdo_jsp         : std_logic;
+  -- Serial return paths and control for the enabled debug chains.
+  signal tdo_ahb4 : std_logic;
+  signal tdo_cpu0 : std_logic;
+  signal tdo_cpu1 : std_logic;
+  signal tdo_jsp  : std_logic;
 
-  signal input_shift_reg : std_logic_vector(DBG_TOP_MODULE_DATA_LEN-1 downto 0);
-  signal module_id_reg   : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH-1 downto 0);
+  -- Capture serial commands and retain the selected module identifier.
+  signal input_shift_reg : std_logic_vector(DBG_TOP_MODULE_DATA_LEN - 1 downto 0);
+  signal module_id_reg   : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH - 1 downto 0);
 
-  signal select_cmd      : std_logic;
-  signal module_id_in    : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH-1 downto 0);
-  signal module_selects  : std_logic_vector(DBG_TOP_MAX_MODULES-1 downto 0);
-  signal select_inhibit  : std_logic;
-  signal module_inhibit  : std_logic_vector(3 downto 0);
+  -- Decode the module selection instruction and mask busy chains.
+  signal select_cmd     : std_logic;
+  signal module_id_in   : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH - 1 downto 0);
+  signal module_selects : std_logic_vector(DBG_TOP_MAX_MODULES - 1 downto 0);
+  signal select_inhibit : std_logic;
+  signal module_inhibit : std_logic_vector(3 downto 0);
 
 begin
 
   select_cmd   <= input_shift_reg(52);
   module_id_in <= input_shift_reg(51 downto 50);
 
+  -- Update module_id_reg on the rising edge of tck_i.
   p_mod_id : process (tck_i, rst_i)
   begin
+
     if (rst_i = '1') then
       module_id_reg <= (others => '0');
     elsif rising_edge(tck_i) then
@@ -252,16 +269,22 @@ begin
         module_id_reg <= module_id_in;
       end if;
     end if;
-  end process;
 
+  end process p_mod_id;
+
+  -- Compute module_selects from the current inputs.
   p_mod_sel : process (module_id_reg)
   begin
-    module_selects                                    <= (others => '0');
-    module_selects(to_integer(unsigned(module_id_reg))) <= '1';
-  end process;
 
+    module_selects                                      <= (others => '0');
+    module_selects(to_integer(unsigned(module_id_reg))) <= '1';
+
+  end process p_mod_sel;
+
+  -- Update input_shift_reg on the rising edge of tck_i.
   p_shift : process (tck_i, rst_i)
   begin
+
     if (rst_i = '1') then
       input_shift_reg <= (others => '0');
     elsif rising_edge(tck_i) then
@@ -269,48 +292,58 @@ begin
         input_shift_reg <= tdi_i & input_shift_reg(52 downto 1);
       end if;
     end if;
-  end process;
+
+  end process p_shift;
+
+  -- Enable the AHB4 debug path.
 
   gen_ahb4 : if (DBG_AHB4_SUPPORTED /= "NONE") generate
-    i_dbg_ahb4 : peripheral_dbg_pu_or1k_module_ahb4
+    -- Connect the DBG AHB4 interface.
+    u_dbg_ahb4 : peripheral_dbg_pu_or1k_module_ahb4
       generic map (
         ADBG_USE_HISPEED => ADBG_USE_HISPEED
       )
       port map (
-        tck_i           => tck_i,
-        module_tdo_o    => tdo_ahb4,
-        tdi_i           => tdi_i,
-        capture_dr_i    => capture_dr_i,
-        shift_dr_i      => shift_dr_i,
-        update_dr_i     => update_dr_i,
-        data_register_i => input_shift_reg,
-        module_select_i => module_selects(to_integer(unsigned(DBG_TOP_AHB4_DEBUG_MODULE))),
-        top_inhibit_o   => module_inhibit(to_integer(unsigned(DBG_TOP_AHB4_DEBUG_MODULE))),
-        rst_i           => rst_i,
-        ahb4_clk_i         => ahb4_clk_i,
-        ahb4_rstn_i        => ahb4_rstn_i,
-        ahb4_hsel_o        => ahb4_hsel_o,
-        ahb4_haddr_o       => ahb4_haddr_o,
-        ahb4_hwdata_o      => ahb4_hwdata_o,
-        ahb4_hrdata_i      => ahb4_hrdata_i,
-        ahb4_hwrite_o      => ahb4_hwrite_o,
-        ahb4_hsize_o       => ahb4_hsize_o,
-        ahb4_hburst_o      => ahb4_hburst_o,
-        ahb4_hprot_o       => ahb4_hprot_o,
-        ahb4_htrans_o      => ahb4_htrans_o,
-        ahb4_hmastlock_o   => ahb4_hmastlock_o,
-        ahb4_hready_i      => ahb4_hready_i,
-        ahb4_hresp_i       => ahb4_hresp_i
+        tck_i            => tck_i,
+        module_tdo_o     => tdo_ahb4,
+        tdi_i            => tdi_i,
+        capture_dr_i     => capture_dr_i,
+        shift_dr_i       => shift_dr_i,
+        update_dr_i      => update_dr_i,
+        data_register_i  => input_shift_reg,
+        module_select_i  => module_selects(to_integer(unsigned(DBG_TOP_AHB4_DEBUG_MODULE))),
+        top_inhibit_o    => module_inhibit(to_integer(unsigned(DBG_TOP_AHB4_DEBUG_MODULE))),
+        rst_i            => rst_i,
+        ahb4_clk_i       => ahb4_clk_i,
+        ahb4_rstn_i      => ahb4_rstn_i,
+        ahb4_hsel_o      => ahb4_hsel_o,
+        ahb4_haddr_o     => ahb4_haddr_o,
+        ahb4_hwdata_o    => ahb4_hwdata_o,
+        ahb4_hrdata_i    => ahb4_hrdata_i,
+        ahb4_hwrite_o    => ahb4_hwrite_o,
+        ahb4_hsize_o     => ahb4_hsize_o,
+        ahb4_hburst_o    => ahb4_hburst_o,
+        ahb4_hprot_o     => ahb4_hprot_o,
+        ahb4_htrans_o    => ahb4_htrans_o,
+        ahb4_hmastlock_o => ahb4_hmastlock_o,
+        ahb4_hready_i    => ahb4_hready_i,
+        ahb4_hresp_i     => ahb4_hresp_i
       );
-  end generate;
+
+  end generate gen_ahb4;
+
+  -- Tie off the disabled AHB4 debug path.
 
   gen_no_ahb4 : if (DBG_AHB4_SUPPORTED = "NONE") generate
-    tdo_ahb4                                           <= '0';
+    tdo_ahb4                                                        <= '0';
     module_inhibit(to_integer(unsigned(DBG_TOP_AHB4_DEBUG_MODULE))) <= '0';
-  end generate;
+  end generate gen_no_ahb4;
+
+  -- Enable the cpu0 debug path.
 
   gen_cpu0 : if (DBG_CPU0_SUPPORTED /= "NONE") generate
-    i_dbg_cpu_or1k : peripheral_dbg_pu_or1k_module
+    -- Connect the processor debug interface.
+    u_dbg_cpu_or1k : peripheral_dbg_pu_or1k_module
       generic map (
         ADBG_USE_HISPEED => ADBG_USE_HISPEED
       )
@@ -336,21 +369,27 @@ begin
         cpu_ack_i       => cpu0_ack_i,
         cpu_rst_o       => cpu0_rst_o
       );
-  end generate;
+
+  end generate gen_cpu0;
+
+  -- Tie off the disabled cpu0 debug path.
 
   gen_no_cpu0 : if (DBG_CPU0_SUPPORTED = "NONE") generate
-    tdo_cpu0                                                    <= '0';
+    tdo_cpu0                                                        <= '0';
     module_inhibit(to_integer(unsigned(DBG_TOP_CPU0_DEBUG_MODULE))) <= '0';
-    cpu0_addr_o                                                 <= (others => '0');
-    cpu0_data_o                                                 <= (others => '0');
-    cpu0_stall_o                                                <= '0';
-    cpu0_stb_o                                                  <= '0';
-    cpu0_we_o                                                   <= '0';
-    cpu0_rst_o                                                  <= '0';
-  end generate;
+    cpu0_addr_o                                                     <= (others => '0');
+    cpu0_data_o                                                     <= (others => '0');
+    cpu0_stall_o                                                    <= '0';
+    cpu0_stb_o                                                      <= '0';
+    cpu0_we_o                                                       <= '0';
+    cpu0_rst_o                                                      <= '0';
+  end generate gen_no_cpu0;
+
+  -- Enable the cpu1 debug path.
 
   gen_cpu1 : if (DBG_CPU1_SUPPORTED /= "NONE") generate
-    i_dbg_cpu_2 : peripheral_dbg_pu_or1k_module
+    -- Connect the DBG CPU 2 interface.
+    u_dbg_cpu_2 : peripheral_dbg_pu_or1k_module
       generic map (
         ADBG_USE_HISPEED => ADBG_USE_HISPEED
       )
@@ -376,71 +415,89 @@ begin
         cpu_ack_i       => cpu1_ack_i,
         cpu_rst_o       => cpu1_rst_o
       );
-  end generate;
+
+  end generate gen_cpu1;
+
+  -- Tie off the disabled cpu1 debug path.
 
   gen_no_cpu1 : if (DBG_CPU1_SUPPORTED = "NONE") generate
-    tdo_cpu1                                                    <= '0';
+    tdo_cpu1                                                        <= '0';
     module_inhibit(to_integer(unsigned(DBG_TOP_CPU1_DEBUG_MODULE))) <= '0';
-    cpu1_addr_o                                                 <= (others => '0');
-    cpu1_data_o                                                 <= (others => '0');
-    cpu1_stall_o                                                <= '0';
-    cpu1_stb_o                                                  <= '0';
-    cpu1_we_o                                                   <= '0';
-    cpu1_rst_o                                                  <= '0';
-  end generate;
+    cpu1_addr_o                                                     <= (others => '0');
+    cpu1_data_o                                                     <= (others => '0');
+    cpu1_stall_o                                                    <= '0';
+    cpu1_stb_o                                                      <= '0';
+    cpu1_we_o                                                       <= '0';
+    cpu1_rst_o                                                      <= '0';
+  end generate gen_no_cpu1;
+
+  -- Enable the JSP debug path.
 
   gen_jsp : if (DBG_JSP_SUPPORTED /= "NONE") generate
-    i_dbg_jsp : peripheral_dbg_pu_or1k_jsp_module
+    -- Connect the serial port debug interface.
+    u_dbg_jsp : peripheral_dbg_pu_or1k_jsp_module
       generic map (
         ADBG_JSP_SUPPORT_MULTI => ADBG_JSP_SUPPORT_MULTI
       )
       port map (
-        tck_i           => tck_i,
-        module_tdo_o    => tdo_jsp,
-        tdi_i           => tdi_i,
-        capture_dr_i    => capture_dr_i,
-        shift_dr_i      => shift_dr_i,
-        update_dr_i     => update_dr_i,
-        data_register_i => input_shift_reg,
-        debug_select_i  => debug_select_i,
-        module_select_i => module_selects(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))),
-        top_inhibit_o   => module_inhibit(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))),
-        rst_i           => rst_i,
-        ahb4_clk_i         => ahb4_clk_i,
-        ahb4_rstn_i        => ahb4_rstn_i,
-        ahb4_hsel_i        => ahb4_jsp_hsel_i,
-        ahb4_haddr_i       => ahb4_jsp_haddr_i,
-        ahb4_hwdata_i      => ahb4_jsp_hwdata_i,
-        ahb4_hrdata_o      => ahb4_jsp_hrdata_o,
-        ahb4_hwrite_i      => ahb4_jsp_hwrite_i,
-        ahb4_hsize_i       => ahb4_jsp_hsize_i,
-        ahb4_hburst_i      => ahb4_jsp_hburst_i,
-        ahb4_hprot_i       => ahb4_jsp_hprot_i,
-        ahb4_htrans_i      => ahb4_jsp_htrans_i,
-        ahb4_hmastlock_i   => ahb4_jsp_hmastlock_i,
-        ahb4_hready_i      => ahb4_jsp_hready_i,
-        ahb4_hready_o      => ahb4_jsp_hready_o,
-        ahb4_hresp_o       => ahb4_jsp_hresp_o,
-        int_o              => int_o
+        tck_i            => tck_i,
+        module_tdo_o     => tdo_jsp,
+        tdi_i            => tdi_i,
+        capture_dr_i     => capture_dr_i,
+        shift_dr_i       => shift_dr_i,
+        update_dr_i      => update_dr_i,
+        data_register_i  => input_shift_reg,
+        debug_select_i   => debug_select_i,
+        module_select_i  => module_selects(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))),
+        top_inhibit_o    => module_inhibit(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))),
+        rst_i            => rst_i,
+        ahb4_clk_i       => ahb4_clk_i,
+        ahb4_rstn_i      => ahb4_rstn_i,
+        ahb4_hsel_i      => ahb4_jsp_hsel_i,
+        ahb4_haddr_i     => ahb4_jsp_haddr_i,
+        ahb4_hwdata_i    => ahb4_jsp_hwdata_i,
+        ahb4_hrdata_o    => ahb4_jsp_hrdata_o,
+        ahb4_hwrite_i    => ahb4_jsp_hwrite_i,
+        ahb4_hsize_i     => ahb4_jsp_hsize_i,
+        ahb4_hburst_i    => ahb4_jsp_hburst_i,
+        ahb4_hprot_i     => ahb4_jsp_hprot_i,
+        ahb4_htrans_i    => ahb4_jsp_htrans_i,
+        ahb4_hmastlock_i => ahb4_jsp_hmastlock_i,
+        ahb4_hready_i    => ahb4_jsp_hready_i,
+        ahb4_hready_o    => ahb4_jsp_hready_o,
+        ahb4_hresp_o     => ahb4_jsp_hresp_o,
+        int_o            => int_o
       );
-  end generate;
+
+  end generate gen_jsp;
+
+  -- Tie off the disabled JSP debug path.
 
   gen_no_jsp : if (DBG_JSP_SUPPORTED = "NONE") generate
-    tdo_jsp                                                    <= '0';
+    tdo_jsp                                                        <= '0';
     module_inhibit(to_integer(unsigned(DBG_TOP_JSP_DEBUG_MODULE))) <= '0';
-  end generate;
+  end generate gen_no_jsp;
 
   select_inhibit <= module_inhibit(0) or module_inhibit(1) or module_inhibit(2) or module_inhibit(3);
 
+  -- Evaluate the TDO mux logic.
   p_tdo_mux : process (module_id_reg, tdo_ahb4, tdo_cpu0, tdo_cpu1, tdo_jsp)
   begin
+
     case module_id_reg is
-      when DBG_TOP_AHB4_DEBUG_MODULE          => tdo_o <= tdo_ahb4;
+
+      when DBG_TOP_AHB4_DEBUG_MODULE => tdo_o <= tdo_ahb4;
+
       when DBG_TOP_CPU0_DEBUG_MODULE => tdo_o <= tdo_cpu0;
+
       when DBG_TOP_CPU1_DEBUG_MODULE => tdo_o <= tdo_cpu1;
-      when DBG_TOP_JSP_DEBUG_MODULE  => tdo_o <= tdo_jsp;
-      when others                    => tdo_o <= '0';
+
+      when DBG_TOP_JSP_DEBUG_MODULE => tdo_o <= tdo_jsp;
+
+      when others => tdo_o <= '0';
+
     end case;
-  end process;
+
+  end process p_tdo_mux;
 
 end architecture rtl;

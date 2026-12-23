@@ -39,68 +39,78 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
-use work.peripheral_dbg_soc_mriscv_trace_exec_pkg.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+  use work.peripheral_dbg_soc_mriscv_trace_exec_pkg.all;
+
+-- Capture core execution events for tracing.
 
 entity peripheral_dbg_soc_osd_ctm_mriscv is
   generic (
+    -- Maximum packet length in debug flits.
     MAX_PKT_LEN : integer := 12
   );
   port (
-    clk             : in  std_logic;
-    rst             : in  std_logic;
-    id              : in  std_logic_vector(15 downto 0);
-    debug_in        : in  dii_flit;
-    debug_out       : out dii_flit;
-    debug_in_ready  : out std_logic;
-    debug_out_ready : in  std_logic;
-    trace_port      : in  peripheral_dbg_soc_mriscv_trace_exec
+    -- Clock and reset connections for the transfer logic.
+    clk             : in    std_logic;
+    rst             : in    std_logic;
+    id              : in    std_logic_vector(15 downto 0);
+    debug_in        : in    dii_flit_t;
+    debug_out       : out   dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out_ready : in    std_logic;
+    trace_port      : in    peripheral_dbg_soc_mriscv_trace_exec_t
   );
 end entity peripheral_dbg_soc_osd_ctm_mriscv;
 
+-- Implement the soc OSD ctm mriscv datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_ctm_mriscv is
 
+  -- Size the internal fields for addr width.
   constant ADDR_WIDTH : integer := 32;
   constant DATA_WIDTH : integer := 32;
 
   component peripheral_dbg_soc_osd_ctm is
     generic (
+      -- Address width and transfer field sizes in bits.
       ADDR_WIDTH  : integer := 32;
       DATA_WIDTH  : integer := 32;
       MAX_PKT_LEN : integer := 12
     );
     port (
-      clk             : in  std_logic;
-      rst             : in  std_logic;
-      id              : in  std_logic_vector(15 downto 0);
-      debug_in        : in  dii_flit;
-      debug_in_ready  : out std_logic;
-      debug_out       : out dii_flit;
-      debug_out_ready : in  std_logic;
-      trace_valid     : in  std_logic;
-      trace_pc        : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-      trace_npc       : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-      trace_jal       : in  std_logic;
-      trace_jalr      : in  std_logic;
-      trace_branch    : in  std_logic;
-      trace_load      : in  std_logic;
-      trace_store     : in  std_logic;
-      trace_trap      : in  std_logic;
-      trace_xcpt      : in  std_logic;
-      trace_mem       : in  std_logic;
-      trace_csr       : in  std_logic;
-      trace_br_taken  : in  std_logic;
-      trace_prv       : in  std_logic_vector(1 downto 0);
-      trace_addr      : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-      trace_rdata     : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      trace_wdata     : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      trace_time      : in  std_logic_vector(DATA_WIDTH-1 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      clk             : in    std_logic;
+      rst             : in    std_logic;
+      id              : in    std_logic_vector(15 downto 0);
+      debug_in        : in    dii_flit_t;
+      debug_in_ready  : out   std_logic;
+      debug_out       : out   dii_flit_t;
+      debug_out_ready : in    std_logic;
+      trace_valid     : in    std_logic;
+      trace_pc        : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      trace_npc       : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      trace_jal       : in    std_logic;
+      trace_jalr      : in    std_logic;
+      trace_branch    : in    std_logic;
+      trace_load      : in    std_logic;
+      trace_store     : in    std_logic;
+      trace_trap      : in    std_logic;
+      trace_xcpt      : in    std_logic;
+      trace_mem       : in    std_logic;
+      trace_csr       : in    std_logic;
+      trace_br_taken  : in    std_logic;
+      trace_prv       : in    std_logic_vector(1 downto 0);
+      trace_addr      : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      trace_rdata     : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      trace_wdata     : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      trace_time      : in    std_logic_vector(DATA_WIDTH - 1 downto 0)
     );
   end component;
 
 begin
 
+  -- Connect the ctm interface.
   u_ctm : peripheral_dbg_soc_osd_ctm
     generic map (
       ADDR_WIDTH  => ADDR_WIDTH,

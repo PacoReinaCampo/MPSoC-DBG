@@ -39,13 +39,17 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_ahb4 #(
+  // Processor data width and associated bus dimensions in bits.
   parameter  XLEN = 32,
   parameter  PLEN = 32,
+  // Define sw.
   localparam SW   = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
+  // Flow control and payload for the transfer handshake.
   input                   req_valid,
   output reg              req_ready,
   input                   req_we,
@@ -53,29 +57,33 @@ module peripheral_dbg_soc_osd_mam_if_ahb4 #(
   input                   req_burst,
   input      [      12:0] req_beats,
 
+  // Flow control and payload for the transfer handshake.
   input                   write_valid,
   input      [XLEN  -1:0] write_data,
   input      [SW    -1:0] write_strb,
   output reg              write_ready,
 
+  // Flow control and payload for the transfer handshake.
   output reg              read_valid,
   output reg [XLEN  -1:0] read_data,
   input                   read_ready,
 
-  output                  ahb4_hsel_o,
-  output     [PLEN  -1:0] ahb4_haddr_o,
-  output     [XLEN  -1:0] ahb4_hwdata_o,
-  input      [XLEN  -1:0] ahb4_hrdata_i,
-  output                  ahb4_hwrite_o,
-  output     [       2:0] ahb4_hsize_o,
-  output     [       2:0] ahb4_hburst_o,
-  output     [       3:0] ahb4_hprot_o,
-  output     [       1:0] ahb4_htrans_o,
-  output                  ahb4_hmastlock_o,
-  input                   ahb4_hready_i,
-  input                   ahb4_hresp_i
+  // AHB address phase and data phase connections.
+  output              ahb4_hsel_o,
+  output [PLEN  -1:0] ahb4_haddr_o,
+  output [XLEN  -1:0] ahb4_hwdata_o,
+  input  [XLEN  -1:0] ahb4_hrdata_i,
+  output              ahb4_hwrite_o,
+  output [       2:0] ahb4_hsize_o,
+  output [       2:0] ahb4_hburst_o,
+  output [       3:0] ahb4_hprot_o,
+  output [       1:0] ahb4_htrans_o,
+  output              ahb4_hmastlock_o,
+  input               ahb4_hready_i,
+  input               ahb4_hresp_i
 );
 
+  // Data representation for state.
   typedef enum logic [2:0] {
     STATE_IDLE,
     STATE_WWAIT,
@@ -86,14 +94,17 @@ module peripheral_dbg_soc_osd_mam_if_ahb4 #(
     STATE_RWAIT
   } state_t;
 
-  state_t          state;
-  reg [PLEN  -1:0] addr_reg;
-  reg [XLEN  -1:0] wdata_reg;
-  reg [XLEN  -1:0] rdata_reg;
-  reg [      12:0] beats_reg;
-  reg              burst_reg;
+  // Track progress through the transfer sequence.
+  state_t              state;
+  // Latch the request address and associated transfer fields.
+  reg     [PLEN  -1:0] addr_reg;
+  reg     [XLEN  -1:0] wdata_reg;
+  reg     [XLEN  -1:0] rdata_reg;
+  reg     [      12:0] beats_reg;
+  reg                  burst_reg;
 
-  always_ff @(posedge clk_i) begin
+  // Update state, addr_reg on the rising edge of clk_i.
+  always_ff @(posedge clk_i) begin : p_state
     if (rst_i) begin
       state     <= STATE_IDLE;
       addr_reg  <= {PLEN{1'b0}};
@@ -174,12 +185,11 @@ module peripheral_dbg_soc_osd_mam_if_ahb4 #(
     end
   end
 
-  assign req_ready        = (state == STATE_IDLE);
-  assign write_ready      = ((state == STATE_IDLE) && req_valid && req_we) ||
-                            (state == STATE_WWAIT) ||
-                            ((state == STATE_WDATA) && ahb4_hready_i && (beats_reg > 13'd1));
-  assign read_valid       = (state == STATE_RWAIT);
-  assign read_data        = rdata_reg;
+  assign req_ready = (state == STATE_IDLE);
+  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) || (state == STATE_WWAIT) ||
+    ((state == STATE_WDATA) && ahb4_hready_i && (beats_reg > 13'd1));
+  assign read_valid = (state == STATE_RWAIT);
+  assign read_data = rdata_reg;
 
   assign ahb4_hsel_o      = (state == STATE_WADDR) || (state == STATE_RADDR);
   assign ahb4_htrans_o    = ((state == STATE_WADDR) || (state == STATE_RADDR)) ? 2'b10 : 2'b00;

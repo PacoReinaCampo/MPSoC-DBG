@@ -39,13 +39,17 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_apb4 #(
+  // Processor data width and associated bus dimensions in bits.
   parameter  XLEN = 32,
   parameter  PLEN = 32,
+  // Define sw.
   localparam SW   = XLEN / 8
 ) (
-  input                   clk_i,
-  input                   rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
+  // Flow control and payload for the transfer handshake.
   input                   req_valid,
   output reg              req_ready,
   input                   req_we,
@@ -53,27 +57,31 @@ module peripheral_dbg_soc_osd_mam_if_apb4 #(
   input                   req_burst,
   input      [      12:0] req_beats,
 
+  // Flow control and payload for the transfer handshake.
   input                   write_valid,
   input      [XLEN  -1:0] write_data,
   input      [SW    -1:0] write_strb,
   output reg              write_ready,
 
+  // Flow control and payload for the transfer handshake.
   output reg              read_valid,
   output reg [XLEN  -1:0] read_data,
   input                   read_ready,
 
-  output                  apb4_psel_o,
-  output                  apb4_penable_o,
-  output     [PLEN  -1:0] apb4_paddr_o,
-  output                  apb4_pwrite_o,
-  output     [XLEN  -1:0] apb4_pwdata_o,
-  output     [SW    -1:0] apb4_pstrb_o,
-  output     [       2:0] apb4_pprot_o,
-  input      [XLEN  -1:0] apb4_prdata_i,
-  input                   apb4_pready_i,
-  input                   apb4_pslverr_i
+  // APB select, access and completion signals.
+  output              apb4_psel_o,
+  output              apb4_penable_o,
+  output [PLEN  -1:0] apb4_paddr_o,
+  output              apb4_pwrite_o,
+  output [XLEN  -1:0] apb4_pwdata_o,
+  output [SW    -1:0] apb4_pstrb_o,
+  output [       2:0] apb4_pprot_o,
+  input  [XLEN  -1:0] apb4_prdata_i,
+  input               apb4_pready_i,
+  input               apb4_pslverr_i
 );
 
+  // Data representation for state.
   typedef enum logic [2:0] {
     STATE_IDLE,
     STATE_WWAIT,
@@ -82,16 +90,19 @@ module peripheral_dbg_soc_osd_mam_if_apb4 #(
     STATE_RWAIT
   } state_t;
 
-  state_t          state;
-  reg              we_reg;
-  reg              burst_reg;
-  reg [PLEN  -1:0] addr_reg;
-  reg [XLEN  -1:0] wdata_reg;
-  reg [SW    -1:0] wstrb_reg;
-  reg [XLEN  -1:0] rdata_reg;
-  reg [      12:0] beats_reg;
+  // Track progress through the transfer sequence.
+  state_t              state;
+  // Latch the request address and associated transfer fields.
+  reg                  we_reg;
+  reg                  burst_reg;
+  reg     [PLEN  -1:0] addr_reg;
+  reg     [XLEN  -1:0] wdata_reg;
+  reg     [SW    -1:0] wstrb_reg;
+  reg     [XLEN  -1:0] rdata_reg;
+  reg     [      12:0] beats_reg;
 
-  always_ff @(posedge clk_i) begin
+  // Update state, we_reg on the rising edge of clk_i.
+  always_ff @(posedge clk_i) begin : p_state
     if (rst_i) begin
       state     <= STATE_IDLE;
       we_reg    <= 1'b0;
@@ -171,12 +182,11 @@ module peripheral_dbg_soc_osd_mam_if_apb4 #(
     end
   end
 
-  assign req_ready      = (state == STATE_IDLE);
-  assign write_ready    = ((state == STATE_IDLE) && req_valid && req_we) ||
-                          (state == STATE_WWAIT) ||
-                          ((state == STATE_ACCESS) && apb4_pready_i && we_reg && (beats_reg > 13'd1));
-  assign read_valid     = (state == STATE_RWAIT);
-  assign read_data      = rdata_reg;
+  assign req_ready = (state == STATE_IDLE);
+  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) || (state == STATE_WWAIT) ||
+    ((state == STATE_ACCESS) && apb4_pready_i && we_reg && (beats_reg > 13'd1));
+  assign read_valid = (state == STATE_RWAIT);
+  assign read_data = rdata_reg;
 
   assign apb4_psel_o    = (state == STATE_SETUP) || (state == STATE_ACCESS);
   assign apb4_penable_o = (state == STATE_ACCESS);

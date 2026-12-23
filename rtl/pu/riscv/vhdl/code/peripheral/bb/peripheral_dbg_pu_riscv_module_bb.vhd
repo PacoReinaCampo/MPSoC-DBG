@@ -40,107 +40,118 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Decode serial commands and control debug transfers.
 
 entity peripheral_dbg_pu_riscv_module_bb is
   generic (
+    -- Address width and transfer field sizes in bits.
     ADDR_WIDTH      : integer := 32;
     DATA_WIDTH      : integer := 32;
     DBG_DATAREG_LEN : integer := 64
   );
   port (
     -- JTAG signals
-    tck_i           : in  std_logic;
-    module_tdo_o    : out std_logic;
-    tdi_i           : in  std_logic;
+    tck_i        : in    std_logic;
+    module_tdo_o : out   std_logic;
+    tdi_i        : in    std_logic;
 
     -- TAP states
-    tlr_i           : in  std_logic;
-    capture_dr_i    : in  std_logic;
-    shift_dr_i      : in  std_logic;
-    update_dr_i     : in  std_logic;
+    tlr_i        : in    std_logic;
+    capture_dr_i : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
 
-    data_register_i : in  std_logic_vector(DBG_DATAREG_LEN-1 downto 0);
-    module_select_i : in  std_logic;
-    top_inhibit_o   : out std_logic;
+    -- Shared scan data and control for the selected debug chain.
+    data_register_i : in    std_logic_vector(DBG_DATAREG_LEN - 1 downto 0);
+    module_select_i : in    std_logic;
+    top_inhibit_o   : out   std_logic;
 
     -- BackBone Bus Interface master
-    bb_clk_i         : in  std_logic;
-    bb_rst_i         : in  std_logic;
-    bb_addr_o        : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    bb_din_o         : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    bb_en_o          : out std_logic;
-    bb_we_o          : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-    bb_dout_i        : in  std_logic_vector(DATA_WIDTH-1 downto 0)
+    bb_clk_i  : in    std_logic;
+    bb_rst_i  : in    std_logic;
+    bb_addr_o : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    bb_din_o  : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    bb_en_o   : out   std_logic;
+    bb_we_o   : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+    bb_dout_i : in    std_logic_vector(DATA_WIDTH - 1 downto 0)
   );
 end entity peripheral_dbg_pu_riscv_module_bb;
+
+-- Implement the riscv module bb datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_module_bb is
 
   component peripheral_dbg_pu_riscv_bus_module_core is
     generic (
+      -- Address width and transfer field sizes in bits.
       ADDR_WIDTH  : integer := 32;
       DATA_WIDTH  : integer := 32;
       DATAREG_LEN : integer := 64
     );
     port (
-      dbg_clk       : in  std_logic;
-      dbg_rst       : in  std_logic;
-      dbg_tdi       : in  std_logic;
-      dbg_tdo       : out std_logic;
-      capture_dr_i  : in  std_logic;
-      shift_dr_i    : in  std_logic;
-      update_dr_i   : in  std_logic;
-      data_register : in  std_logic_vector(DATAREG_LEN-1 downto 0);
-      module_select : in  std_logic;
-      inhibit       : out std_logic;
-      biu_clk       : out std_logic;
-      biu_rst       : out std_logic;
-      biu_di        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_do        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_addr      : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      biu_strb      : out std_logic;
-      biu_rw        : out std_logic;
-      biu_rdy       : in  std_logic;
-      biu_err       : in  std_logic;
-      biu_word_size : out std_logic_vector(3 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      dbg_clk       : in    std_logic;
+      dbg_rst       : in    std_logic;
+      dbg_tdi       : in    std_logic;
+      dbg_tdo       : out   std_logic;
+      capture_dr_i  : in    std_logic;
+      shift_dr_i    : in    std_logic;
+      update_dr_i   : in    std_logic;
+      data_register : in    std_logic_vector(DATAREG_LEN - 1 downto 0);
+      module_select : in    std_logic;
+      inhibit       : out   std_logic;
+      biu_clk       : out   std_logic;
+      biu_rst       : out   std_logic;
+      biu_di        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_do        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_addr      : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      biu_strb      : out   std_logic;
+      biu_rw        : out   std_logic;
+      biu_rdy       : in    std_logic;
+      biu_err       : in    std_logic;
+      biu_word_size : out   std_logic_vector(3 downto 0)
     );
   end component;
 
   component peripheral_dbg_pu_riscv_bb_biu is
     generic (
+      -- Byte order and bus widths for aligning debug transfers.
       LITTLE_ENDIAN : std_logic := '1';
       ADDR_WIDTH    : integer   := 32;
       DATA_WIDTH    : integer   := 32
     );
     port (
-      biu_clk       : in  std_logic;
-      biu_rst       : in  std_logic;
-      biu_di        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_do        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_addr      : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-      biu_strb      : in  std_logic;
-      biu_rw        : in  std_logic;
-      biu_rdy       : out std_logic;
-      biu_err       : out std_logic;
-      biu_word_size : in  std_logic_vector(3 downto 0);
-      bb_clk_i         : in  std_logic;
-      bb_rst_i         : in  std_logic;
-      bb_addr_o        : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      bb_din_o         : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      bb_en_o          : out std_logic;
-      bb_we_o          : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-      bb_dout_i        : in  std_logic_vector(DATA_WIDTH-1 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      biu_clk       : in    std_logic;
+      biu_rst       : in    std_logic;
+      biu_di        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_do        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_addr      : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      biu_strb      : in    std_logic;
+      biu_rw        : in    std_logic;
+      biu_rdy       : out   std_logic;
+      biu_err       : out   std_logic;
+      biu_word_size : in    std_logic_vector(3 downto 0);
+      bb_clk_i      : in    std_logic;
+      bb_rst_i      : in    std_logic;
+      bb_addr_o     : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      bb_din_o      : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      bb_en_o       : out   std_logic;
+      bb_we_o       : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+      bb_dout_i     : in    std_logic_vector(DATA_WIDTH - 1 downto 0)
     );
   end component;
 
+  -- Clock and reset connections for the transfer logic.
   signal biu_clk       : std_logic;
   signal biu_rst       : std_logic;
-  signal biu_do        : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal biu_di        : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal biu_addr      : std_logic_vector(ADDR_WIDTH-1 downto 0);
+  signal biu_do        : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal biu_di        : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal biu_addr      : std_logic_vector(ADDR_WIDTH - 1 downto 0);
   signal biu_strb      : std_logic;
   signal biu_rw        : std_logic;
   signal biu_rdy       : std_logic;
@@ -149,7 +160,8 @@ architecture rtl of peripheral_dbg_pu_riscv_module_bb is
 
 begin
 
-  bus_module_core_inst : peripheral_dbg_pu_riscv_bus_module_core
+  -- Connect the bus module core interface.
+  u_bus_module_core : peripheral_dbg_pu_riscv_bus_module_core
     generic map (
       ADDR_WIDTH  => ADDR_WIDTH,
       DATA_WIDTH  => DATA_WIDTH,
@@ -178,7 +190,8 @@ begin
       biu_word_size => biu_word_size
     );
 
-  bb_biu_i : peripheral_dbg_pu_riscv_bb_biu
+  -- Connect the bb BIU interface.
+  u_bb_biu : peripheral_dbg_pu_riscv_bb_biu
     generic map (
       LITTLE_ENDIAN => '1',
       ADDR_WIDTH    => ADDR_WIDTH,
@@ -195,13 +208,13 @@ begin
       biu_rdy       => biu_rdy,
       biu_err       => biu_err,
       biu_word_size => biu_word_size,
-      bb_clk_i         => bb_clk_i,
-      bb_rst_i         => bb_rst_i,
-      bb_addr_o        => bb_addr_o,
-      bb_din_o         => bb_din_o,
-      bb_en_o          => bb_en_o,
-      bb_we_o          => bb_we_o,
-      bb_dout_i        => bb_dout_i
+      bb_clk_i      => bb_clk_i,
+      bb_rst_i      => bb_rst_i,
+      bb_addr_o     => bb_addr_o,
+      bb_din_o      => bb_din_o,
+      bb_en_o       => bb_en_o,
+      bb_we_o       => bb_we_o,
+      bb_dout_i     => bb_dout_i
     );
 
 end architecture rtl;

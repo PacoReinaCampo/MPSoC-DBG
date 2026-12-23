@@ -39,14 +39,13 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
 
+-- Share soc definitions across design units.
 package peripheral_dbg_soc_pkg is
 
-  function clog2 (n : positive) return natural;
-  function max_int (a, b : integer) return integer;
-
+  -- Size the internal fields for OSD DII width.
   constant OSD_DII_WIDTH    : integer := 16;
   constant OSD_MAX_PKT_LEN  : integer := 12;
   constant OSD_SUBNET_BITS  : integer := 6;
@@ -75,6 +74,7 @@ package peripheral_dbg_soc_pkg is
   constant TYPE_SUB_REQ_WRITE_REG_32 : std_logic_vector(3 downto 0) := "0101";
   constant TYPE_SUB_REQ_WRITE_REG_64 : std_logic_vector(3 downto 0) := "0110";
 
+  -- Packet header encodings.
   constant TYPE_SUB_RESP_READ_REG_SUCCESS_16 : std_logic_vector(3 downto 0) := "1000";
   constant TYPE_SUB_RESP_READ_REG_SUCCESS_32 : std_logic_vector(3 downto 0) := "1001";
   constant TYPE_SUB_RESP_READ_REG_SUCCESS_64 : std_logic_vector(3 downto 0) := "1010";
@@ -89,30 +89,67 @@ package peripheral_dbg_soc_pkg is
   constant REG_MOD_CS      : std_logic_vector(15 downto 0) := X"0003";
   constant REG_MOD_EVDEST  : std_logic_vector(15 downto 0) := X"0004";
 
-  type slv16_vector is array (natural range <>) of std_logic_vector(15 downto 0);
+  -- Data representation for slv16 vector.
+
+  type slv16_vector_t is array (natural range <>) of std_logic_vector(15 downto 0);
+
+  -- Return the ceiling of the base-two logarithm.
+
+  function clog2 (
+    -- Integer input to the calculation.
+    n : positive
+  ) return natural;
+  -- Select the larger integer.
+
+  function max_int (
+    -- Operands to compare or combine.
+    a : integer;
+    b : integer
+  ) return integer;
 
 end package peripheral_dbg_soc_pkg;
 
 package body peripheral_dbg_soc_pkg is
 
-  function clog2 (n : positive) return natural is
+  -- Return the ceiling of the base-two logarithm.
+
+  function clog2 (
+    -- Integer input to the calculation.
+    n : positive
+  ) return natural is
+
+    -- Working values for v through r.
     variable v : natural := n - 1;
     variable r : natural := 0;
+
   begin
+
     while v > 0 loop
+
       v := v / 2;
       r := r + 1;
+
     end loop;
+
     return r;
+
   end function;
 
-  function max_int (a, b : integer) return integer is
+  -- Select the larger integer.
+
+  function max_int (
+    -- Operands to compare or combine.
+    a : integer;
+    b : integer
+  ) return integer is
   begin
+
     if a > b then
       return a;
     else
       return b;
     end if;
+
   end function;
 
 end package body peripheral_dbg_soc_pkg;

@@ -39,11 +39,15 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
+  use ieee.std_logic_1164.all;
 
+-- Share soc mor1kx trace exec definitions across design units.
 package peripheral_dbg_soc_mor1kx_trace_exec_pkg is
 
-  type peripheral_dbg_soc_mor1kx_trace_exec is record
+  -- Data representation for peripheral DBG soc mor1kx trace exec.
+
+  type peripheral_dbg_soc_mor1kx_trace_exec_t is record
+    -- Record fields for insn and associated status.
     insn     : std_logic_vector(31 downto 0);
     pc       : std_logic_vector(31 downto 0);
     jb       : std_logic;

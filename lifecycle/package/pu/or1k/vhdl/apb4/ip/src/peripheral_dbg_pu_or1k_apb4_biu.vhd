@@ -41,130 +41,183 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_or1k_defines_apb4.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_or1k_defines_apb4_pkg.all;
+
+-- Transfer debug requests and return responses across clock domains.
 
 entity peripheral_dbg_pu_or1k_apb4_biu is
   port (
     -- Debug interface signals
-    tck_i       : in  std_logic;
-    rst_i       : in  std_logic;
-    data_i      : in  std_logic_vector(31 downto 0);
-    data_o      : out std_logic_vector(31 downto 0);
-    addr_i      : in  std_logic_vector(31 downto 0);
-    strobe_i    : in  std_logic;
-    rd_wrn_i    : in  std_logic;
-    rdy_o       : out std_logic;
-    err_o       : out std_logic;
-    word_size_i : in  std_logic_vector(2 downto 0);
+    tck_i       : in    std_logic;
+    rst_i       : in    std_logic;
+    data_i      : in    std_logic_vector(31 downto 0);
+    data_o      : out   std_logic_vector(31 downto 0);
+    addr_i      : in    std_logic_vector(31 downto 0);
+    strobe_i    : in    std_logic;
+    rd_wrn_i    : in    std_logic;
+    rdy_o       : out   std_logic;
+    err_o       : out   std_logic;
+    word_size_i : in    std_logic_vector(2 downto 0);
 
     -- AMBA4 APB4 Bus Interface master signals
-    apb4_pclk_i        : in  std_logic;
-    apb4_presetn_i     : in  std_logic;
-    apb4_psel_o        : out std_logic;
-    apb4_penable_o     : out std_logic;
-    apb4_paddr_o       : out std_logic_vector(31 downto 0);
-    apb4_pwrite_o      : out std_logic;
-    apb4_pwdata_o      : out std_logic_vector(31 downto 0);
-    apb4_pstrb_o       : out std_logic_vector(3 downto 0);
-    apb4_pprot_o       : out std_logic_vector(2 downto 0);
-    apb4_prdata_i      : in  std_logic_vector(31 downto 0);
-    apb4_pready_i      : in  std_logic;
-    apb4_pslverr_i     : in  std_logic
+    apb4_pclk_i    : in    std_logic;
+    apb4_presetn_i : in    std_logic;
+    apb4_psel_o    : out   std_logic;
+    apb4_penable_o : out   std_logic;
+    apb4_paddr_o   : out   std_logic_vector(31 downto 0);
+    apb4_pwrite_o  : out   std_logic;
+    apb4_pwdata_o  : out   std_logic_vector(31 downto 0);
+    apb4_pstrb_o   : out   std_logic_vector(3 downto 0);
+    apb4_pprot_o   : out   std_logic_vector(2 downto 0);
+    apb4_prdata_i  : in    std_logic_vector(31 downto 0);
+    apb4_pready_i  : in    std_logic;
+    apb4_pslverr_i : in    std_logic
   );
 end entity peripheral_dbg_pu_or1k_apb4_biu;
 
+-- Implement the or1k APB4 BIU datapath and control.
+
 architecture rtl of peripheral_dbg_pu_or1k_apb4_biu is
 
-  signal sel_reg          : std_logic_vector(3 downto 0);
-  signal size_reg         : std_logic_vector(2 downto 0);
-  signal addr_reg         : std_logic_vector(31 downto 0);
-  signal data_in_reg      : std_logic_vector(31 downto 0);
-  signal data_out_reg     : std_logic_vector(31 downto 0);
-  signal wr_reg           : std_logic;
-  signal str_sync         : std_logic;
-  signal rdy_sync         : std_logic;
-  signal err_reg          : std_logic;
-  signal rdy_int          : std_logic;
+  -- State encodings for the transfer sequencer.
+  constant STATE_IDLE   : std_logic_vector(1 downto 0) := "00";
+  constant STATE_SETUP  : std_logic_vector(1 downto 0) := "01";
+  constant STATE_ACCESS : std_logic_vector(1 downto 0) := "10";
 
-  signal rdy_sync_tff1    : std_logic;
-  signal rdy_sync_tff2    : std_logic;
-  signal rdy_sync_tff2q   : std_logic;
-  signal str_sync_bff1    : std_logic;
-  signal str_sync_bff2    : std_logic;
-  signal str_sync_bff2q   : std_logic;
+  -- Latch the request address and associated transfer fields.
+  signal sel_reg      : std_logic_vector(3 downto 0);
+  signal size_reg     : std_logic_vector(2 downto 0);
+  signal addr_reg     : std_logic_vector(31 downto 0);
+  signal data_in_reg  : std_logic_vector(31 downto 0);
+  signal data_out_reg : std_logic_vector(31 downto 0);
+  signal wr_reg       : std_logic;
+  signal str_sync     : std_logic;
+  signal rdy_sync     : std_logic;
+  signal err_reg      : std_logic;
+  signal rdy_int      : std_logic;
 
+  -- Synchronize request and completion events between clock domains.
+  signal rdy_sync_tff1  : std_logic;
+  signal rdy_sync_tff2  : std_logic;
+  signal rdy_sync_tff2q : std_logic;
+  signal str_sync_bff1  : std_logic;
+  signal str_sync_bff2  : std_logic;
+  signal str_sync_bff2q : std_logic;
+
+  -- Byte lane selection and transfer controls.
   signal be_dec           : std_logic_vector(3 downto 0);
   signal start_toggle     : std_logic;
   signal swapped_data_i   : std_logic_vector(31 downto 0);
   signal swapped_data_out : std_logic_vector(31 downto 0);
-
-  constant STATE_IDLE   : std_logic_vector(1 downto 0) := "00";
-  constant STATE_SETUP  : std_logic_vector(1 downto 0) := "01";
-  constant STATE_ACCESS : std_logic_vector(1 downto 0) := "10";
-  signal apb_state : std_logic_vector(1 downto 0);
-  signal bus_rst   : std_logic;
+  signal apb_state        : std_logic_vector(1 downto 0);
+  signal bus_rst          : std_logic;
 
 begin
 
+  -- Compute be_dec from the current inputs.
   p_be_dec : process (word_size_i, addr_i)
   begin
-    if DBG_APB4_LITTLE_ENDIAN then
-      case word_size_i is
-        when "001" =>
-          case addr_i(1 downto 0) is
-            when "00"   => be_dec <= "0001";
-            when "01"   => be_dec <= "0010";
-            when "10"   => be_dec <= "0100";
-            when others => be_dec <= "1000";
-          end case;
-        when "010" =>
-          if (addr_i(1) = '1') then
-            be_dec <= "1100";
-          else
-            be_dec <= "0011";
-          end if;
-        when others =>
-          be_dec <= "1111";
-      end case;
-    else
-      case word_size_i is
-        when "001" =>
-          case addr_i(1 downto 0) is
-            when "00"   => be_dec <= "1000";
-            when "01"   => be_dec <= "0100";
-            when "10"   => be_dec <= "0010";
-            when others => be_dec <= "0001";
-          end case;
-        when "010" =>
-          if (addr_i(1) = '1') then
-            be_dec <= "0011";
-          else
-            be_dec <= "1100";
-          end if;
-        when others =>
-          be_dec <= "1111";
-      end case;
-    end if;
-  end process;
 
+    if DBG_APB4_LITTLE_ENDIAN then
+
+      case word_size_i is
+
+        when "001" =>
+
+          case addr_i(1 downto 0) is
+
+            when "00" => be_dec <= "0001";
+
+            when "01" => be_dec <= "0010";
+
+            when "10" => be_dec <= "0100";
+
+            when others => be_dec <= "1000";
+
+          end case;
+
+        when "010" =>
+
+          if (addr_i(1) = '1') then
+            be_dec <= "1100";
+          else
+            be_dec <= "0011";
+          end if;
+
+        when others =>
+
+          be_dec <= "1111";
+
+      end case;
+
+    else
+
+      case word_size_i is
+
+        when "001" =>
+
+          case addr_i(1 downto 0) is
+
+            when "00" => be_dec <= "1000";
+
+            when "01" => be_dec <= "0100";
+
+            when "10" => be_dec <= "0010";
+
+            when others => be_dec <= "0001";
+
+          end case;
+
+        when "010" =>
+
+          if (addr_i(1) = '1') then
+            be_dec <= "0011";
+          else
+            be_dec <= "1100";
+          end if;
+
+        when others =>
+
+          be_dec <= "1111";
+
+      end case;
+
+    end if;
+
+  end process p_be_dec;
+
+  -- Evaluate the swap in logic.
   p_swap_in : process (be_dec, data_i)
   begin
-    case be_dec is
-      when "1111" => swapped_data_i <= data_i;
-      when "0011" => swapped_data_i <= X"0000" & data_i(31 downto 16);
-      when "1100" => swapped_data_i <= data_i;
-      when "0001" => swapped_data_i <= X"000000" & data_i(31 downto 24);
-      when "0010" => swapped_data_i <= X"0000" & data_i(31 downto 24) & X"00";
-      when "0100" => swapped_data_i <= X"00" & data_i(31 downto 24) & X"0000";
-      when "1000" => swapped_data_i <= data_i(31 downto 24) & X"000000";
-      when others => swapped_data_i <= data_i;
-    end case;
-  end process;
 
+    case be_dec is
+
+      when "1111" => swapped_data_i <= data_i;
+
+      when "0011" => swapped_data_i <= X"0000" & data_i(31 downto 16);
+
+      when "1100" => swapped_data_i <= data_i;
+
+      when "0001" => swapped_data_i <= X"000000" & data_i(31 downto 24);
+
+      when "0010" => swapped_data_i <= X"0000" & data_i(31 downto 24) & X"00";
+
+      when "0100" => swapped_data_i <= X"00" & data_i(31 downto 24) & X"0000";
+
+      when "1000" => swapped_data_i <= data_i(31 downto 24) & X"000000";
+
+      when others => swapped_data_i <= data_i;
+
+    end case;
+
+  end process p_swap_in;
+
+  -- Update sel_reg, size_reg on the rising edge of tck_i.
   p_tck_latch : process (tck_i, rst_i)
   begin
+
     if (rst_i = '1') then
       sel_reg     <= (others => '0');
       size_reg    <= "100";
@@ -184,10 +237,13 @@ begin
         str_sync <= not str_sync;
       end if;
     end if;
-  end process;
 
+  end process p_tck_latch;
+
+  -- Update rdy_sync_tff1, rdy_sync_tff2 on the rising edge of tck_i.
   p_rdy_tck : process (tck_i, rst_i)
   begin
+
     if (rst_i = '1') then
       rdy_sync_tff1  <= '0';
       rdy_sync_tff2  <= '0';
@@ -203,30 +259,45 @@ begin
         rdy_int <= '1';
       end if;
     end if;
-  end process;
+
+  end process p_rdy_tck;
 
   rdy_o  <= rdy_int;
   data_o <= data_out_reg;
   err_o  <= err_reg;
 
+  -- Evaluate the swap out logic.
   p_swap_out : process (sel_reg, apb4_prdata_i)
   begin
+
     case sel_reg is
+
       when "1111" => swapped_data_out <= apb4_prdata_i;
+
       when "0011" => swapped_data_out <= apb4_prdata_i;
+
       when "1100" => swapped_data_out <= X"0000" & apb4_prdata_i(31 downto 16);
+
       when "0001" => swapped_data_out <= apb4_prdata_i;
+
       when "0010" => swapped_data_out <= X"000000" & apb4_prdata_i(15 downto 8);
+
       when "0100" => swapped_data_out <= X"0000" & apb4_prdata_i(31 downto 16);
+
       when "1000" => swapped_data_out <= X"000000" & apb4_prdata_i(31 downto 24);
+
       when others => swapped_data_out <= apb4_prdata_i;
+
     end case;
-  end process;
+
+  end process p_swap_out;
 
   bus_rst <= rst_i or (not apb4_presetn_i);
 
+  -- Update str_sync_bff1, str_sync_bff2 on the rising edge of apb4_pclk_i.
   p_apb_sync : process (apb4_pclk_i, bus_rst)
   begin
+
     if (bus_rst = '1') then
       str_sync_bff1  <= '0';
       str_sync_bff2  <= '0';
@@ -236,26 +307,36 @@ begin
       str_sync_bff2  <= str_sync_bff1;
       str_sync_bff2q <= str_sync_bff2;
     end if;
-  end process;
+
+  end process p_apb_sync;
 
   start_toggle <= '1' when (str_sync_bff2 /= str_sync_bff2q) else '0';
 
+  -- Update apb_state, err_reg on the rising edge of apb4_pclk_i.
   p_apb_fsm : process (apb4_pclk_i, bus_rst)
   begin
+
     if (bus_rst = '1') then
       apb_state    <= STATE_IDLE;
       err_reg      <= '0';
       data_out_reg <= (others => '0');
       rdy_sync     <= '0';
     elsif rising_edge(apb4_pclk_i) then
+
       case apb_state is
+
         when STATE_IDLE =>
+
           if (start_toggle = '1') then
             apb_state <= STATE_SETUP;
           end if;
+
         when STATE_SETUP =>
+
           apb_state <= STATE_ACCESS;
+
         when STATE_ACCESS =>
+
           if (apb4_pready_i = '1') then
             err_reg <= apb4_pslverr_i;
             if (wr_reg = '0' and apb4_pslverr_i = '0') then
@@ -264,11 +345,16 @@ begin
             rdy_sync  <= not rdy_sync;
             apb_state <= STATE_IDLE;
           end if;
+
         when others =>
+
           apb_state <= STATE_IDLE;
+
       end case;
+
     end if;
-  end process;
+
+  end process p_apb_fsm;
 
   apb4_psel_o    <= '1' when (apb_state = STATE_SETUP or apb_state = STATE_ACCESS) else '0';
   apb4_penable_o <= '1' when (apb_state = STATE_ACCESS) else '0';

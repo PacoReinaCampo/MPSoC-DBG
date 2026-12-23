@@ -41,30 +41,38 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Accumulate the serial CRC for debug data transfers.
 
 entity peripheral_dbg_pu_riscv_crc32 is
   port (
-    rstn       : in  std_logic;
-    clk        : in  std_logic;
-    data       : in  std_logic;
-    enable     : in  std_logic;
-    shift      : in  std_logic;
-    clr        : in  std_logic;
-    crc_out    : out std_logic_vector(31 downto 0);
-    serial_out : out std_logic
-    );
-end peripheral_dbg_pu_riscv_crc32;
+    -- Serial CRC inputs and comparison results.
+    rstn       : in    std_logic;
+    clk        : in    std_logic;
+    data       : in    std_logic;
+    enable     : in    std_logic;
+    shift      : in    std_logic;
+    clr        : in    std_logic;
+    crc_out    : out   std_logic_vector(31 downto 0);
+    serial_out : out   std_logic
+  );
+end entity peripheral_dbg_pu_riscv_crc32;
+
+-- Implement the riscv crc32 datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_crc32 is
+
   ------------------------------------------------------------------------------
   -- Variables
   ------------------------------------------------------------------------------
+  -- Current CRC value and feedback for the next serial bit.
   signal crc     : std_logic_vector(31 downto 0);
   signal new_crc : std_logic_vector(31 downto 0);
 
 begin
+
   ------------------------------------------------------------------------------
   -- Module Body
   ------------------------------------------------------------------------------
@@ -105,8 +113,10 @@ begin
   new_crc(30) <= crc(31) xor data xor crc(0);
   new_crc(31) <= data xor crc(0);
 
-  processing_0 : process (clk, rstn)
+  -- Update crc on the rising edge of clk.
+  p_crc_feedback : process (clk, rstn)
   begin
+
     if (rstn = '0') then
       crc(31 downto 0) <= X"ffffffff";
     elsif (rising_edge(clk)) then
@@ -118,9 +128,11 @@ begin
         crc(31 downto 0) <= ('0' & crc(31 downto 1));
       end if;
     end if;
-  end process;
+
+  end process p_crc_feedback;
 
   -- assign crc_match = (crc == 32'h0);
-  crc_out    <= crc;                    --[31];
+  crc_out    <= crc; --[31];
   serial_out <= crc(0);
-end rtl;
+
+end architecture rtl;

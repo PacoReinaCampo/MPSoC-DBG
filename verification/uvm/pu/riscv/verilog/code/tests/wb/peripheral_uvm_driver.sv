@@ -39,28 +39,43 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Drive memory requests and publish the completed transactions.
 class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
   `uvm_component_utils(peripheral_uvm_driver)
+  // Reflected CRC polynomial and JTAG half period.
+  localparam [31:0] ADBG_CRC_POLY = 32'hedb88320;
+  localparam TCK_HALF = 50;
+
+  // Virtual test interface and transaction channels.
   virtual peripheral_design_if vif;
   uvm_analysis_port #(peripheral_uvm_sequence_item) ap;
 
-  localparam [31:0] ADBG_CRC_POLY = 32'hedb88320;
-  localparam        TCK_HALF      = 50;
-
-  function new(string name = "peripheral_uvm_driver", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_driver",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
     ap = new("ap", this);
   endfunction
 
-  function void build_phase(uvm_phase phase);
+  // Configure the component before connecting the transaction paths.
+  function void build_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.build_phase(phase);
     if (!uvm_config_db#(virtual peripheral_design_if)::get(this, "", "vif", vif))
       `uvm_fatal(get_type_name(), "Virtual interface not set")
   endfunction
 
-  function bit [31:0] adbg_crc32(bit [31:0] crc_in, bit [31:0] data_in, int nbits);
+  // Advance the reflected CRC from the least significant data bit.
+  function bit [31:0] adbg_crc32(input bit [31:0] crc_in,  // Running CRC.
+                                 input bit [31:0] data_in,  // Next data word.
+                                 input int nbits  // Bits to process.
+                                   );
+    // Bit position and running CRC feedback.
     bit [31:0] c = crc_in;
     for (int i = 0; i < nbits; i++) begin
+      // Feed the incoming bit into the reflected CRC.
       bit fb = data_in[i] ^ c[0];
       c = c >> 1;
       if (fb) c = c ^ ADBG_CRC_POLY;
@@ -68,7 +83,11 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
     return c;
   endfunction
 
-  task jtag_tick(input bit tms_v, input bit tdi_v, output bit tdo_v);
+  // Drive TMS and TDI before the rising TCK edge and sample TDO.
+  task jtag_tick(input bit tms_v,  // Mode select.
+                 input bit tdi_v,  // Serial input.
+                 output bit tdo_v  // Sampled serial output.
+                   );
     vif.tms_pad_i = tms_v;
     vif.tdi_pad_i = tdi_v;
     #TCK_HALF vif.tck_pad_i = 1'b1;
@@ -76,39 +95,65 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
     #TCK_HALF vif.tck_pad_i = 1'b0;
   endtask
 
+  // Reset the TAP, load the debug instruction and select the bus module.
   task init_debug();
+    // Discard TDO while configuring the TAP.
     bit d;
     for (int k = 0; k < 6; k++) jtag_tick(1'b1, 1'b0, d);
     jtag_tick(1'b0, 1'b0, d);
-    jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b1, 1'b0, d);
-    jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
     for (int k = 0; k < 4; k++) jtag_tick(k == 3, (k == 3), d);
-    jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
-    jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
-    jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b1, 1'b1, d);
-    jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b1, 1'b1, d);
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
   endtask
 
-  task send_cmd(input bit [3:0] op, input bit [31:0] addr, input bit [15:0] cnt);
+  // Send the 53-bit burst command least significant bit first.
+  task send_cmd(input bit [3:0] op,  // Bus opcode.
+                input bit [31:0] addr,  // Byte address.
+                input bit [15:0] cnt  // Word count.
+                  );
+    // Command bit stream and unused TDO sample.
     bit [52:0] cmd = {1'b0, op, addr, cnt};
-    bit d;
-    jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+    bit        d;
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
     for (int k = 0; k < 53; k++) jtag_tick(k == 52, cmd[k], d);
-    jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+    jtag_tick(1'b1, 1'b0, d);
+    jtag_tick(1'b0, 1'b0, d);
   endtask
 
-  task run_phase(uvm_phase phase);
+  // Serialize requests and publish the response for each completed transfer.
+  task run_phase(
+    input uvm_phase phase  // Current phase.
+      );
+    // Request and response data for the current transfer.
     peripheral_uvm_sequence_item req;
-    bit d, tdo_b;
+    bit                          d;
+    bit                          tdo_b;
     wait (vif.sys_reset === 1'b0);
     repeat (5) @(posedge vif.sys_clock);
     init_debug();
     forever begin
       seq_item_port.get_next_item(req);
       if (req.is_write) begin
+        // Seed the write CRC with all bits set.
         bit [31:0] crc = 32'hffff_ffff;
         send_cmd(4'h3, req.addr, req.nwords[15:0]);
-        jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+        jtag_tick(1'b1, 1'b0, d);
+        jtag_tick(1'b0, 1'b0, d);
+        jtag_tick(1'b0, 1'b0, d);
         jtag_tick(1'b0, 1'b1, d);
         for (int w = 0; w < req.nwords; w++) begin
           crc = adbg_crc32(crc, req.wdata[w], 32);
@@ -116,22 +161,37 @@ class peripheral_uvm_driver extends uvm_driver #(peripheral_uvm_sequence_item);
         end
         for (int b = 0; b < 32; b++) jtag_tick(1'b0, crc[b], d);
         jtag_tick(1'b1, 1'b0, req.crc_ok);
-        jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+        jtag_tick(1'b1, 1'b0, d);
+        jtag_tick(1'b0, 1'b0, d);
         repeat (20) @(posedge vif.sys_clock);
       end else begin
-        bit [31:0] crc_calc = 32'hffff_ffff, crc_read = 32'h0;
-        int wait_c = 0;
+        // Accumulate the expected CRC separately from the received bits.
+        bit [31:0] crc_calc = 32'hffff_ffff;
+        bit [31:0] crc_read = 32'h0;
+        int        wait_c = 0;
         send_cmd(4'h7, req.addr, req.nwords[15:0]);
-        jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+        jtag_tick(1'b1, 1'b0, d);
+        jtag_tick(1'b0, 1'b0, d);
+        jtag_tick(1'b0, 1'b0, d);
         tdo_b = 1'b0;
-        while (!tdo_b && wait_c < 128) begin jtag_tick(1'b0, 1'b0, tdo_b); wait_c++; end
+        while (!tdo_b && wait_c < 128) begin
+          jtag_tick(1'b0, 1'b0, tdo_b);
+          wait_c++;
+        end
         for (int w = 0; w < req.nwords; w++) begin
           req.rdata[w] = 32'h0;
-          for (int b = 0; b < 32; b++) begin jtag_tick(1'b0, 1'b0, tdo_b); req.rdata[w][b] = tdo_b; end
+          for (int b = 0; b < 32; b++) begin
+            jtag_tick(1'b0, 1'b0, tdo_b);
+            req.rdata[w][b] = tdo_b;
+          end
           crc_calc = adbg_crc32(crc_calc, req.rdata[w], 32);
         end
-        for (int b = 0; b < 32; b++) begin jtag_tick(b == 31, 1'b0, tdo_b); crc_read[b] = tdo_b; end
-        jtag_tick(1'b1, 1'b0, d); jtag_tick(1'b0, 1'b0, d);
+        for (int b = 0; b < 32; b++) begin
+          jtag_tick(b == 31, 1'b0, tdo_b);
+          crc_read[b] = tdo_b;
+        end
+        jtag_tick(1'b1, 1'b0, d);
+        jtag_tick(1'b0, 1'b0, d);
         req.crc_ok = (crc_read == crc_calc);
       end
       ap.write(req);

@@ -42,30 +42,38 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Synchronize a toggle into the destination clock domain.
 
 entity peripheral_dbg_pu_riscv_syncflop is
   port (
-    RESET : in std_logic;               -- asynchronous reset
+    reset : in    std_logic; -- asynchronous reset
 
-    DEST_CLK  : in  std_logic;          -- destination clock domain clock
-    D_SET     : in  std_logic;  -- synchronously set output to '1' (synchronous to dest.clock domain)
-    D_RST     : in  std_logic;  -- synchronously reset output to '0' (synch. to dest.clock domain)
-    TOGGLE_IN : in  std_logic;          -- toggle data from source clock domain
-    D_OUT     : out std_logic           -- output (synch. to dest.clock domain)
-    );
-end peripheral_dbg_pu_riscv_syncflop;
+    dest_clk  : in    std_logic; -- destination clock domain clock
+    d_set     : in    std_logic; -- synchronously set output to '1' (synchronous to dest.clock domain)
+    d_rst     : in    std_logic; -- synchronously reset output to '0' (synch. to dest.clock domain)
+    toggle_in : in    std_logic; -- toggle data from source clock domain
+    d_out     : out   std_logic  -- output (synch. to dest.clock domain)
+  );
+end entity peripheral_dbg_pu_riscv_syncflop;
+
+-- Implement the riscv syncflop datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_syncflop is
+
   ------------------------------------------------------------------------------
   -- Variables
   ------------------------------------------------------------------------------
+  -- Successive clock samples for toggle detection.
   signal sync1 : std_logic;
   signal sync2 : std_logic;
 
+  -- Previous toggle sample used for edge detection.
   signal syncprev : std_logic;
 
+  -- Hold the synchronized set or reset request.
   signal srflop : std_logic;
 
   -- Combinatorial assignments
@@ -73,6 +81,7 @@ architecture rtl of peripheral_dbg_pu_riscv_syncflop is
   signal srinput : std_logic;
 
 begin
+
   ------------------------------------------------------------------------------
   -- Module Body
   ------------------------------------------------------------------------------
@@ -80,53 +89,62 @@ begin
   -- Synchronise toggle signal to destination clock domain
 
   -- First synchronisation stage
-  processing_0 : process (DEST_CLK, RESET)
+  p_sync_first : process (dest_clk, reset)
   begin
-    if (RESET = '1') then
+
+    if (reset = '1') then
       sync1 <= '0';
-    elsif (rising_edge(DEST_CLK)) then
-      sync1 <= TOGGLE_IN;
+    elsif (rising_edge(dest_clk)) then
+      sync1 <= toggle_in;
     end if;
-  end process;
+
+  end process p_sync_first;
 
   -- Second synchronisation stage
-  processing_1 : process (DEST_CLK, RESET)
+  p_sync_second : process (dest_clk, reset)
   begin
-    if (RESET = '1') then
+
+    if (reset = '1') then
       sync2 <= '0';
-    elsif (rising_edge(DEST_CLK)) then
+    elsif (rising_edge(dest_clk)) then
       sync2 <= sync1;
     end if;
-  end process;
+
+  end process p_sync_second;
 
   -- Detect toggle
 
   -- Previous synchronized value
-  processing_2 : process (DEST_CLK, RESET)
+  p_previous_sample : process (dest_clk, reset)
   begin
-    if (RESET = '1') then
+
+    if (reset = '1') then
       syncprev <= '0';
-    elsif (rising_edge(DEST_CLK)) then
+    elsif (rising_edge(dest_clk)) then
       syncprev <= sync2;
     end if;
-  end process;
+
+  end process p_previous_sample;
 
   toggle  <= sync2 xor syncprev;
-  srinput <= toggle or D_SET;
+  srinput <= toggle or d_set;
 
-  D_OUT <= toggle or srflop;
+  d_out <= toggle or srflop;
 
   -- Set/Reset FF (holds detected toggles)
-  processing_3 : process (DEST_CLK, RESET)
+  p_set_reset : process (dest_clk, reset)
   begin
-    if (RESET = '1') then
+
+    if (reset = '1') then
       srflop <= '0';
-    elsif (rising_edge(DEST_CLK)) then
-      if (D_RST = '1') then
+    elsif (rising_edge(dest_clk)) then
+      if (d_rst = '1') then
         srflop <= '0';
       elsif (srinput = '1') then
         srflop <= '1';
       end if;
     end if;
-  end process;
-end rtl;
+
+  end process p_set_reset;
+
+end architecture rtl;

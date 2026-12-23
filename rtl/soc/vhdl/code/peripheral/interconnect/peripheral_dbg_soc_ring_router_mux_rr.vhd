@@ -39,32 +39,43 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Route debug packets through the ring.
 
 entity peripheral_dbg_soc_ring_router_mux_rr is
   port (
-    clk           : in  std_logic;
-    rst           : in  std_logic;
-    in0           : in  dii_flit;
-    in0_ready     : out std_logic;
-    in1           : in  dii_flit;
-    in1_ready     : out std_logic;
-    out_mux       : out dii_flit;
-    out_mux_ready : in  std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk           : in    std_logic;
+    rst           : in    std_logic;
+    in0           : in    dii_flit_t;
+    in0_ready     : out   std_logic;
+    in1           : in    dii_flit_t;
+    in1_ready     : out   std_logic;
+    out_mux       : out   dii_flit_t;
+    out_mux_ready : in    std_logic
   );
 end entity peripheral_dbg_soc_ring_router_mux_rr;
 
+-- Implement the soc ring router mux rr datapath and control.
+
 architecture rtl of peripheral_dbg_soc_ring_router_mux_rr is
 
+  -- Data representation for state.
+
   type state_t is (STATE_IDLE0, STATE_IDLE1, STATE_WORM0, STATE_WORM1);
+
+  -- Current state and decoded transition.
   signal state     : state_t;
   signal nxt_state : state_t;
 
 begin
 
+  -- Update state on the rising edge of clk.
   p_seq : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         state <= STATE_IDLE0;
@@ -72,17 +83,22 @@ begin
         state <= nxt_state;
       end if;
     end if;
-  end process;
 
+  end process p_seq;
+
+  -- Compute nxt_state, out_mux from the current inputs.
   p_comb : process (state, in0, in1, out_mux_ready)
   begin
+
     nxt_state <= state;
     out_mux   <= DII_FLIT_ZERO;
     in0_ready <= '0';
     in1_ready <= '0';
 
     case state is
+
       when STATE_IDLE0 =>
+
         if (in0.valid = '1') then
           out_mux   <= in0;
           in0_ready <= out_mux_ready;
@@ -98,7 +114,9 @@ begin
             else                     nxt_state <= STATE_WORM1; end if;
           end if;
         end if;
+
       when STATE_IDLE1 =>
+
         if (in1.valid = '1') then
           out_mux   <= in1;
           in1_ready <= out_mux_ready;
@@ -114,19 +132,27 @@ begin
             else                     nxt_state <= STATE_WORM0; end if;
           end if;
         end if;
+
       when STATE_WORM0 =>
+
         out_mux   <= in0;
         in0_ready <= out_mux_ready;
+
         if (in0.valid = '1' and out_mux_ready = '1' and in0.last = '1') then
           nxt_state <= STATE_IDLE1;
         end if;
+
       when STATE_WORM1 =>
+
         out_mux   <= in1;
         in1_ready <= out_mux_ready;
+
         if (in1.valid = '1' and out_mux_ready = '1' and in1.last = '1') then
           nxt_state <= STATE_IDLE0;
         end if;
+
     end case;
-  end process;
+
+  end process p_comb;
 
 end architecture rtl;

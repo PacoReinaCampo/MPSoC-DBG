@@ -40,7 +40,9 @@
 
 package peripheral_dbg_soc_mriscv_trace_exec_pkg;
 
+  // Data representation for peripheral DBG soc mriscv trace exec.
   typedef struct packed {
+    // Record fields for insn and associated status.
     logic [31:0] insn;
     logic [31:0] pc;
     logic        jb;
@@ -51,6 +53,6 @@ package peripheral_dbg_soc_mriscv_trace_exec_pkg;
     logic [31:0] wbdata;
     logic [4:0]  wbreg;
     logic        wben;
-  } peripheral_dbg_soc_mriscv_trace_exec;
+  } peripheral_dbg_soc_mriscv_trace_exec_t;
 
 endpackage  // peripheral_dbg_soc_mriscv_trace_exec_pkg

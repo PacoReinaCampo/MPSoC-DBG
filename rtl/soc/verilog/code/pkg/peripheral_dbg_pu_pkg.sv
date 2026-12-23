@@ -76,7 +76,7 @@
 
 `define BP_GLOBAL_BITS 2
 `define BP_LOCAL_BITS 10
-`define BP_LOCAL_BITS_LSB 2 
+`define BP_LOCAL_BITS_LSB 2
 
 `define ICACHE_SIZE 64 // in KBytes
 `define ICACHE_BLOCK_SIZE 64 // in Bytes
@@ -213,7 +213,7 @@
 `define MAX_BREAKPOINTS 8
 
 // Debug Unit Memory Map
-// 
+//
 // addr_bits  Description
 // ------------------------------
 // 15-12      Debug bank
@@ -234,7 +234,7 @@
 // 0 00 10 ie
 // 0 00 11 cause
 //  reserved
-// 
+//
 // 1 0000 BP0 Ctrl
 // 1 0001 BP0 Data
 // 1 0010 BP1 Ctrl
@@ -288,7 +288,7 @@
 `define DBG_PPC 12'h201
 
 // Bank2 - CSRs
-// 
+//
 // Direct mapping to the 12bit CSR address space
 
 // RISCV Opcodes Package
@@ -299,12 +299,12 @@
 `define OPC_LOAD 5'b00_000
 `define OPC_LOAD_FP 5'b00_001
 `define OPC_MISC_MEM 5'b00_011
-`define OPC_OP_IMM 5'b00_100 
+`define OPC_OP_IMM 5'b00_100
 `define OPC_AUIPC 5'b00_101
 `define OPC_OP_IMM32 5'b00_110
 `define OPC_STORE 5'b01_000
 `define OPC_STORE_FP 5'b01_001
-`define OPC_AMO 5'b01_011 
+`define OPC_AMO 5'b01_011
 `define OPC_OP 5'b01_100
 `define OPC_LUI 5'b01_101
 `define OPC_OP32 5'b01_110

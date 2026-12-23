@@ -41,22 +41,25 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode serial commands and control debug transfers.
 module peripheral_dbg_pu_riscv_module_bb #(
+  // Address width and transfer field sizes in bits.
   parameter ADDR_WIDTH      = 32,
   parameter DATA_WIDTH      = 32,
   parameter DBG_DATAREG_LEN = 64
 ) (
   // JTAG signals
-  input                        tck_i,
-  output                       module_tdo_o,
-  input                        tdi_i,
+  input  tck_i,
+  output module_tdo_o,
+  input  tdi_i,
 
   // TAP states
-  input                        tlr_i,
-  input                        capture_dr_i,
-  input                        shift_dr_i,
-  input                        update_dr_i,
+  input tlr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_DATAREG_LEN-1:0] data_register_i,
   input                        module_select_i,
   output                       top_inhibit_o,
@@ -71,6 +74,7 @@ module peripheral_dbg_pu_riscv_module_bb #(
   input  [DATA_WIDTH  -1:0] bb_dout_i
 );
 
+  // Clock and reset connections for the transfer logic.
   logic                  biu_clk;
   logic                  biu_rst;
   logic [DATA_WIDTH-1:0] biu_do;
@@ -82,11 +86,12 @@ module peripheral_dbg_pu_riscv_module_bb #(
   logic                  biu_err;
   logic [           3:0] biu_word_size;
 
+  // Connect the bus module core interface.
   peripheral_dbg_pu_riscv_bus_module_core #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
     .DATAREG_LEN(DBG_DATAREG_LEN)
-  ) bus_module_core_inst (
+  ) u_bus_module_core (
     .dbg_rst      (tlr_i),
     .dbg_clk      (tck_i),
     .dbg_tdi      (tdi_i),
@@ -109,10 +114,11 @@ module peripheral_dbg_pu_riscv_module_bb #(
     .biu_word_size(biu_word_size)
   );
 
+  // Connect the bb BIU interface.
   peripheral_dbg_pu_riscv_bb_biu #(
     .ADDR_WIDTH(ADDR_WIDTH),
     .DATA_WIDTH(DATA_WIDTH)
-  ) bb_biu_i (
+  ) u_bb_biu (
     .biu_clk      (biu_clk),
     .biu_rst      (biu_rst),
     .biu_di       (biu_di),
@@ -123,12 +129,12 @@ module peripheral_dbg_pu_riscv_module_bb #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-    .bb_clk_i (bb_clk_i),
-    .bb_rst_i (bb_rst_i),
-    .bb_addr_o(bb_addr_o),
-    .bb_din_o (bb_din_o),
-    .bb_en_o  (bb_en_o),
-    .bb_we_o  (bb_we_o),
-    .bb_dout_i(bb_dout_i)
+    .bb_clk_i     (bb_clk_i),
+    .bb_rst_i     (bb_rst_i),
+    .bb_addr_o    (bb_addr_o),
+    .bb_din_o     (bb_din_o),
+    .bb_en_o      (bb_en_o),
+    .bb_we_o      (bb_we_o),
+    .bb_dout_i    (bb_dout_i)
   );
 endmodule

@@ -39,23 +39,30 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Group the transaction driver and monitor with their stimulus source.
 class peripheral_agent;
+  // Stimulus components and their transaction connections.
   peripheral_driver    driver;
   peripheral_monitor   monitor;
   peripheral_generator generator;
   mailbox #(peripheral_transaction) generator_to_driver;
   mailbox #(peripheral_transaction) driver_to_monitor;
 
-  function new(virtual peripheral_design_if vif, mailbox #(peripheral_transaction) monitor_to_scoreboard);
+  // Connect the transaction channels supplied by the environment.
+  function new(input virtual peripheral_design_if vif,  // Shared test pins.
+               input mailbox#(peripheral_transaction) monitor_to_scoreboard  // Observed transfers.
+                 );
     generator_to_driver = new();
     driver_to_monitor   = new();
-    driver    = new(generator_to_driver, driver_to_monitor, vif);
-    monitor   = new(driver_to_monitor, monitor_to_scoreboard, vif);
-    generator = new(generator_to_driver);
+    driver              = new(generator_to_driver, driver_to_monitor, vif);
+    monitor             = new(driver_to_monitor, monitor_to_scoreboard, vif);
+    generator           = new(generator_to_driver);
   endfunction
 
+  // Launch the generator, driver and monitor without waiting for completion.
   task run();
-    fork
+    // The caller resumes before the forked tasks complete.
+    fork : blk_agent_tasks
       driver.run();
       monitor.run();
       generator.run();

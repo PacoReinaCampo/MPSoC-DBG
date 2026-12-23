@@ -39,62 +39,74 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_soc_dii_channel.all;
-use work.peripheral_dbg_soc_mriscv_trace_exec_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+  use work.peripheral_dbg_soc_mriscv_trace_exec_pkg.all;
+
+-- Capture software trace events.
 
 entity peripheral_dbg_soc_osd_stm_mriscv is
   generic (
+    -- Maximum packet length in debug flits.
     MAX_PKT_LEN : integer := 12
   );
   port (
-    clk             : in  std_logic;
-    rst             : in  std_logic;
-    id              : in  std_logic_vector(15 downto 0);
-    debug_in        : in  dii_flit;
-    debug_in_ready  : out std_logic;
-    debug_out       : out dii_flit;
-    debug_out_ready : in  std_logic;
-    trace_port      : in  peripheral_dbg_soc_mriscv_trace_exec
+    -- Clock and reset connections for the transfer logic.
+    clk             : in    std_logic;
+    rst             : in    std_logic;
+    id              : in    std_logic_vector(15 downto 0);
+    debug_in        : in    dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out       : out   dii_flit_t;
+    debug_out_ready : in    std_logic;
+    trace_port      : in    peripheral_dbg_soc_mriscv_trace_exec_t
   );
 end entity peripheral_dbg_soc_osd_stm_mriscv;
 
+-- Implement the soc OSD stm mriscv datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_stm_mriscv is
 
+  -- Size the internal fields for valwidth.
   constant VALWIDTH       : integer := 32;
   constant REG_ADDR_WIDTH : integer := 5;
 
   component peripheral_dbg_soc_osd_stm is
     generic (
+      -- Register address width and packet limits.
       REG_ADDR_WIDTH : integer := 5;
       VALWIDTH       : integer := 64;
       MAX_PKT_LEN    : integer := 12
     );
     port (
-      clk              : in  std_logic;
-      rst              : in  std_logic;
-      id               : in  std_logic_vector(15 downto 0);
-      debug_in         : in  dii_flit;
-      debug_in_ready   : out std_logic;
-      debug_out        : out dii_flit;
-      debug_out_ready  : in  std_logic;
-      trace_valid      : in  std_logic;
-      trace_id         : in  std_logic_vector(15 downto 0);
-      trace_value      : in  std_logic_vector(VALWIDTH-1 downto 0);
-      trace_reg_enable : out std_logic;
-      trace_reg_addr   : out std_logic_vector(REG_ADDR_WIDTH-1 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      clk              : in    std_logic;
+      rst              : in    std_logic;
+      id               : in    std_logic_vector(15 downto 0);
+      debug_in         : in    dii_flit_t;
+      debug_in_ready   : out   std_logic;
+      debug_out        : out   dii_flit_t;
+      debug_out_ready  : in    std_logic;
+      trace_valid      : in    std_logic;
+      trace_id         : in    std_logic_vector(15 downto 0);
+      trace_value      : in    std_logic_vector(VALWIDTH - 1 downto 0);
+      trace_reg_enable : out   std_logic;
+      trace_reg_addr   : out   std_logic_vector(REG_ADDR_WIDTH - 1 downto 0)
     );
   end component;
 
+  -- Qualify the current trace sample.
   signal trace_valid : std_logic;
   signal trace_id    : std_logic_vector(15 downto 0);
   signal r3_copy     : std_logic_vector(31 downto 0);
 
 begin
 
+  -- Update r3_copy on the rising edge of clk.
   p_r3 : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         r3_copy <= (others => '0');
@@ -102,11 +114,13 @@ begin
         r3_copy <= trace_port.wbdata;
       end if;
     end if;
-  end process;
+
+  end process p_r3;
 
   trace_valid <= '1' when (trace_port.valid = '1' and trace_port.insn(31 downto 16) = X"1500" and trace_port.insn(15 downto 0) /= X"0000") else '0';
   trace_id    <= trace_port.insn(15 downto 0);
 
+  -- Connect the stm interface.
   u_stm : peripheral_dbg_soc_osd_stm
     generic map (
       REG_ADDR_WIDTH => REG_ADDR_WIDTH,

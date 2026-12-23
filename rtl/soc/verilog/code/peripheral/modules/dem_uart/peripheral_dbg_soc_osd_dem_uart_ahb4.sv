@@ -38,24 +38,32 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exchange debug packets with the UART.
 module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
-  parameter XLEN = 32,
-  localparam SW  = XLEN / 8
+  // Processor data width and associated bus dimensions in bits.
+  parameter  XLEN = 32,
+  // Define sw.
+  localparam SW   = XLEN / 8
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input  dii_flit debug_in,
-  output          debug_in_ready,
-  output dii_flit debug_out,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output            debug_in_ready,
+  output dii_flit_t debug_out,
+  input             debug_out_ready,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
+  // Interrupt request to the processor.
   output irq,
 
+  // AHB address phase and data phase connections.
   input            ahb4_hsel_i,
   input [    15:0] ahb4_haddr_i,
   input [XLEN-1:0] ahb4_hwdata_i,
@@ -67,11 +75,13 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
   input            ahb4_hmastlock_i,
   input            ahb4_hready_i,
 
+  // Interface connections for ahb4_hrdata_o through ahb4_hresp_o.
   output [XLEN-1:0] ahb4_hrdata_o,
   output            ahb4_hready_o,
   output            ahb4_hresp_o
 );
 
+  // Bus request control, addressing and transfer data.
   logic       bus_req;
   logic [2:0] bus_addr;
   logic       bus_write;
@@ -79,12 +89,15 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
   logic       bus_ack;
   logic [7:0] bus_rdata;
 
-  logic       drop;
+  // Suppress delivery of a discarded packet.
+  logic drop;
 
+  // Flow control and payload for the transfer handshake.
   logic       out_valid;
   logic [7:0] out_char;
   logic       out_ready;
 
+  // Flow control and payload for the transfer handshake.
   logic       in_valid;
   logic [7:0] in_char;
   logic       in_ready;
@@ -95,6 +108,7 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
   logic       ahb_write_q;
   logic [2:0] ahb_size_q;
 
+  // Connect the UART emul interface.
   peripheral_dbg_soc_osd_dem_uart u_uart_emul (
     .clk(clk),
     .rst(rst),
@@ -117,6 +131,7 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
     .drop(drop)
   );
 
+  // Connect the 16550 interface.
   peripheral_dbg_soc_osd_dem_uart_16550 u_16550 (
     .clk(clk),
     .rst(rst),
@@ -141,7 +156,8 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
     .irq(irq)
   );
 
-  always_ff @(posedge clk) begin
+  // Update ahb_valid_q, ahb_addr_q on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_ahb_valid_q
     if (rst) begin
       ahb_valid_q <= 1'b0;
       ahb_addr_q  <= 3'b000;
@@ -163,7 +179,8 @@ module peripheral_dbg_soc_osd_dem_uart_ahb4 #(
   assign bus_addr  = ahb_addr_q;
   assign bus_write = ahb_write_q;
 
-  always_comb begin
+  // Compute bus_wdata from the current inputs.
+  always_comb begin : p_bus_wdata
     if (ahb_size_q == 3'b000) begin
       bus_wdata = ahb4_hwdata_i[ahb_addr_q[$clog2(SW)-1:0]*8+:8];
     end else begin

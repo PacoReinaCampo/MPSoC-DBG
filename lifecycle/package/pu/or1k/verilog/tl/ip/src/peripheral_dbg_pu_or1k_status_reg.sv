@@ -42,26 +42,36 @@
 
 `include "peripheral_dbg_pu_or1k_defines.sv"
 
+// Bridge processor stall and reset controls to the debug interface.
 module peripheral_dbg_pu_or1k_status_reg (
-  input  [`DBG_OR1K_STATUS_LEN-1:0] data_i,
-  input                             we_i,
-  input                             tck_i,
-  input                             bp_i,
-  input                             rst_i,
-  input                             cpu_clk_i,
+  // Clock and reset connections for the serial debug path.
+  input [`DBG_OR1K_STATUS_LEN-1:0] data_i,
+  input                            we_i,
+  input                            tck_i,
+  input                            bp_i,
+  input                            rst_i,
+  input                            cpu_clk_i,
 
-  output                            cpu_stall_o,
-  output reg                        cpu_rst_o,
+  // Processor debug connections.
+  output     cpu_stall_o,
+  output reg cpu_rst_o,
 
+  // Expose the debug control register.
   output [`DBG_OR1K_STATUS_LEN-1:0] ctrl_reg_o
 );
 
+  // Track breakpoint and stall requests between the processor and debug clocks.
   reg cpu_reset;
-  reg stall_bp, stall_bp_csff, stall_bp_tck;
-  reg stall_reg, stall_reg_csff, stall_reg_cpu;
+  reg stall_bp;
+  reg stall_bp_csff;
+  reg stall_bp_tck;
+  reg stall_reg;
+  reg stall_reg_csff;
+  reg stall_reg_cpu;
   reg cpu_reset_csff;
 
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  // Update stall_bp on the rising edge of cpu_clk_i.
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_stall_bp
     if (rst_i) begin
       stall_bp <= 1'b0;
     end else if (bp_i) begin
@@ -71,7 +81,8 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update stall_bp_csff, stall_bp_tck on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_stall_bp_csff
     if (rst_i) begin
       stall_bp_csff <= 1'b0;
       stall_bp_tck  <= 1'b0;
@@ -81,7 +92,8 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  // Update stall_reg_csff, stall_reg_cpu on the rising edge of cpu_clk_i.
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_stall_reg_csff
     if (rst_i) begin
       stall_reg_csff <= 1'b0;
       stall_reg_cpu  <= 1'b0;
@@ -93,7 +105,8 @@ module peripheral_dbg_pu_or1k_status_reg (
 
   assign cpu_stall_o = bp_i | stall_bp | stall_reg_cpu;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update stall_reg on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_stall_reg
     if (rst_i) begin
       stall_reg <= 1'b0;
     end else if (stall_bp_tck) begin
@@ -103,7 +116,8 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update cpu_reset on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_cpu_reset
     if (rst_i) begin
       cpu_reset <= 1'b0;
     end else if (we_i) begin
@@ -111,7 +125,8 @@ module peripheral_dbg_pu_or1k_status_reg (
     end
   end
 
-  always @(posedge cpu_clk_i or posedge rst_i) begin
+  // Update cpu_reset_csff, cpu_rst_o on the rising edge of cpu_clk_i.
+  always @(posedge cpu_clk_i or posedge rst_i) begin : p_cpu_reset_csff
     if (rst_i) begin
       cpu_reset_csff <= 1'b0;
       cpu_rst_o      <= 1'b0;

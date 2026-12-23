@@ -39,10 +39,14 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Share the clock, reset and debug signals with the test driver.
 interface peripheral_design_if (
+  // Clock for synchronous test activity.
   input logic sys_clock
 );
+  // System timing and reset.
   logic sys_reset;
+  // Test clock, mode and serial data driven by the scan tasks.
   logic tck_pad_i;
   logic tms_pad_i;
   logic tdi_pad_i;

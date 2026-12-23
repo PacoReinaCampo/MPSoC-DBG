@@ -39,11 +39,14 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Route debug register requests and responses.
 
 entity peripheral_dbg_soc_osd_regaccess_layer is
   generic (
+    -- Module identity and register interface limits reported over the debug network.
     MOD_VENDOR             : std_logic_vector(15 downto 0) := X"0000";
     MOD_TYPE               : std_logic_vector(15 downto 0) := X"0000";
     MOD_VERSION            : std_logic_vector(15 downto 0) := X"0000";
@@ -52,47 +55,52 @@ entity peripheral_dbg_soc_osd_regaccess_layer is
     MOD_EVENT_DEST_DEFAULT : std_logic_vector(15 downto 0) := X"0000"
   );
   port (
-    clk              : in  std_logic;
-    rst              : in  std_logic;
-    id               : in  std_logic_vector(15 downto 0);
-    debug_in         : in  dii_flit;
-    debug_in_ready   : out std_logic;
-    debug_out        : out dii_flit;
-    debug_out_ready  : in  std_logic;
-    module_in        : in  dii_flit;
-    module_in_ready  : out std_logic;
-    module_out       : out dii_flit;
-    module_out_ready : in  std_logic;
-    reg_request      : out std_logic;
-    reg_write        : out std_logic;
-    reg_addr         : out std_logic_vector(15 downto 0);
-    reg_size         : out std_logic_vector(1 downto 0);
-    reg_wdata        : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
-    reg_ack          : in  std_logic;
-    reg_err          : in  std_logic;
-    reg_rdata        : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
-    stall            : out std_logic;
-    event_dest       : out std_logic_vector(15 downto 0)
+    -- Clock and reset connections for the transfer logic.
+    clk              : in    std_logic;
+    rst              : in    std_logic;
+    id               : in    std_logic_vector(15 downto 0);
+    debug_in         : in    dii_flit_t;
+    debug_in_ready   : out   std_logic;
+    debug_out        : out   dii_flit_t;
+    debug_out_ready  : in    std_logic;
+    module_in        : in    dii_flit_t;
+    module_in_ready  : out   std_logic;
+    module_out       : out   dii_flit_t;
+    module_out_ready : in    std_logic;
+    reg_request      : out   std_logic;
+    reg_write        : out   std_logic;
+    reg_addr         : out   std_logic_vector(15 downto 0);
+    reg_size         : out   std_logic_vector(1 downto 0);
+    reg_wdata        : out   std_logic_vector(MAX_REG_SIZE - 1 downto 0);
+    reg_ack          : in    std_logic;
+    reg_err          : in    std_logic;
+    reg_rdata        : in    std_logic_vector(MAX_REG_SIZE - 1 downto 0);
+    stall            : out   std_logic;
+    event_dest       : out   std_logic_vector(15 downto 0)
   );
 end entity peripheral_dbg_soc_osd_regaccess_layer;
+
+-- Implement the soc OSD regaccess layer datapath and control.
 
 architecture rtl of peripheral_dbg_soc_osd_regaccess_layer is
 
   component peripheral_dbg_soc_osd_regaccess_demux is
     port (
-      clk              : in  std_logic;
-      rst              : in  std_logic;
-      in_reg           : in  dii_flit;
-      in_reg_ready     : out std_logic;
-      out_reg          : out dii_flit;
-      out_reg_ready    : in  std_logic;
-      out_bypass       : out dii_flit;
-      out_bypass_ready : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk              : in    std_logic;
+      rst              : in    std_logic;
+      in_reg           : in    dii_flit_t;
+      in_reg_ready     : out   std_logic;
+      out_reg          : out   dii_flit_t;
+      out_reg_ready    : in    std_logic;
+      out_bypass       : out   dii_flit_t;
+      out_bypass_ready : in    std_logic
     );
   end component;
 
   component peripheral_dbg_soc_osd_regaccess is
     generic (
+      -- Module identity and register interface limits reported over the debug network.
       MOD_VENDOR             : std_logic_vector(15 downto 0) := X"0000";
       MOD_TYPE               : std_logic_vector(15 downto 0) := X"0000";
       MOD_VERSION            : std_logic_vector(15 downto 0) := X"0000";
@@ -101,46 +109,50 @@ architecture rtl of peripheral_dbg_soc_osd_regaccess_layer is
       MOD_EVENT_DEST_DEFAULT : std_logic_vector(15 downto 0) := X"0000"
     );
     port (
-      clk             : in  std_logic;
-      rst             : in  std_logic;
-      id              : in  std_logic_vector(15 downto 0);
-      debug_in        : in  dii_flit;
-      debug_in_ready  : out std_logic;
-      debug_out       : out dii_flit;
-      debug_out_ready : in  std_logic;
-      reg_request     : out std_logic;
-      reg_write       : out std_logic;
-      reg_addr        : out std_logic_vector(15 downto 0);
-      reg_size        : out std_logic_vector(1 downto 0);
-      reg_wdata       : out std_logic_vector(MAX_REG_SIZE-1 downto 0);
-      reg_ack         : in  std_logic;
-      reg_err         : in  std_logic;
-      reg_rdata       : in  std_logic_vector(MAX_REG_SIZE-1 downto 0);
-      stall           : out std_logic;
-      event_dest      : out std_logic_vector(15 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      clk             : in    std_logic;
+      rst             : in    std_logic;
+      id              : in    std_logic_vector(15 downto 0);
+      debug_in        : in    dii_flit_t;
+      debug_in_ready  : out   std_logic;
+      debug_out       : out   dii_flit_t;
+      debug_out_ready : in    std_logic;
+      reg_request     : out   std_logic;
+      reg_write       : out   std_logic;
+      reg_addr        : out   std_logic_vector(15 downto 0);
+      reg_size        : out   std_logic_vector(1 downto 0);
+      reg_wdata       : out   std_logic_vector(MAX_REG_SIZE - 1 downto 0);
+      reg_ack         : in    std_logic;
+      reg_err         : in    std_logic;
+      reg_rdata       : in    std_logic_vector(MAX_REG_SIZE - 1 downto 0);
+      stall           : out   std_logic;
+      event_dest      : out   std_logic_vector(15 downto 0)
     );
   end component;
 
   component peripheral_dbg_soc_ring_router_mux is
     port (
-      clk            : in  std_logic;
-      rst            : in  std_logic;
-      in_ring        : in  dii_flit;
-      in_ring_ready  : out std_logic;
-      in_local       : in  dii_flit;
-      in_local_ready : out std_logic;
-      out_mux        : out dii_flit;
-      out_mux_ready  : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk            : in    std_logic;
+      rst            : in    std_logic;
+      in_ring        : in    dii_flit_t;
+      in_ring_ready  : out   std_logic;
+      in_local       : in    dii_flit_t;
+      in_local_ready : out   std_logic;
+      out_mux        : out   dii_flit_t;
+      out_mux_ready  : in    std_logic
     );
   end component;
 
-  signal reg_in        : dii_flit;
+  -- Internal signals for reg_in through reg_out_ready.
+  signal reg_in        : dii_flit_t;
   signal reg_in_ready  : std_logic;
-  signal reg_out       : dii_flit;
+  signal reg_out       : dii_flit_t;
   signal reg_out_ready : std_logic;
 
 begin
 
+  -- Connect the demux interface.
   u_demux : peripheral_dbg_soc_osd_regaccess_demux
     port map (
       clk              => clk,
@@ -153,6 +165,7 @@ begin
       out_bypass_ready => module_out_ready
     );
 
+  -- Connect the regaccess interface.
   u_regaccess : peripheral_dbg_soc_osd_regaccess
     generic map (
       MOD_VENDOR             => MOD_VENDOR,
@@ -182,6 +195,7 @@ begin
       event_dest      => event_dest
     );
 
+  -- Connect the mux interface.
   u_mux : peripheral_dbg_soc_ring_router_mux
     port map (
       clk            => clk,

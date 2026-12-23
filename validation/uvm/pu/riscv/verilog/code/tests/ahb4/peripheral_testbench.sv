@@ -54,100 +54,168 @@ import uvm_pkg::*;
 `include "peripheral_uvm_environment.sv"
 `include "peripheral_uvm_test.sv"
 
+// Exercise the AHB4 memory path through the processor JTAG interface.
 module peripheral_uvm_testbench;
-  localparam X = 1, Y = 1, Z = 1, CORES_PER_TILE = 1;
-  localparam ADDR_WIDTH = 32, DATA_WIDTH = 32, CPU_ADDR_WIDTH = 32, CPU_DATA_WIDTH = 32, DATAREG_LEN = 64;
+  // Processor grid dimensions and interface widths.
+  localparam X = 1;
+  localparam Y = 1;
+  localparam Z = 1;
+  localparam CORES_PER_TILE = 1;
+  localparam ADDR_WIDTH = 32;
+  localparam DATA_WIDTH = 32;
+  localparam CPU_ADDR_WIDTH = 32;
+  localparam CPU_DATA_WIDTH = 32;
+  localparam DATAREG_LEN = 64;
 
+  // Clock shared by the test and the design.
   bit sys_clock;
-  always #10 sys_clock = ~sys_clock;
 
-  peripheral_design_if vif (sys_clock);
+  // Expose the clock and test pins through the shared interface.
+  peripheral_design_if u_vif (sys_clock);
 
-  wire sys_reset = vif.sys_reset;
-  wire jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr;
-  wire dbg_if_tdo, dbg_if_select;
-  wire        dbg_HSEL, dbg_HWRITE, dbg_HMASTLOCK, dbg_HREADY, dbg_HRESP;
-  wire [31:0] dbg_HADDR, dbg_HWDATA, dbg_HRDATA;
-  wire [ 2:0] dbg_HSIZE, dbg_HBURST;
-  wire [ 3:0] dbg_HPROT;
-  wire [ 1:0] dbg_HTRANS;
+  // Reset driven through the shared interface.
+  wire                                                                sys_reset = u_vif.sys_reset;
+  // TAP pins, scan control and debug data path.
+  wire                                                                jtag_tap_tdo;
+  wire                                                                jtag_tap_shift_dr;
+  wire                                                                jtag_tap_pause_dr;
+  wire                                                                jtag_tap_update_dr;
+  wire                                                                jtag_tap_capture_dr;
+  wire                                                                dbg_if_tdo;
+  wire                                                                dbg_if_select;
+  // Memory bus signals between the debug unit and the test RAM.
+  wire                                                                dbg_hsel;
+  wire                                                                dbg_hwrite;
+  wire                                                                dbg_hmastlock;
+  wire                                                                dbg_hready;
+  wire                                                                dbg_hresp;
+  wire  [ 31:0]                                                       dbg_haddr;
+  wire  [ 31:0]                                                       dbg_hwdata;
+  wire  [ 31:0]                                                       dbg_hrdata;
+  wire  [  2:0]                                                       dbg_hsize;
+  wire  [  2:0]                                                       dbg_hburst;
+  wire  [  3:0]                                                       dbg_hprot;
+  wire  [  1:0]                                                       dbg_htrans;
+  // Processor debug connections and response signals.
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_ADDR_WIDTH-1:0] cpu_addr_o;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_DATA_WIDTH-1:0] cpu_data_i;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_DATA_WIDTH-1:0] cpu_data_o;
-  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_bp_i, cpu_stall_o, cpu_stb_o, cpu_we_o, cpu_ack_i;
-  assign cpu_data_i = '0; assign cpu_bp_i = '0; assign cpu_ack_i = '1;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_bp_i;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_stall_o;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_stb_o;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_we_o;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_ack_i;
+  assign cpu_data_i = '0;
+  assign cpu_bp_i   = '0;
+  assign cpu_ack_i  = '1;
 
+  // Generate the system clock with a fixed half period.
+  always begin : p_system_clock
+    #10 sys_clock = ~sys_clock;
+  end
+
+  // Decode JTAG scans and route the selected data register to TDO.
   tap_top u_tap (
-    .tdo_pad_o(vif.tdo_pad_o), .tms_pad_i(vif.tms_pad_i), .tck_pad_i(vif.tck_pad_i),
-    .trst_pad_i(sys_reset), .tdi_pad_i(vif.tdi_pad_i), .tdo_padoe_o(),
-    .tdo_o(jtag_tap_tdo),
-    .shift_dr_o(jtag_tap_shift_dr), .pause_dr_o(jtag_tap_pause_dr),
-    .update_dr_o(jtag_tap_update_dr), .capture_dr_o(jtag_tap_capture_dr),
-    .extest_select_o(), .sample_preload_select_o(), .mbist_select_o(),
-    .debug_select_o(dbg_if_select),
-    .bs_chain_tdi_i(1'b0), .mbist_tdi_i(1'b0), .debug_tdi_i(dbg_if_tdo)
+    .tdo_pad_o              (u_vif.tdo_pad_o),
+    .tms_pad_i              (u_vif.tms_pad_i),
+    .tck_pad_i              (u_vif.tck_pad_i),
+    .trst_pad_i             (sys_reset),
+    .tdi_pad_i              (u_vif.tdi_pad_i),
+    .tdo_padoe_o            (),
+    .tdo_o                  (jtag_tap_tdo),
+    .shift_dr_o             (jtag_tap_shift_dr),
+    .pause_dr_o             (jtag_tap_pause_dr),
+    .update_dr_o            (jtag_tap_update_dr),
+    .capture_dr_o           (jtag_tap_capture_dr),
+    .extest_select_o        (),
+    .sample_preload_select_o(),
+    .mbist_select_o         (),
+    .debug_select_o         (dbg_if_select),
+    .bs_chain_tdi_i         (1'b0),
+    .mbist_tdi_i            (1'b0),
+    .debug_tdi_i            (dbg_if_tdo)
   );
 
+  // Route TAP traffic to the processor debug unit.
   peripheral_dbg_pu_riscv_top_ahb4 #(
-    .X(X), .Y(Y), .Z(Z), .CORES_PER_TILE(CORES_PER_TILE),
-    .ADDR_WIDTH(ADDR_WIDTH), .DATA_WIDTH(DATA_WIDTH),
-    .CPU_ADDR_WIDTH(CPU_ADDR_WIDTH), .CPU_DATA_WIDTH(CPU_DATA_WIDTH),
-    .DATAREG_LEN(DATAREG_LEN)
+    .X             (X),
+    .Y             (Y),
+    .Z             (Z),
+    .CORES_PER_TILE(CORES_PER_TILE),
+    .ADDR_WIDTH    (ADDR_WIDTH),
+    .DATA_WIDTH    (DATA_WIDTH),
+    .CPU_ADDR_WIDTH(CPU_ADDR_WIDTH),
+    .CPU_DATA_WIDTH(CPU_DATA_WIDTH),
+    .DATAREG_LEN   (DATAREG_LEN)
   ) u_dut (
-    .tck_i(vif.tck_pad_i), .tdi_i(jtag_tap_tdo), .tdo_o(dbg_if_tdo),
-    .tlr_i(sys_reset), .shift_dr_i(jtag_tap_shift_dr), .pause_dr_i(jtag_tap_pause_dr),
-    .update_dr_i(jtag_tap_update_dr), .capture_dr_i(jtag_tap_capture_dr),
+    .tck_i         (u_vif.tck_pad_i),
+    .tdi_i         (jtag_tap_tdo),
+    .tdo_o         (dbg_if_tdo),
+    .tlr_i         (sys_reset),
+    .shift_dr_i    (jtag_tap_shift_dr),
+    .pause_dr_i    (jtag_tap_pause_dr),
+    .update_dr_i   (jtag_tap_update_dr),
+    .capture_dr_i  (jtag_tap_capture_dr),
     .debug_select_i(dbg_if_select),
-    .HCLK         (sys_clock),
-    .HRESETn      (~sys_reset),
-    .dbg_HSEL     (dbg_HSEL),
-    .dbg_HADDR    (dbg_HADDR),
-    .dbg_HWDATA   (dbg_HWDATA),
-    .dbg_HRDATA   (dbg_HRDATA),
-    .dbg_HWRITE   (dbg_HWRITE),
-    .dbg_HSIZE    (dbg_HSIZE),
-    .dbg_HBURST   (dbg_HBURST),
-    .dbg_HPROT    (dbg_HPROT),
-    .dbg_HTRANS   (dbg_HTRANS),
-    .dbg_HMASTLOCK(dbg_HMASTLOCK),
-    .dbg_HREADY   (dbg_HREADY),
-    .dbg_HRESP    (dbg_HRESP),
-    .PRESETn      (~sys_reset),
-    .PCLK         (sys_clock),
-    .jsp_PSEL     (1'b0),
-    .jsp_PENABLE  (1'b0),
-    .jsp_PWRITE   (1'b0),
-    .jsp_PADDR    (3'h0),
-    .jsp_PWDATA   (8'h0),
-    .jsp_PRDATA   (),
-    .jsp_PREADY   (),
-    .jsp_PSLVERR  (),
-    .int_o        (),
-    .cpu_clk_i(sys_clock), .cpu_rstn_i(~sys_reset),
-    .cpu_addr_o(cpu_addr_o), .cpu_data_i(cpu_data_i), .cpu_data_o(cpu_data_o),
-    .cpu_bp_i(cpu_bp_i), .cpu_stall_o(cpu_stall_o), .cpu_stb_o(cpu_stb_o),
-    .cpu_we_o(cpu_we_o), .cpu_ack_i(cpu_ack_i)
+    .hclk          (sys_clock),
+    .hreset_n      (~sys_reset),
+    .dbg_hsel      (dbg_hsel),
+    .dbg_haddr     (dbg_haddr),
+    .dbg_hwdata    (dbg_hwdata),
+    .dbg_hrdata    (dbg_hrdata),
+    .dbg_hwrite    (dbg_hwrite),
+    .dbg_hsize     (dbg_hsize),
+    .dbg_hburst    (dbg_hburst),
+    .dbg_hprot     (dbg_hprot),
+    .dbg_htrans    (dbg_htrans),
+    .dbg_hmastlock (dbg_hmastlock),
+    .dbg_hready    (dbg_hready),
+    .dbg_hresp     (dbg_hresp),
+    .preset_n      (~sys_reset),
+    .pclk          (sys_clock),
+    .jsp_psel      (1'b0),
+    .jsp_penable   (1'b0),
+    .jsp_pwrite    (1'b0),
+    .jsp_paddr     (3'h0),
+    .jsp_pwdata    (8'h0),
+    .jsp_prdata    (),
+    .jsp_pready    (),
+    .jsp_pslverr   (),
+    .int_o         (),
+    .cpu_clk_i     (sys_clock),
+    .cpu_rstn_i    (~sys_reset),
+    .cpu_addr_o    (cpu_addr_o),
+    .cpu_data_i    (cpu_data_i),
+    .cpu_data_o    (cpu_data_o),
+    .cpu_bp_i      (cpu_bp_i),
+    .cpu_stall_o   (cpu_stall_o),
+    .cpu_stb_o     (cpu_stb_o),
+    .cpu_we_o      (cpu_we_o),
+    .cpu_ack_i     (cpu_ack_i)
   );
 
-  peripheral_dbg_ram_b3_ahb4 ram (
+  // Terminate bus transfers in the simulated memory.
+  peripheral_dbg_ram_b3_ahb4 u_ram (
     .ahb4_clk_i      (sys_clock),
     .ahb4_rstn_i     (~sys_reset),
-    .ahb4_hsel_i     (dbg_HSEL),
-    .ahb4_haddr_i    (dbg_HADDR),
-    .ahb4_hwdata_i   (dbg_HWDATA),
-    .ahb4_hrdata_o   (dbg_HRDATA),
-    .ahb4_hwrite_i   (dbg_HWRITE),
-    .ahb4_hsize_i    (dbg_HSIZE),
-    .ahb4_hburst_i   (dbg_HBURST),
-    .ahb4_hprot_i    (dbg_HPROT),
-    .ahb4_htrans_i   (dbg_HTRANS),
-    .ahb4_hmastlock_i(dbg_HMASTLOCK),
-    .ahb4_hready_o   (dbg_HREADY),
-    .ahb4_hresp_o    (dbg_HRESP)
+    .ahb4_hsel_i     (dbg_hsel),
+    .ahb4_haddr_i    (dbg_haddr),
+    .ahb4_hwdata_i   (dbg_hwdata),
+    .ahb4_hrdata_o   (dbg_hrdata),
+    .ahb4_hwrite_i   (dbg_hwrite),
+    .ahb4_hsize_i    (dbg_hsize),
+    .ahb4_hburst_i   (dbg_hburst),
+    .ahb4_hprot_i    (dbg_hprot),
+    .ahb4_htrans_i   (dbg_htrans),
+    .ahb4_hmastlock_i(dbg_hmastlock),
+    .ahb4_hready_o   (dbg_hready),
+    .ahb4_hresp_o    (dbg_hresp)
   );
 
-  initial begin
-    uvm_config_db#(virtual peripheral_design_if)::set(uvm_root::get(), "*", "vif", vif);
+  // Start the selected UVM test.
+  initial begin : p_start_uvm
+    // Make the interface available to all UVM components.
+    uvm_config_db#(virtual peripheral_design_if)::set(uvm_root::get(), "*", "vif", u_vif);
     run_test("peripheral_uvm_test");
   end
 endmodule

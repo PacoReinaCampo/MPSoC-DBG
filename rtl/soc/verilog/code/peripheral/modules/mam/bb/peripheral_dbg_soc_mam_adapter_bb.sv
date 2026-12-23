@@ -39,11 +39,14 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_mam_adapter_bb #(
+  // Bus dimensions and selection of the debug access path.
   parameter  AW        = 32,
   parameter  DW        = 32,
   parameter  USE_DEBUG = 1,
+  // Define sw.
   localparam SW        = DW / 8
 ) (
+  // Clock and reset connections for the transfer logic.
   input           bb_in_clk_i,
   input           bb_in_rst_i,
   input  [AW-1:0] bb_in_addr_i,
@@ -52,6 +55,7 @@ module peripheral_dbg_soc_mam_adapter_bb #(
   input  [SW-1:0] bb_in_we_i,
   output [DW-1:0] bb_in_dout_o,
 
+  // Clock and reset connections for the transfer logic.
   output          bb_out_clk_i,
   output          bb_out_rst_i,
   output [AW-1:0] bb_out_addr_i,
@@ -60,6 +64,7 @@ module peripheral_dbg_soc_mam_adapter_bb #(
   output [SW-1:0] bb_out_we_i,
   input  [DW-1:0] bb_out_dout_o,
 
+  // Interface connections for bb_mam_addr_o through bb_mam_dout_i.
   input  [AW-1:0] bb_mam_addr_o,
   input  [DW-1:0] bb_mam_din_o,
   input           bb_mam_en_o,
@@ -71,17 +76,19 @@ module peripheral_dbg_soc_mam_adapter_bb #(
   assign bb_out_rst_i = bb_in_rst_i;
 
   generate
+    // Elaborate the DBG hardware for this configuration.
     if (USE_DEBUG == 1) begin : gen_dbg
+      // Indicate that the current address belongs to the processor.
       wire addr_is_cpu = !bb_mam_en_o;
 
       assign bb_out_addr_i = addr_is_cpu ? bb_in_addr_i : bb_mam_addr_o;
-      assign bb_out_din_i  = addr_is_cpu ? bb_in_din_i  : bb_mam_din_o;
-      assign bb_out_en_i   = addr_is_cpu ? bb_in_en_i   : bb_mam_en_o;
-      assign bb_out_we_i   = addr_is_cpu ? bb_in_we_i   : bb_mam_we_o;
+      assign bb_out_din_i  = addr_is_cpu ? bb_in_din_i : bb_mam_din_o;
+      assign bb_out_en_i   = addr_is_cpu ? bb_in_en_i : bb_mam_en_o;
+      assign bb_out_we_i   = addr_is_cpu ? bb_in_we_i : bb_mam_we_o;
 
-      assign bb_in_dout_o  = addr_is_cpu  ? bb_out_dout_o : {DW{1'b0}};
+      assign bb_in_dout_o  = addr_is_cpu ? bb_out_dout_o : {DW{1'b0}};
       assign bb_mam_dout_i = ~addr_is_cpu ? bb_out_dout_o : {DW{1'b0}};
-    end else begin : gen_bypass
+    end else begin : gen_bypass  // Select the bypass hardware path.
       assign bb_out_addr_i = bb_in_addr_i;
       assign bb_out_din_i  = bb_in_din_i;
       assign bb_out_en_i   = bb_in_en_i;

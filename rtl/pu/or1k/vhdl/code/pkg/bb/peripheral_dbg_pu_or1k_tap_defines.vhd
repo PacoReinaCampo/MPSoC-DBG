@@ -41,9 +41,10 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
+  use ieee.std_logic_1164.all;
 
-package peripheral_dbg_pu_or1k_tap_defines is
+-- Share pu or1k tap defines definitions across design units.
+package peripheral_dbg_pu_or1k_tap_defines_pkg is
 
   -- Define IDCODE Value
   constant IDCODE_VALUE : std_logic_vector(31 downto 0) := X"14951185";
@@ -59,4 +60,4 @@ package peripheral_dbg_pu_or1k_tap_defines is
   constant MBIST          : std_logic_vector(3 downto 0) := "1001";
   constant BYPASS         : std_logic_vector(3 downto 0) := "1111";
 
-end package peripheral_dbg_pu_or1k_tap_defines;
+end package peripheral_dbg_pu_or1k_tap_defines_pkg;

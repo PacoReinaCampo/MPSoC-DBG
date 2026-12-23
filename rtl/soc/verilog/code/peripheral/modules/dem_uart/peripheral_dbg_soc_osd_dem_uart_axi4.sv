@@ -38,24 +38,31 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exchange debug packets with the UART.
 module peripheral_dbg_soc_osd_dem_uart_axi4 #(
-  parameter DW  = 32,
-  parameter AW  = 16,
-  parameter IDW = 4,
-  localparam SW = DW / 8
+  // Number of data bits per bus word.
+  parameter  DW  = 32,
+  parameter  AW  = 16,
+  parameter  IDW = 4,
+  // Define sw.
+  localparam SW  = DW / 8
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
+  // Interrupt request to the processor.
   output irq,
 
   // AXI4 Write Address Channel
@@ -106,6 +113,15 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
   input            axi4_rready_i
 );
 
+  // Data representation for AXI state.
+  typedef enum logic [1:0] {
+    STATE_AXI_IDLE,
+    STATE_AXI_WDATA,
+    STATE_AXI_WRESP,
+    STATE_AXI_RDATA
+  } axi_state_t;
+
+  // Bus request control, addressing and transfer data.
   logic       bus_req;
   logic [2:0] bus_addr;
   logic       bus_write;
@@ -113,29 +129,29 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
   logic       bus_ack;
   logic [7:0] bus_rdata;
 
-  logic       drop;
+  // Suppress delivery of a discarded packet.
+  logic drop;
 
+  // Flow control and payload for the transfer handshake.
   logic       out_valid;
   logic [7:0] out_char;
   logic       out_ready;
 
+  // Flow control and payload for the transfer handshake.
   logic       in_valid;
   logic [7:0] in_char;
   logic       in_ready;
 
-  typedef enum logic [1:0] {
-    AXI_IDLE,
-    AXI_WDATA,
-    AXI_WRESP,
-    AXI_RDATA
-  } axi_state_t;
 
-  axi_state_t     state_q;
-  logic [IDW-1:0] id_q;
-  logic [    2:0] addr_q;
-  logic [    7:0] rdata_q;
-  logic [    7:0] wdata_byte;
+  // Interconnect for state_q.
+  axi_state_t           state_q;
+  // Capture the transaction identity and selected byte.
+  logic       [IDW-1:0] id_q;
+  logic       [    2:0] addr_q;
+  logic       [    7:0] rdata_q;
+  logic       [    7:0] wdata_byte;
 
+  // Connect the UART emul interface.
   peripheral_dbg_soc_osd_dem_uart u_uart_emul (
     .clk(clk),
     .rst(rst),
@@ -158,6 +174,7 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
     .drop(drop)
   );
 
+  // Connect the 16550 interface.
   peripheral_dbg_soc_osd_dem_uart_16550 u_16550 (
     .clk(clk),
     .rst(rst),
@@ -182,7 +199,9 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
     .irq(irq)
   );
 
-  always_comb begin
+  // Compute wdata_byte from the current inputs.
+  always_comb begin : p_wdata_byte
+    // Index the elements in the transfer loop.
     integer i;
     wdata_byte = axi4_wdata_i[7:0];
     for (i = 0; i < SW; i = i + 1) begin
@@ -192,17 +211,18 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
     end
   end
 
-  assign axi4_awready_o = (state_q == AXI_IDLE);
-  assign axi4_arready_o = (state_q == AXI_IDLE) && !axi4_awvalid_i;
-  assign axi4_wready_o  = (state_q == AXI_WDATA) || ((state_q == AXI_IDLE) && axi4_awvalid_i);
+  assign axi4_awready_o = (state_q == STATE_AXI_IDLE);
+  assign axi4_arready_o = (state_q == STATE_AXI_IDLE) && !axi4_awvalid_i;
+  assign axi4_wready_o  = (state_q == STATE_AXI_WDATA) || ((state_q == STATE_AXI_IDLE) && axi4_awvalid_i);
 
-  always_comb begin
+  // Compute bus_req, bus_addr from the current inputs.
+  always_comb begin : p_bus_req
     bus_req   = 1'b0;
     bus_addr  = addr_q;
     bus_write = 1'b0;
     bus_wdata = wdata_byte;
 
-    if (state_q == AXI_IDLE) begin
+    if (state_q == STATE_AXI_IDLE) begin
       if (axi4_awvalid_i && axi4_wvalid_i) begin
         bus_req   = 1'b1;
         bus_addr  = axi4_awaddr_i[2:0];
@@ -212,7 +232,7 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
         bus_addr  = axi4_araddr_i[2:0];
         bus_write = 1'b0;
       end
-    end else if (state_q == AXI_WDATA) begin
+    end else if (state_q == STATE_AXI_WDATA) begin
       if (axi4_wvalid_i) begin
         bus_req   = 1'b1;
         bus_addr  = addr_q;
@@ -221,43 +241,44 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
     end
   end
 
-  always_ff @(posedge clk) begin
+  // Update state_q, id_q on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_state_q
     if (rst) begin
-      state_q <= AXI_IDLE;
+      state_q <= STATE_AXI_IDLE;
       id_q    <= {IDW{1'b0}};
       addr_q  <= 3'b000;
       rdata_q <= 8'h00;
     end else begin
       case (state_q)
-        AXI_IDLE: begin
+        STATE_AXI_IDLE: begin
           if (axi4_awvalid_i) begin
             id_q   <= axi4_awid_i;
             addr_q <= axi4_awaddr_i[2:0];
             if (axi4_wvalid_i) begin
-              state_q <= AXI_WRESP;
+              state_q <= STATE_AXI_WRESP;
             end else begin
-              state_q <= AXI_WDATA;
+              state_q <= STATE_AXI_WDATA;
             end
           end else if (axi4_arvalid_i) begin
             id_q    <= axi4_arid_i;
             addr_q  <= axi4_araddr_i[2:0];
             rdata_q <= bus_rdata;
-            state_q <= AXI_RDATA;
+            state_q <= STATE_AXI_RDATA;
           end
         end
-        AXI_WDATA: begin
+        STATE_AXI_WDATA: begin
           if (axi4_wvalid_i) begin
-            state_q <= AXI_WRESP;
+            state_q <= STATE_AXI_WRESP;
           end
         end
-        AXI_WRESP: begin
+        STATE_AXI_WRESP: begin
           if (axi4_bready_i) begin
-            state_q <= AXI_IDLE;
+            state_q <= STATE_AXI_IDLE;
           end
         end
-        AXI_RDATA: begin
+        STATE_AXI_RDATA: begin
           if (axi4_rready_i) begin
-            state_q <= AXI_IDLE;
+            state_q <= STATE_AXI_IDLE;
           end
         end
       endcase
@@ -266,11 +287,11 @@ module peripheral_dbg_soc_osd_dem_uart_axi4 #(
 
   assign axi4_bid_o    = id_q;
   assign axi4_bresp_o  = 2'b00;
-  assign axi4_bvalid_o = (state_q == AXI_WRESP);
+  assign axi4_bvalid_o = (state_q == STATE_AXI_WRESP);
 
   assign axi4_rid_o    = id_q;
   assign axi4_rdata_o  = {SW{rdata_q}};
   assign axi4_rresp_o  = 2'b00;
   assign axi4_rlast_o  = 1'b1;
-  assign axi4_rvalid_o = (state_q == AXI_RDATA);
+  assign axi4_rvalid_o = (state_q == STATE_AXI_RDATA);
 endmodule

@@ -39,6 +39,7 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_mam_adapter_ahb4 #(
+  // Bus dimensions and selection of the debug access path.
   parameter PLEN      = 32,
   parameter XLEN      = 32,
   parameter USE_DEBUG = 1
@@ -94,19 +95,24 @@ module peripheral_dbg_soc_mam_adapter_ahb4 #(
   assign ahb4_out_rst_i = ahb4_in_rst_i;
 
   generate
+    // Elaborate the DBG hardware for this configuration.
     if (USE_DEBUG == 1) begin : gen_dbg
+      // State encodings for the transfer sequencer.
       localparam [1:0] STATE_IDLE = 2'd0;
-      localparam [1:0] STATE_MAM  = 2'd1;
-      localparam [1:0] STATE_CPU  = 2'd2;
+      localparam [1:0] STATE_MAM = 2'd1;
+      localparam [1:0] STATE_CPU = 2'd2;
 
+      // Track ownership of the shared bus.
       reg [1:0] arb_state;
       reg       data_is_cpu;
 
+      // Arbitrate memory accesses between debug and processor requests.
       wire mam_req = ahb4_mam_hsel_o && ahb4_mam_htrans_o[1];
-      wire cpu_req = ahb4_in_hsel_i  && ahb4_in_htrans_i[1];
+      wire cpu_req = ahb4_in_hsel_i && ahb4_in_htrans_i[1];
       wire addr_is_cpu = (arb_state == STATE_CPU) || ((arb_state == STATE_IDLE) && !mam_req);
 
-      always @(posedge ahb4_in_clk_i) begin
+      // Update arb_state, data_is_cpu on the rising edge of ahb4_in_clk_i.
+      always @(posedge ahb4_in_clk_i) begin : p_arb_state
         if (ahb4_in_rst_i) begin
           arb_state   <= STATE_IDLE;
           data_is_cpu <= 1'b1;
@@ -114,7 +120,7 @@ module peripheral_dbg_soc_mam_adapter_ahb4 #(
           data_is_cpu <= addr_is_cpu;
           case (arb_state)
             STATE_IDLE: begin
-              if (mam_req)      arb_state <= STATE_MAM;
+              if (mam_req) arb_state <= STATE_MAM;
               else if (cpu_req) arb_state <= STATE_CPU;
             end
             STATE_MAM: begin
@@ -128,24 +134,24 @@ module peripheral_dbg_soc_mam_adapter_ahb4 #(
         end
       end
 
-      assign ahb4_out_hsel_i      = addr_is_cpu ? ahb4_in_hsel_i      : ahb4_mam_hsel_o;
-      assign ahb4_out_haddr_i     = addr_is_cpu ? ahb4_in_haddr_i     : ahb4_mam_haddr_o;
-      assign ahb4_out_hwrite_i    = addr_is_cpu ? ahb4_in_hwrite_i    : ahb4_mam_hwrite_o;
-      assign ahb4_out_hsize_i     = addr_is_cpu ? ahb4_in_hsize_i     : ahb4_mam_hsize_o;
-      assign ahb4_out_hburst_i    = addr_is_cpu ? ahb4_in_hburst_i    : ahb4_mam_hburst_o;
-      assign ahb4_out_hprot_i     = addr_is_cpu ? ahb4_in_hprot_i     : ahb4_mam_hprot_o;
-      assign ahb4_out_htrans_i    = addr_is_cpu ? ahb4_in_htrans_i    : ahb4_mam_htrans_o;
+      assign ahb4_out_hsel_i      = addr_is_cpu ? ahb4_in_hsel_i : ahb4_mam_hsel_o;
+      assign ahb4_out_haddr_i     = addr_is_cpu ? ahb4_in_haddr_i : ahb4_mam_haddr_o;
+      assign ahb4_out_hwrite_i    = addr_is_cpu ? ahb4_in_hwrite_i : ahb4_mam_hwrite_o;
+      assign ahb4_out_hsize_i     = addr_is_cpu ? ahb4_in_hsize_i : ahb4_mam_hsize_o;
+      assign ahb4_out_hburst_i    = addr_is_cpu ? ahb4_in_hburst_i : ahb4_mam_hburst_o;
+      assign ahb4_out_hprot_i     = addr_is_cpu ? ahb4_in_hprot_i : ahb4_mam_hprot_o;
+      assign ahb4_out_htrans_i    = addr_is_cpu ? ahb4_in_htrans_i : ahb4_mam_htrans_o;
       assign ahb4_out_hmastlock_i = addr_is_cpu ? ahb4_in_hmastlock_i : ahb4_mam_hmastlock_o;
-      assign ahb4_out_hwdata_i    = data_is_cpu ? ahb4_in_hwdata_i    : ahb4_mam_hwdata_o;
+      assign ahb4_out_hwdata_i    = data_is_cpu ? ahb4_in_hwdata_i : ahb4_mam_hwdata_o;
 
-      assign ahb4_in_hrdata_o     = data_is_cpu ? ahb4_out_hrdata_o : {XLEN{1'b0}};
-      assign ahb4_in_hready_o     = addr_is_cpu ? ahb4_out_hready_o : 1'b0;
-      assign ahb4_in_hresp_o      = data_is_cpu ? ahb4_out_hresp_o  : 1'b0;
+      assign ahb4_in_hrdata_o = data_is_cpu ? ahb4_out_hrdata_o : {XLEN{1'b0}};
+      assign ahb4_in_hready_o = addr_is_cpu ? ahb4_out_hready_o : 1'b0;
+      assign ahb4_in_hresp_o  = data_is_cpu ? ahb4_out_hresp_o : 1'b0;
 
-      assign ahb4_mam_hrdata_i    = ~data_is_cpu ? ahb4_out_hrdata_o : {XLEN{1'b0}};
-      assign ahb4_mam_hready_i    = ~addr_is_cpu ? ahb4_out_hready_o : 1'b0;
-      assign ahb4_mam_hresp_i     = ~data_is_cpu ? ahb4_out_hresp_o  : 1'b0;
-    end else begin : gen_bypass
+      assign ahb4_mam_hrdata_i = ~data_is_cpu ? ahb4_out_hrdata_o : {XLEN{1'b0}};
+      assign ahb4_mam_hready_i = ~addr_is_cpu ? ahb4_out_hready_o : 1'b0;
+      assign ahb4_mam_hresp_i  = ~data_is_cpu ? ahb4_out_hresp_o : 1'b0;
+    end else begin : gen_bypass  // Select the bypass hardware path.
       assign ahb4_out_hsel_i      = ahb4_in_hsel_i;
       assign ahb4_out_haddr_i     = ahb4_in_haddr_i;
       assign ahb4_out_hwdata_i    = ahb4_in_hwdata_i;
@@ -156,13 +162,13 @@ module peripheral_dbg_soc_mam_adapter_ahb4 #(
       assign ahb4_out_htrans_i    = ahb4_in_htrans_i;
       assign ahb4_out_hmastlock_i = ahb4_in_hmastlock_i;
 
-      assign ahb4_in_hrdata_o     = ahb4_out_hrdata_o;
-      assign ahb4_in_hready_o     = ahb4_out_hready_o;
-      assign ahb4_in_hresp_o      = ahb4_out_hresp_o;
+      assign ahb4_in_hrdata_o = ahb4_out_hrdata_o;
+      assign ahb4_in_hready_o = ahb4_out_hready_o;
+      assign ahb4_in_hresp_o  = ahb4_out_hresp_o;
 
-      assign ahb4_mam_hrdata_i    = {XLEN{1'b0}};
-      assign ahb4_mam_hready_i    = 1'b0;
-      assign ahb4_mam_hresp_i     = 1'b0;
+      assign ahb4_mam_hrdata_i = {XLEN{1'b0}};
+      assign ahb4_mam_hready_i = 1'b0;
+      assign ahb4_mam_hresp_i  = 1'b0;
     end
   endgenerate
 endmodule

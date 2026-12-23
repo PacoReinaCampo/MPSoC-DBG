@@ -39,11 +39,14 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Model a word-addressed AHB4 memory for debug transactions.
 module peripheral_dbg_ram_b3_ahb4 #(
+  // Word width, address width and memory depth.
   parameter DW        = 32,
   parameter AW        = 32,
   parameter MEM_WORDS = 256
 ) (
+  // Clock, reset and memory bus signals.
   input               ahb4_clk_i,
   input               ahb4_rstn_i,
   input               ahb4_hsel_i,
@@ -59,17 +62,19 @@ module peripheral_dbg_ram_b3_ahb4 #(
   output              ahb4_hready_o,
   output              ahb4_hresp_o
 );
-  reg [DW-1:0] mem [0:MEM_WORDS-1];
-  reg          wr_phase;
-  reg [7:0]    wr_idx;
-  reg [1:0]    wr_off;
-  reg [2:0]    wr_size;
-  integer i;
+  // Memory words and access state.
+  reg     [DW-1:0] mem      [0:MEM_WORDS-1];
+  reg              wr_phase;
+  reg     [   7:0] wr_idx;
+  reg     [   1:0] wr_off;
+  reg     [   2:0] wr_size;
+  integer          i;
 
   assign ahb4_hready_o = 1'b1;
   assign ahb4_hresp_o  = 1'b0;
 
-  always @(posedge ahb4_clk_i or negedge ahb4_rstn_i) begin
+  // Track the address phase for writes and return read data from the selected word.
+  always @(posedge ahb4_clk_i or negedge ahb4_rstn_i) begin : p_memory_access
     if (!ahb4_rstn_i) begin
       wr_phase      <= 1'b0;
       wr_idx        <= 8'h0;
@@ -81,14 +86,14 @@ module peripheral_dbg_ram_b3_ahb4 #(
       if (wr_phase) begin
         if (wr_size == 3'b000) begin
           case (wr_off)
-            2'b00: mem[wr_idx][ 7: 0] <= ahb4_hwdata_i[ 7: 0];
-            2'b01: mem[wr_idx][15: 8] <= ahb4_hwdata_i[15: 8];
+            2'b00: mem[wr_idx][7:0] <= ahb4_hwdata_i[7:0];
+            2'b01: mem[wr_idx][15:8] <= ahb4_hwdata_i[15:8];
             2'b10: mem[wr_idx][23:16] <= ahb4_hwdata_i[23:16];
             2'b11: mem[wr_idx][31:24] <= ahb4_hwdata_i[31:24];
           endcase
         end else if (wr_size == 3'b001) begin
           if (wr_off[1]) mem[wr_idx][31:16] <= ahb4_hwdata_i[31:16];
-          else           mem[wr_idx][15: 0] <= ahb4_hwdata_i[15: 0];
+          else mem[wr_idx][15:0] <= ahb4_hwdata_i[15:0];
         end else begin
           mem[wr_idx] <= ahb4_hwdata_i;
         end

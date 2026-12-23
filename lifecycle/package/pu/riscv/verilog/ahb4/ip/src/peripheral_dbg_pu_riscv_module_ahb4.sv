@@ -41,43 +41,47 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode serial commands and control debug transfers.
 module peripheral_dbg_pu_riscv_module_ahb4 #(
+  // Address width and transfer field sizes in bits.
   parameter ADDR_WIDTH      = 32,
   parameter DATA_WIDTH      = 32,
   parameter DBG_DATAREG_LEN = 64
 ) (
   // JTAG signals
-  input                        tck_i,
-  output                       module_tdo_o,
-  input                        tdi_i,
+  input  tck_i,
+  output module_tdo_o,
+  input  tdi_i,
 
   // TAP states
-  input                        tlr_i,
-  input                        capture_dr_i,
-  input                        shift_dr_i,
-  input                        update_dr_i,
+  input tlr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_DATAREG_LEN-1:0] data_register_i,
   input                        module_select_i,
   output                       top_inhibit_o,
 
   // AMBA4 AHB-Lite Bus Interface master
-  input HCLK,
-  input HRESETn,
-  output HSEL,
-  output [ADDR_WIDTH-1:0] HADDR,
-  output [DATA_WIDTH-1:0] HWDATA,
-  input [DATA_WIDTH-1:0] HRDATA,
-  output HWRITE,
-  output [2:0] HSIZE,
-  output [2:0] HBURST,
-  output [3:0] HPROT,
-  output [1:0] HTRANS,
-  output HMASTLOCK,
-  input HREADY,
-  input HRESP
+  input                   hclk,
+  input                   hreset_n,
+  output                  hsel,
+  output [ADDR_WIDTH-1:0] haddr,
+  output [DATA_WIDTH-1:0] hwdata,
+  input  [DATA_WIDTH-1:0] hrdata,
+  output                  hwrite,
+  output [           2:0] hsize,
+  output [           2:0] hburst,
+  output [           3:0] hprot,
+  output [           1:0] htrans,
+  output                  hmastlock,
+  input                   hready,
+  input                   hresp
 );
 
+  // Clock and reset connections for the transfer logic.
   logic                  biu_clk;
   logic                  biu_rst;
   logic [DATA_WIDTH-1:0] biu_do;
@@ -89,11 +93,12 @@ module peripheral_dbg_pu_riscv_module_ahb4 #(
   logic                  biu_err;
   logic [           3:0] biu_word_size;
 
+  // Connect the bus module core interface.
   peripheral_dbg_pu_riscv_bus_module_core #(
     .ADDR_WIDTH (ADDR_WIDTH),
     .DATA_WIDTH (DATA_WIDTH),
     .DATAREG_LEN(DBG_DATAREG_LEN)
-  ) bus_module_core_inst (
+  ) u_bus_module_core (
     .dbg_rst      (tlr_i),
     .dbg_clk      (tck_i),
     .dbg_tdi      (tdi_i),
@@ -116,10 +121,11 @@ module peripheral_dbg_pu_riscv_module_ahb4 #(
     .biu_word_size(biu_word_size)
   );
 
+  // Connect the AHB4 BIU interface.
   peripheral_dbg_pu_riscv_ahb4_biu #(
     .ADDR_WIDTH(ADDR_WIDTH),
     .DATA_WIDTH(DATA_WIDTH)
-  ) ahb4_biu_i (
+  ) u_ahb4_biu (
     .biu_clk      (biu_clk),
     .biu_rst      (biu_rst),
     .biu_di       (biu_di),
@@ -130,19 +136,19 @@ module peripheral_dbg_pu_riscv_module_ahb4 #(
     .biu_rdy      (biu_rdy),
     .biu_err      (biu_err),
     .biu_word_size(biu_word_size),
-    .HCLK(HCLK),
-    .HRESETn(HRESETn),
-    .HSEL(HSEL),
-    .HADDR(HADDR),
-    .HWDATA(HWDATA),
-    .HRDATA(HRDATA),
-    .HWRITE(HWRITE),
-    .HSIZE(HSIZE),
-    .HBURST(HBURST),
-    .HPROT(HPROT),
-    .HTRANS(HTRANS),
-    .HMASTLOCK(HMASTLOCK),
-    .HREADY(HREADY),
-    .HRESP(HRESP)
+    .hclk         (hclk),
+    .hreset_n     (hreset_n),
+    .hsel         (hsel),
+    .haddr        (haddr),
+    .hwdata       (hwdata),
+    .hrdata       (hrdata),
+    .hwrite       (hwrite),
+    .hsize        (hsize),
+    .hburst       (hburst),
+    .hprot        (hprot),
+    .htrans       (htrans),
+    .hmastlock    (hmastlock),
+    .hready       (hready),
+    .hresp        (hresp)
   );
 endmodule

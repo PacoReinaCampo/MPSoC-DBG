@@ -39,8 +39,9 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Format trace events as debug packets.
 module peripheral_dbg_soc_osd_event_packetization #(
   // The maximum length of a DI packet in flits, including the header flits
   parameter MAX_PKT_LEN = 12,
@@ -49,11 +50,13 @@ module peripheral_dbg_soc_osd_event_packetization #(
   // The actual number of payload words is given by data_num_words.
   parameter MAX_DATA_NUM_WORDS = 4
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  output dii_flit debug_out,
-  input           debug_out_ready,
+  // Interface connections for debug_out through debug_out_ready.
+  output dii_flit_t debug_out,
+  input             debug_out_ready,
 
   // DI address of this module (SRC)
   input [15:0] id,
@@ -87,48 +90,59 @@ module peripheral_dbg_soc_osd_event_packetization #(
 
   // packet counter within a single event transfer
   localparam PKG_CNT_WIDTH = $clog2((MAX_DATA_NUM_WORDS + (MAX_PAYLOAD_LEN - 1)) / MAX_PAYLOAD_LEN);
+  // Retain a physical counter bit even for a single packet.
   localparam PKG_CNT_WIDTH_NONZERO = PKG_CNT_WIDTH == 0 ? 1 : PKG_CNT_WIDTH;
 
   // number of packets required to transfer the event data
   // cnt from 0..(num_pkgs-1) => num_pkgs requires one more bit
   localparam NUM_PKGS_WIDTH = PKG_CNT_WIDTH + 1;
 
+  // Packet header encodings.
   localparam TYPE_SUB_LAST = 4'h0;
   localparam TYPE_SUB_CONTINUE = 4'h1;
   localparam TYPE_SUB_OVERFLOW = 4'h5;
 
-  logic [PKG_CNT_WIDTH_NONZERO-1:0] pkg_cnt, nxt_pkg_cnt;
+  // FSM states
+  typedef enum {
+    STATE_IDLE_DEST,
+    STATE_DESTINATION,
+    STATE_SOURCE,
+    STATE_FLAGS,
+    STATE_OVERFLOW,
+    STATE_PAYLOAD
+  } transfer_state_t;
 
+  // Current and next packet indices within the event.
+  logic [PKG_CNT_WIDTH_NONZERO-1:0] pkg_cnt;
+  logic [PKG_CNT_WIDTH_NONZERO-1:0] nxt_pkg_cnt;
+
+  // Number of packets required for the event.
   logic [NUM_PKGS_WIDTH-1:0] num_pkgs;
 
   // data word of event data
-  logic [$clog2(MAX_DATA_NUM_WORDS)-1:0] word_cnt, nxt_word_cnt;
+  logic [$clog2(MAX_DATA_NUM_WORDS)-1:0] word_cnt;
+  logic [$clog2(MAX_DATA_NUM_WORDS)-1:0] nxt_word_cnt;
 
   // payload flit within the currently sent packet
-  logic [$clog2(MAX_PAYLOAD_LEN)-1:0] payload_flit_cnt, nxt_payload_flit_cnt;
+  logic [$clog2(MAX_PAYLOAD_LEN)-1:0] payload_flit_cnt;
+  logic [$clog2(MAX_PAYLOAD_LEN)-1:0] nxt_payload_flit_cnt;
 
   assign num_pkgs = NUM_PKGS_WIDTH'((data_num_words + (MAX_PAYLOAD_LEN - 1)) / MAX_PAYLOAD_LEN);
 
-  // FSM states
-  enum {
-    IDLE_DEST,
-    DESTINATION,
-    SOURCE,
-    FLAGS,
-    OVERFLOW,
-    PAYLOAD
-  }
-    state, nxt_state;
+  // Track progress through the transfer sequence.
+  transfer_state_t state;
+  transfer_state_t nxt_state;
 
   assign data_req_idx   = word_cnt;
-  assign data_req_valid = (state == PAYLOAD || state == OVERFLOW);
+  assign data_req_valid = (state == STATE_PAYLOAD || state == STATE_OVERFLOW);
 
-  always_ff @(posedge clk) begin
+  // Update word_cnt, payload_flit_cnt on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_word_cnt
     if (rst) begin
       word_cnt         <= 0;
       payload_flit_cnt <= 0;
       pkg_cnt          <= 0;
-      state            <= IDLE_DEST;
+      state            <= STATE_IDLE_DEST;
     end else begin
       word_cnt         <= nxt_word_cnt;
       payload_flit_cnt <= nxt_payload_flit_cnt;
@@ -137,7 +151,8 @@ module peripheral_dbg_soc_osd_event_packetization #(
     end
   end
 
-  always_comb begin
+  // Compute event_consumed, debug_out from the current inputs.
+  always_comb begin : p_event_consumed
     event_consumed       = 0;
     debug_out.valid      = 0;
     debug_out.data       = 'x;
@@ -148,26 +163,26 @@ module peripheral_dbg_soc_osd_event_packetization #(
     nxt_pkg_cnt          = pkg_cnt;
 
     case (state)
-      IDLE_DEST: begin
+      STATE_IDLE_DEST: begin
         debug_out.data = 16'h0;
         if (event_available) begin
           debug_out.valid      = 1;
           debug_out.data       = dest;
           nxt_payload_flit_cnt = 0;
           if (debug_out_ready) begin
-            nxt_state = SOURCE;
+            nxt_state = STATE_SOURCE;
           end
         end
       end
-      SOURCE: begin
+      STATE_SOURCE: begin
         debug_out.valid = 1;
         debug_out.data  = id;
 
         if (debug_out_ready) begin
-          nxt_state = FLAGS;
+          nxt_state = STATE_FLAGS;
         end
       end
-      FLAGS: begin
+      STATE_FLAGS: begin
         debug_out.data[15:14] = 2'b10;  // TYPE == EVENT
 
         // TYPE_SUB
@@ -185,19 +200,19 @@ module peripheral_dbg_soc_osd_event_packetization #(
         debug_out.valid     = 1;
 
         if (debug_out_ready) begin
-          nxt_state = overflow ? OVERFLOW : PAYLOAD;
+          nxt_state = overflow ? STATE_OVERFLOW : STATE_PAYLOAD;
         end
       end
-      OVERFLOW: begin
+      STATE_OVERFLOW: begin
         debug_out.valid = 1;
         debug_out.data  = data;
         debug_out.last  = 1;
         if (debug_out_ready) begin
-          nxt_state      = IDLE_DEST;
+          nxt_state      = STATE_IDLE_DEST;
           event_consumed = 1'b1;
         end
       end
-      PAYLOAD: begin
+      STATE_PAYLOAD: begin
         debug_out.valid = 1;
 
         if (word_cnt < data_num_words - 1) begin
@@ -209,11 +224,11 @@ module peripheral_dbg_soc_osd_event_packetization #(
 
             if (payload_flit_cnt == MAX_PAYLOAD_LEN - 1) begin
               // we need to continue the transfer in the next packet
-              nxt_state            = IDLE_DEST;
+              nxt_state            = STATE_IDLE_DEST;
               nxt_pkg_cnt          = pkg_cnt + 1;
               nxt_payload_flit_cnt = 0;
             end else begin
-              nxt_state            = PAYLOAD;
+              nxt_state            = STATE_PAYLOAD;
               nxt_payload_flit_cnt = payload_flit_cnt + 1;
             end
           end
@@ -224,7 +239,7 @@ module peripheral_dbg_soc_osd_event_packetization #(
 
           if (debug_out_ready) begin
             event_consumed = 1'b1;
-            nxt_state      = IDLE_DEST;
+            nxt_state      = STATE_IDLE_DEST;
             nxt_pkg_cnt    = 0;
             nxt_word_cnt   = 0;
           end

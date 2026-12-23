@@ -39,27 +39,36 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Check read data against a word-addressed reference memory.
 class peripheral_scoreboard;
+  // Comparison counts, reference data and transaction input.
   int compare_cnt = 0;
   int errors = 0;
-  bit [31:0] golden [0:255];
+  bit [31:0] golden[0:255];
   mailbox #(peripheral_transaction) monitor_to_scoreboard;
 
-  function new(mailbox #(peripheral_transaction) monitor_to_scoreboard);
+  // Connect the transaction channels supplied by the environment.
+  function new(
+    input mailbox#(peripheral_transaction) monitor_to_scoreboard  // Observed transfers.
+      );
     this.monitor_to_scoreboard = monitor_to_scoreboard;
     for (int i = 0; i < 256; i++) golden[i] = 32'h0;
   endfunction
 
+  // Update the reference memory on writes and compare each read word.
   task run();
+    // Request and response data for the current transfer.
     peripheral_transaction tr;
     forever begin
       monitor_to_scoreboard.get(tr);
       for (int w = 0; w < tr.nwords; w++) begin
+        // Convert the byte address to a reference word index.
         int idx = (tr.addr >> 2) + w;
         if (tr.is_write) golden[idx] = tr.wdata[w];
         else if (tr.rdata[w] !== golden[idx]) begin
           errors++;
-          $fatal(1, "FAIL [classes/soc/ahb4]: mismatch @0x%08x exp=0x%08x got=0x%08x", tr.addr + w*4, golden[idx], tr.rdata[w]);
+          $fatal(1, "FAIL [classes/soc/ahb4]: mismatch @0x%08x exp=0x%08x got=0x%08x", tr.addr + w * 4, golden[idx],
+                 tr.rdata[w]);
         end
       end
       compare_cnt++;

@@ -39,22 +39,33 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Connect the active agent to its reference scoreboard.
 class peripheral_uvm_environment extends uvm_env;
   `uvm_component_utils(peripheral_uvm_environment)
+  // Agent and response checking components.
   peripheral_uvm_agent      agent;
   peripheral_uvm_scoreboard scoreboard;
 
-  function new(string name = "peripheral_uvm_environment", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_environment",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
   endfunction
 
-  function void build_phase(uvm_phase phase);
+  // Configure the component before connecting the transaction paths.
+  function void build_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.build_phase(phase);
     agent      = peripheral_uvm_agent::type_id::create("agent", this);
     scoreboard = peripheral_uvm_scoreboard::type_id::create("scoreboard", this);
   endfunction
 
-  function void connect_phase(uvm_phase phase);
+  // Link the transaction endpoints created during the build phase.
+  function void connect_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.connect_phase(phase);
     agent.monitor.ap.connect(scoreboard.imp);
   endfunction

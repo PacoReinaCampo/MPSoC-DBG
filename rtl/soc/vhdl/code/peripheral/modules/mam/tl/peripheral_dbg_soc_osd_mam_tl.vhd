@@ -39,11 +39,14 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Transfer memory requests and data between debug packets and the bus.
 
 entity peripheral_dbg_soc_osd_mam_tl is
   generic (
+    -- Bus widths and address windows for up to eight memory regions.
     XLEN        : integer := 32;
     PLEN        : integer := 32;
     MAX_PKT_LEN : integer := 12;
@@ -66,66 +69,78 @@ entity peripheral_dbg_soc_osd_mam_tl is
     BASE_ADDR7  : integer := 0
   );
   port (
-    clk_i           : in  std_logic;
-    rst_i           : in  std_logic;
+    -- Clock and reset connections for the transfer logic.
+    clk_i : in    std_logic;
+    rst_i : in    std_logic;
 
-    debug_in        : in  dii_flit;
-    debug_out       : out dii_flit;
-    debug_in_ready  : out std_logic;
-    debug_out_ready : in  std_logic;
+    -- Debug interconnect flits and backpressure.
+    debug_in        : in    dii_flit_t;
+    debug_out       : out   dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out_ready : in    std_logic;
 
-    id              : in  std_logic_vector(15 downto 0);
+    -- Module identifier used to address debug packets.
+    id : in    std_logic_vector(15 downto 0);
 
-    tl_a_opcode_o   : out std_logic_vector(2 downto 0);
-    tl_a_param_o    : out std_logic_vector(2 downto 0);
-    tl_a_size_o     : out std_logic_vector(2 downto 0);
-    tl_a_source_o   : out std_logic_vector(3 downto 0);
-    tl_a_address_o  : out std_logic_vector(PLEN-1 downto 0);
-    tl_a_mask_o     : out std_logic_vector(XLEN/8-1 downto 0);
-    tl_a_data_o     : out std_logic_vector(XLEN-1 downto 0);
-    tl_a_corrupt_o  : out std_logic;
-    tl_a_valid_o    : out std_logic;
-    tl_a_ready_i    : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    tl_a_opcode_o  : out   std_logic_vector(2 downto 0);
+    tl_a_param_o   : out   std_logic_vector(2 downto 0);
+    tl_a_size_o    : out   std_logic_vector(2 downto 0);
+    tl_a_source_o  : out   std_logic_vector(3 downto 0);
+    tl_a_address_o : out   std_logic_vector(PLEN - 1 downto 0);
+    tl_a_mask_o    : out   std_logic_vector(XLEN / 8 - 1 downto 0);
+    tl_a_data_o    : out   std_logic_vector(XLEN - 1 downto 0);
+    tl_a_corrupt_o : out   std_logic;
+    tl_a_valid_o   : out   std_logic;
+    tl_a_ready_i   : in    std_logic;
 
-    tl_d_opcode_i   : in  std_logic_vector(2 downto 0);
-    tl_d_param_i    : in  std_logic_vector(1 downto 0);
-    tl_d_size_i     : in  std_logic_vector(2 downto 0);
-    tl_d_source_i   : in  std_logic_vector(3 downto 0);
-    tl_d_sink_i     : in  std_logic;
-    tl_d_denied_i   : in  std_logic;
-    tl_d_data_i     : in  std_logic_vector(XLEN-1 downto 0);
-    tl_d_corrupt_i  : in  std_logic;
-    tl_d_valid_i    : in  std_logic;
-    tl_d_ready_o    : out std_logic
+    -- Flow control and payload for the transfer handshake.
+    tl_d_opcode_i  : in    std_logic_vector(2 downto 0);
+    tl_d_param_i   : in    std_logic_vector(1 downto 0);
+    tl_d_size_i    : in    std_logic_vector(2 downto 0);
+    tl_d_source_i  : in    std_logic_vector(3 downto 0);
+    tl_d_sink_i    : in    std_logic;
+    tl_d_denied_i  : in    std_logic;
+    tl_d_data_i    : in    std_logic_vector(XLEN - 1 downto 0);
+    tl_d_corrupt_i : in    std_logic;
+    tl_d_valid_i   : in    std_logic;
+    tl_d_ready_o   : out   std_logic
   );
 end entity peripheral_dbg_soc_osd_mam_tl;
 
+-- Implement the soc OSD mam TL datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_mam_tl is
 
+  -- Define sw.
   constant SW : integer := XLEN / 8;
 
-  signal req_valid      : std_logic;
-  signal req_ready      : std_logic;
-  signal req_we         : std_logic;
-  signal req_addr       : std_logic_vector(PLEN-1 downto 0);
-  signal req_burst      : std_logic;
-  signal req_beats      : std_logic_vector(12 downto 0);
-  signal req_sync       : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal req_valid : std_logic;
+  signal req_ready : std_logic;
+  signal req_we    : std_logic;
+  signal req_addr  : std_logic_vector(PLEN - 1 downto 0);
+  signal req_burst : std_logic;
+  signal req_beats : std_logic_vector(12 downto 0);
+  signal req_sync  : std_logic;
 
+  -- Flow control and payload for the transfer handshake.
   signal write_valid    : std_logic;
-  signal write_data     : std_logic_vector(XLEN-1 downto 0);
-  signal write_strb     : std_logic_vector(SW-1 downto 0);
+  signal write_data     : std_logic_vector(XLEN - 1 downto 0);
+  signal write_strb     : std_logic_vector(SW - 1 downto 0);
   signal write_ready    : std_logic;
   signal write_complete : std_logic;
 
-  signal read_valid     : std_logic;
-  signal read_data      : std_logic_vector(XLEN-1 downto 0);
-  signal read_ready     : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal read_valid : std_logic;
+  signal read_data  : std_logic_vector(XLEN - 1 downto 0);
+  signal read_ready : std_logic;
 
 begin
 
   write_complete <= '1';
 
+  -- Connect the mam interface.
   u_mam : entity work.peripheral_dbg_soc_osd_mam
     generic map (
       DATA_WIDTH  => XLEN,
@@ -174,6 +189,7 @@ begin
       read_ready      => read_ready
     );
 
+  -- Connect the mam TL if interface.
   u_mam_tl_if : entity work.peripheral_dbg_soc_osd_mam_if_tl
     generic map (
       XLEN => XLEN,

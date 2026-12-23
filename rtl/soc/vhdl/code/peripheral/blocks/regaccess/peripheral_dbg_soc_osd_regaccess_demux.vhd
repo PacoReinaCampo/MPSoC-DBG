@@ -39,37 +39,48 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_pkg.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_pkg.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Route debug register requests and responses.
 
 entity peripheral_dbg_soc_osd_regaccess_demux is
   port (
-    clk          : in  std_logic;
-    rst          : in  std_logic;
-    in_reg       : in  dii_flit;
-    in_reg_ready : out std_logic;
-    out_reg      : out dii_flit;
-    out_reg_ready: in  std_logic;
-    out_bypass      : out dii_flit;
-    out_bypass_ready: in  std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk              : in    std_logic;
+    rst              : in    std_logic;
+    in_reg           : in    dii_flit_t;
+    in_reg_ready     : out   std_logic;
+    out_reg          : out   dii_flit_t;
+    out_reg_ready    : in    std_logic;
+    out_bypass       : out   dii_flit_t;
+    out_bypass_ready : in    std_logic
   );
 end entity peripheral_dbg_soc_osd_regaccess_demux;
 
+-- Implement the soc OSD regaccess demux datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_regaccess_demux is
 
+  -- Data representation for state.
+
   type state_t is (STATE_DEST, STATE_SRC, STATE_FLAGS, STATE_REG, STATE_BYPASS);
-  signal state     : state_t;
-  signal flit_dest : dii_flit;
-  signal flit_src  : dii_flit;
-  signal flit_flags: dii_flit;
-  signal hdr_cnt   : integer range 0 to 3;
-  signal is_reg    : std_logic;
+
+  -- Track progress through the transfer sequence.
+  signal state      : state_t;
+  signal flit_dest  : dii_flit_t;
+  signal flit_src   : dii_flit_t;
+  signal flit_flags : dii_flit_t;
+  signal hdr_cnt    : integer range 0 to 3;
+  signal is_reg     : std_logic;
 
 begin
 
+  -- Update state, flit_dest on the rising edge of clk.
   p_seq : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         state      <= STATE_DEST;
@@ -79,8 +90,11 @@ begin
         hdr_cnt    <= 0;
         is_reg     <= '0';
       else
+
         case state is
+
           when STATE_DEST =>
+
             if (in_reg.valid = '1') then
               flit_dest <= in_reg;
               if (in_reg.last = '1') then
@@ -89,7 +103,9 @@ begin
                 state <= STATE_SRC;
               end if;
             end if;
+
           when STATE_SRC =>
+
             if (in_reg.valid = '1') then
               flit_src <= in_reg;
               if (in_reg.last = '1') then
@@ -98,7 +114,9 @@ begin
                 state <= STATE_FLAGS;
               end if;
             end if;
+
           when STATE_FLAGS =>
+
             if (in_reg.valid = '1') then
               flit_flags <= in_reg;
               hdr_cnt    <= 0;
@@ -110,7 +128,9 @@ begin
                 state  <= STATE_BYPASS;
               end if;
             end if;
+
           when STATE_REG =>
+
             if (out_reg_ready = '1') then
               if (hdr_cnt < 2) then
                 hdr_cnt <= hdr_cnt + 1;
@@ -124,7 +144,9 @@ begin
                 state <= STATE_DEST;
               end if;
             end if;
+
           when STATE_BYPASS =>
+
             if (out_bypass_ready = '1') then
               if (hdr_cnt < 2) then
                 hdr_cnt <= hdr_cnt + 1;
@@ -138,21 +160,30 @@ begin
                 state <= STATE_DEST;
               end if;
             end if;
+
         end case;
+
       end if;
     end if;
-  end process;
 
+  end process p_seq;
+
+  -- Compute in_reg_ready, out_reg from the current inputs.
   p_comb : process (state, hdr_cnt, flit_dest, flit_src, flit_flags, in_reg, out_reg_ready, out_bypass_ready)
   begin
+
     in_reg_ready <= '0';
     out_reg      <= DII_FLIT_ZERO;
     out_bypass   <= DII_FLIT_ZERO;
 
     case state is
+
       when STATE_DEST | STATE_SRC | STATE_FLAGS =>
+
         in_reg_ready <= '1';
+
       when STATE_REG =>
+
         if (hdr_cnt = 0) then
           out_reg <= flit_dest;
         elsif (hdr_cnt = 1) then
@@ -163,7 +194,9 @@ begin
           out_reg      <= in_reg;
           in_reg_ready <= out_reg_ready;
         end if;
+
       when STATE_BYPASS =>
+
         if (hdr_cnt = 0) then
           out_bypass <= flit_dest;
         elsif (hdr_cnt = 1) then
@@ -174,7 +207,9 @@ begin
           out_bypass   <= in_reg;
           in_reg_ready <= out_bypass_ready;
         end if;
+
     end case;
-  end process;
+
+  end process p_comb;
 
 end architecture rtl;

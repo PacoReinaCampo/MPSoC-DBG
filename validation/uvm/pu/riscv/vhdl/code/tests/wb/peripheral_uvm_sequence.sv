@@ -39,16 +39,24 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Issue a burst followed by single-word write and read pairs.
 class peripheral_uvm_sequence extends uvm_sequence #(peripheral_uvm_sequence_item);
   `uvm_object_utils(peripheral_uvm_sequence)
+  // Number of write and read pairs.
   int count = 4;
 
-  function new(string name = "peripheral_uvm_sequence");
+  // Initialize the UVM object with its factory name.
+  function new(
+    input string name = "peripheral_uvm_sequence"  // Factory name.
+      );
     super.new(name);
   endfunction
 
+  // Randomize each write before requesting the matching readback.
   task body();
-    peripheral_uvm_sequence_item wr_item, rd_item;
+    // Write and read items for the same address.
+    peripheral_uvm_sequence_item wr_item;
+    peripheral_uvm_sequence_item rd_item;
     for (int i = 0; i < count; i++) begin
       wr_item = peripheral_uvm_sequence_item::type_id::create($sformatf("wr_%0d", i));
       start_item(wr_item);

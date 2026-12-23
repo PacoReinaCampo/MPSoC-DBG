@@ -38,9 +38,11 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug register requests and responses.
 module peripheral_dbg_soc_osd_regaccess_layer #(
+  // Module identity and register interface limits reported over the debug network.
   parameter MOD_VENDOR             = 0,
   parameter MOD_TYPE               = 0,
   parameter MOD_VERSION            = 0,
@@ -48,23 +50,30 @@ module peripheral_dbg_soc_osd_regaccess_layer #(
   parameter CAN_STALL              = 0,
   parameter MAX_REG_SIZE           = 16
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
 
-  output dii_flit module_out,
-  input  dii_flit module_in,
+  // Interface connections for module_out through module_in.
+  output dii_flit_t module_out,
+  input  dii_flit_t module_in,
 
+  // Debug interconnect flits and backpressure.
   output logic debug_in_ready,
   input        debug_out_ready,
 
+  // Interface connections for module_out_ready through module_in_ready.
   input  module_out_ready,
   output module_in_ready,
 
+  // Debug register access request and response fields.
   output reg                    reg_request,
   output                        reg_write,
   output     [            15:0] reg_addr,
@@ -79,12 +88,15 @@ module peripheral_dbg_soc_osd_regaccess_layer #(
   output        stall
 );
 
-  dii_flit regaccess_in;
-  dii_flit regaccess_out;
+  // Route register requests and responses through the access layer.
+  dii_flit_t regaccess_in;
+  dii_flit_t regaccess_out;
 
-  logic    regaccess_in_ready;
-  logic    regaccess_out_ready;
+  // Working values for regaccess_in_ready through regaccess_out_ready.
+  logic regaccess_in_ready;
+  logic regaccess_out_ready;
 
+  // Connect the regaccess interface.
   peripheral_dbg_soc_osd_regaccess #(
     .MOD_VENDOR            (MOD_VENDOR),
     .MOD_TYPE              (MOD_TYPE),

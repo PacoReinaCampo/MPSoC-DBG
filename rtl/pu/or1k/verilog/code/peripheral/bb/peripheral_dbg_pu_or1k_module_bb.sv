@@ -43,19 +43,22 @@
 `include "peripheral_dbg_pu_or1k_defines.sv"
 `include "peripheral_dbg_pu_or1k_defines_bb.sv"
 
+// Decode serial commands and control debug transfers.
 module peripheral_dbg_pu_or1k_module_bb #(
+  // Select high-speed or standard serial transfer timing.
   parameter ADBG_USE_HISPEED = "ENABLED"
 ) (
   // JTAG signals
-  input             tck_i,
-  output reg        module_tdo_o,
-  input             tdi_i,
+  input      tck_i,
+  output reg module_tdo_o,
+  input      tdi_i,
 
   // TAP states
-  input             capture_dr_i,
-  input             shift_dr_i,
-  input             update_dr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input      [52:0] data_register_i,
   input             module_select_i,
   output reg        top_inhibit_o,
@@ -71,81 +74,92 @@ module peripheral_dbg_pu_or1k_module_bb #(
   input  [31:0] bb_dout_i
 );
 
-  localparam [3:0] STATE_idle    = 4'h0;
-  localparam [3:0] STATE_Rbegin  = 4'h1;
-  localparam [3:0] STATE_Rready  = 4'h2;
-  localparam [3:0] STATE_Rstatus = 4'h3;
-  localparam [3:0] STATE_Rburst  = 4'h4;
-  localparam [3:0] STATE_Wready  = 4'h5;
-  localparam [3:0] STATE_Wwait   = 4'h6;
-  localparam [3:0] STATE_Wburst  = 4'h7;
-  localparam [3:0] STATE_Wstatus = 4'h8;
-  localparam [3:0] STATE_Rcrc    = 4'h9;
-  localparam [3:0] STATE_Wcrc    = 4'ha;
-  localparam [3:0] STATE_Wmatch  = 4'hb;
+  // State encodings for the transfer sequencer.
+  localparam [3:0] STATE_IDLE = 4'h0;
+  localparam [3:0] STATE_R_BEGIN = 4'h1;
+  localparam [3:0] STATE_R_READY = 4'h2;
+  localparam [3:0] STATE_R_STATUS = 4'h3;
+  localparam [3:0] STATE_R_BURST = 4'h4;
+  localparam [3:0] STATE_W_READY = 4'h5;
+  localparam [3:0] STATE_W_WAIT = 4'h6;
+  localparam [3:0] STATE_W_BURST = 4'h7;
+  localparam [3:0] STATE_W_STATUS = 4'h8;
+  localparam [3:0] STATE_R_CRC = 4'h9;
+  localparam [3:0] STATE_W_CRC = 4'ha;
+  localparam [3:0] STATE_W_MATCH = 4'hb;
 
-  reg  [                         31:0] address_counter;
-  reg  [                          5:0] bit_count;
-  reg  [                         15:0] word_count;
-  reg  [                          3:0] operation;
-  reg  [                         32:0] data_out_shift_reg;
-  reg  [                         32:0] internal_reg_error;
-  reg  [`DBG_BB_REGSELECT_SIZE-1:0] internal_register_select;
+  // Shift outgoing data toward the serial output.
+  reg [                      31:0] address_counter;
+  reg [                       5:0] bit_count;
+  reg [                      15:0] word_count;
+  reg [                       3:0] operation;
+  reg [                      32:0] data_out_shift_reg;
+  reg [                      32:0] internal_reg_error;
+  reg [`DBG_BB_REGSELECT_SIZE-1:0] internal_register_select;
 
-  reg                                  addr_sel;
-  reg                                  addr_ct_en;
-  reg                                  op_reg_en;
-  reg                                  bit_ct_en;
-  reg                                  bit_ct_rst;
-  reg                                  word_ct_sel;
-  reg                                  word_ct_en;
-  reg                                  out_reg_ld_en;
-  reg                                  out_reg_shift_en;
-  reg                                  out_reg_data_sel;
-  reg  [                          1:0] tdo_output_sel;
-  reg                                  biu_strobe;
-  reg                                  crc_clr;
-  reg                                  crc_en;
-  reg                                  crc_in_sel;
-  reg                                  crc_shift_en;
-  reg                                  regsel_ld_en;
-  reg                                  intreg_ld_en;
-  reg                                  error_reg_en;
-  reg                                  biu_clr_err;
+  // Serial CRC inputs and comparison results.
+  reg       addr_sel;
+  reg       addr_ct_en;
+  reg       op_reg_en;
+  reg       bit_ct_en;
+  reg       bit_ct_rst;
+  reg       word_ct_sel;
+  reg       word_ct_en;
+  reg       out_reg_ld_en;
+  reg       out_reg_shift_en;
+  reg       out_reg_data_sel;
+  reg [1:0] tdo_output_sel;
+  reg       biu_strobe;
+  reg       crc_clr;
+  reg       crc_en;
+  reg       crc_in_sel;
+  reg       crc_shift_en;
+  reg       regsel_ld_en;
+  reg       intreg_ld_en;
+  reg       error_reg_en;
+  reg       biu_clr_err;
 
-  wire                                 word_count_zero;
-  wire                                 bit_count_max;
-  wire                                 module_cmd;
-  wire                                 biu_ready;
-  wire                                 biu_err;
-  wire                                 burst_instruction;
-  wire                                 intreg_instruction;
-  wire                                 intreg_write;
-  reg                                  rd_op;
-  wire                                 crc_match;
-  wire                                 bit_count_32;
+  // Track the bit position within each serial word.
+  wire word_count_zero;
+  wire bit_count_max;
+  wire module_cmd;
+  wire biu_ready;
+  wire biu_err;
+  wire burst_instruction;
+  wire intreg_instruction;
+  wire intreg_write;
+  // Decoded read operation.
+  reg  rd_op;
+  // Serial CRC inputs and comparison results.
+  wire crc_match;
+  wire bit_count_32;
 
-  reg  [                          5:0] word_size_bits;
-  reg  [                          2:0] word_size_bytes;
-  wire [                         32:0] incremented_address;
-  wire [                         31:0] data_to_addr_counter;
-  wire [                         15:0] data_to_word_counter;
-  wire [                         15:0] decremented_word_count;
-  wire [                         31:0] address_data_in;
-  wire [                         15:0] count_data_in;
-  wire [                          3:0] operation_in;
-  wire [                         31:0] data_to_biu;
-  wire [                         31:0] data_from_biu;
-  wire [                         31:0] crc_data_out;
-  wire                                 crc_data_in;
-  wire                                 crc_serial_out;
-  wire [                         32:0] out_reg_data;
-  reg  [                         32:0] data_from_internal_reg;
-  wire                                 biu_rst;
+  // Transfer size expressed in bits and bytes.
+  reg  [                       5:0] word_size_bits;
+  reg  [                       2:0] word_size_bytes;
+  // Serial CRC inputs and comparison results.
+  wire [                      32:0] incremented_address;
+  wire [                      31:0] data_to_addr_counter;
+  wire [                      15:0] data_to_word_counter;
+  wire [                      15:0] decremented_word_count;
+  wire [                      31:0] address_data_in;
+  wire [                      15:0] count_data_in;
+  wire [                       3:0] operation_in;
+  wire [                      31:0] data_to_biu;
+  wire [                      31:0] data_from_biu;
+  wire [                      31:0] crc_data_out;
+  wire                              crc_data_in;
+  wire                              crc_serial_out;
+  wire [                      32:0] out_reg_data;
+  // Readback data selected from the internal registers.
+  reg  [                      32:0] data_from_internal_reg;
+  // Bus interface reset and debug register control.
+  wire                              biu_rst;
   wire [`DBG_BB_REGSELECT_SIZE-1:0] reg_select_data;
 
-  reg  [                          3:0] module_state;
-  reg  [                          3:0] module_next_state;
+  // Current state and decoded transition.
+  reg [3:0] module_state;
+  reg [3:0] module_next_state;
 
   assign module_cmd      = ~(data_register_i[52]);
   assign operation_in    = data_register_i[51:48];
@@ -154,9 +168,10 @@ module peripheral_dbg_pu_or1k_module_bb #(
   assign reg_select_data = data_register_i[47:(47-(`DBG_BB_REGSELECT_SIZE-1))];
 
   generate
+    // Elaborate the hispeed hardware for this configuration.
     if (ADBG_USE_HISPEED != "NONE") begin : gen_hispeed
       assign data_to_biu = {tdi_i, data_register_i[52:22]};
-    end else begin : gen_stdspeed
+    end else begin : gen_stdspeed  // Select the stdspeed hardware path.
       assign data_to_biu = data_register_i[52:21];
     end
   endgenerate
@@ -165,7 +180,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
   assign intreg_instruction = (operation_in == `DBG_BB_CMD_IREG_WR) | (operation_in == `DBG_BB_CMD_IREG_SEL);
   assign intreg_write       = (operation_in == `DBG_BB_CMD_IREG_WR);
 
-  always @(*) begin
+  // Compute word_size_bits, word_size_bytes from the current inputs.
+  always @(*) begin : p_word_size_bits
     case (operation)
       `DBG_BB_CMD_BWRITE8: begin
         word_size_bits  = 6'd7;
@@ -205,7 +221,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
     endcase
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update internal_register_select on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_internal_register_select
     if (rst_i) begin
       internal_register_select <= 1'h0;
     end else if (regsel_ld_en) begin
@@ -213,14 +230,16 @@ module peripheral_dbg_pu_or1k_module_bb #(
     end
   end
 
-  always @(*) begin
+  // Evaluate the data from internal reg logic.
+  always @(*) begin : p_data_from_internal_reg
     case (internal_register_select)
       `DBG_BB_INTREG_ERROR: data_from_internal_reg = internal_reg_error;
-      default:                    data_from_internal_reg = internal_reg_error;
+      default:              data_from_internal_reg = internal_reg_error;
     endcase
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update internal_reg_error on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_internal_reg_error
     if (rst_i) begin
       internal_reg_error <= 33'h0;
     end else if (intreg_ld_en && (reg_select_data == `DBG_BB_INTREG_ERROR)) begin
@@ -249,7 +268,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
   assign data_to_addr_counter = (addr_sel) ? incremented_address[31:0] : address_data_in;
   assign incremented_address  = {1'b0, address_counter} + {30'h0, word_size_bytes};
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update address_counter on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_address_counter
     if (rst_i) begin
       address_counter <= 32'h0;
     end else if (addr_ct_en) begin
@@ -257,7 +277,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update operation on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_operation
     if (rst_i) begin
       operation <= 4'h0;
     end else if (op_reg_en) begin
@@ -265,7 +286,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
     end
   end
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update bit_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_bit_count
     if (rst_i) begin
       bit_count <= 6'h0;
     end else if (bit_ct_rst) begin
@@ -275,13 +297,14 @@ module peripheral_dbg_pu_or1k_module_bb #(
     end
   end
 
-  assign bit_count_max          = (bit_count == word_size_bits);
-  assign bit_count_32           = (bit_count == 6'h20);
+  assign bit_count_max = (bit_count == word_size_bits);
+  assign bit_count_32  = (bit_count == 6'h20);
 
   assign data_to_word_counter   = (word_ct_sel) ? decremented_word_count : count_data_in;
   assign decremented_word_count = word_count - 16'h1;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update word_count on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_word_count
     if (rst_i) begin
       word_count <= 16'h0;
     end else if (word_ct_en) begin
@@ -292,7 +315,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
   assign word_count_zero = (word_count == 16'h0);
   assign out_reg_data    = (out_reg_data_sel) ? data_from_internal_reg : {1'b0, data_from_biu};
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update data_out_shift_reg on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_data_out_shift_reg
     if (rst_i) begin
       data_out_shift_reg <= 33'h0;
     end else if (out_reg_ld_en) begin
@@ -302,7 +326,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
     end
   end
 
-  always @(*) begin
+  // Compute module_tdo_o from the current inputs.
+  always @(*) begin : p_module_tdo_o
     if (tdo_output_sel == 2'h0) begin
       module_tdo_o = biu_ready;
     end else if (tdo_output_sel == 2'h1) begin
@@ -316,7 +341,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
 
   assign biu_rst = rst_i | biu_clr_err;
 
-  peripheral_dbg_pu_or1k_bb_biu bb_biu_i (
+  // Connect the bb BIU interface.
+  peripheral_dbg_pu_or1k_bb_biu u_bb_biu (
     .tck_i      (tck_i),
     .rst_i      (biu_rst),
     .data_i     (data_to_biu),
@@ -339,7 +365,8 @@ module peripheral_dbg_pu_or1k_module_bb #(
 
   assign crc_data_in = (crc_in_sel) ? tdi_i : data_out_shift_reg[0];
 
-  peripheral_dbg_pu_or1k_crc32 bb_crc_i (
+  // Connect the bb CRC interface.
+  peripheral_dbg_pu_or1k_crc32 u_bb_crc (
     .clk       (tck_i),
     .data      (crc_data_in),
     .enable    (crc_en),
@@ -352,133 +379,136 @@ module peripheral_dbg_pu_or1k_module_bb #(
 
   assign crc_match = (data_register_i[52:21] == crc_data_out);
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update module_state on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_module_state
     if (rst_i) begin
-      module_state <= STATE_idle;
+      module_state <= STATE_IDLE;
     end else begin
       module_state <= module_next_state;
     end
   end
 
-  always @(*) begin
+  // Compute module_next_state from the current inputs.
+  always @(*) begin : p_module_next_state
     case (module_state)
-      STATE_idle: begin
+      STATE_IDLE: begin
         if (module_cmd && module_select_i && update_dr_i && burst_instruction && operation_in[2]) begin
-          module_next_state = STATE_Rbegin;
+          module_next_state = STATE_R_BEGIN;
         end else if (module_cmd && module_select_i && update_dr_i && burst_instruction) begin
-          module_next_state = STATE_Wready;
+          module_next_state = STATE_W_READY;
         end else begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end
       end
-      STATE_Rbegin: begin
+      STATE_R_BEGIN: begin
         if (word_count_zero) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else begin
-          module_next_state = STATE_Rready;
+          module_next_state = STATE_R_READY;
         end
       end
-      STATE_Rready: begin
+      STATE_R_READY: begin
         if (module_select_i && capture_dr_i) begin
-          module_next_state = STATE_Rstatus;
+          module_next_state = STATE_R_STATUS;
         end else begin
-          module_next_state = STATE_Rready;
+          module_next_state = STATE_R_READY;
         end
       end
-      STATE_Rstatus: begin
+      STATE_R_STATUS: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (biu_ready) begin
-          module_next_state = STATE_Rburst;
+          module_next_state = STATE_R_BURST;
         end else begin
-          module_next_state = STATE_Rstatus;
+          module_next_state = STATE_R_STATUS;
         end
       end
-      STATE_Rburst: begin
+      STATE_R_BURST: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (bit_count_max && word_count_zero) begin
-          module_next_state = STATE_Rcrc;
+          module_next_state = STATE_R_CRC;
         end else if (bit_count_max && (ADBG_USE_HISPEED == "NONE")) begin
-          module_next_state = STATE_Rstatus;
+          module_next_state = STATE_R_STATUS;
         end else begin
-          module_next_state = STATE_Rburst;
+          module_next_state = STATE_R_BURST;
         end
       end
-      STATE_Rcrc: begin
+      STATE_R_CRC: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else begin
-          module_next_state = STATE_Rcrc;
+          module_next_state = STATE_R_CRC;
         end
       end
-      STATE_Wready: begin
+      STATE_W_READY: begin
         if (word_count_zero) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (module_select_i && capture_dr_i) begin
-          module_next_state = STATE_Wwait;
+          module_next_state = STATE_W_WAIT;
         end else begin
-          module_next_state = STATE_Wready;
+          module_next_state = STATE_W_READY;
         end
       end
-      STATE_Wwait: begin
+      STATE_W_WAIT: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (module_select_i && data_register_i[52]) begin
-          module_next_state = STATE_Wburst;
+          module_next_state = STATE_W_BURST;
         end else begin
-          module_next_state = STATE_Wwait;
+          module_next_state = STATE_W_WAIT;
         end
       end
-      STATE_Wburst: begin
+      STATE_W_BURST: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (bit_count_max) begin
           if (ADBG_USE_HISPEED != "NONE") begin
             if (word_count_zero) begin
-              module_next_state = STATE_Wcrc;
+              module_next_state = STATE_W_CRC;
             end else begin
-              module_next_state = STATE_Wburst;
+              module_next_state = STATE_W_BURST;
             end
           end else begin
-            module_next_state = STATE_Wstatus;
+            module_next_state = STATE_W_STATUS;
           end
         end else begin
-          module_next_state = STATE_Wburst;
+          module_next_state = STATE_W_BURST;
         end
       end
-      STATE_Wstatus: begin
+      STATE_W_STATUS: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (word_count_zero) begin
-          module_next_state = STATE_Wcrc;
+          module_next_state = STATE_W_CRC;
         end else begin
-          module_next_state = STATE_Wburst;
+          module_next_state = STATE_W_BURST;
         end
       end
-      STATE_Wcrc: begin
+      STATE_W_CRC: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else if (bit_count_32) begin
-          module_next_state = STATE_Wmatch;
+          module_next_state = STATE_W_MATCH;
         end else begin
-          module_next_state = STATE_Wcrc;
+          module_next_state = STATE_W_CRC;
         end
       end
-      STATE_Wmatch: begin
+      STATE_W_MATCH: begin
         if (update_dr_i) begin
-          module_next_state = STATE_idle;
+          module_next_state = STATE_IDLE;
         end else begin
-          module_next_state = STATE_Wmatch;
+          module_next_state = STATE_W_MATCH;
         end
       end
       default: begin
-        module_next_state = STATE_idle;
+        module_next_state = STATE_IDLE;
       end
     endcase
   end
 
-  always @(*) begin
+  // Compute addr_sel, addr_ct_en from the current inputs.
+  always @(*) begin : p_addr_sel
     addr_sel         = 1'b1;
     addr_ct_en       = 1'b0;
     op_reg_en        = 1'b0;
@@ -502,7 +532,7 @@ module peripheral_dbg_pu_or1k_module_bb #(
     top_inhibit_o    = 1'b0;
 
     case (module_state)
-      STATE_idle: begin
+      STATE_IDLE: begin
         addr_sel    = 1'b0;
         word_ct_sel = 1'b0;
         if (module_select_i & shift_dr_i) begin
@@ -520,7 +550,7 @@ module peripheral_dbg_pu_or1k_module_bb #(
             intreg_ld_en = 1'b1;
           end
         end
-        if (module_next_state != STATE_idle) begin
+        if (module_next_state != STATE_IDLE) begin
           addr_ct_en = 1'b1;
           op_reg_en  = 1'b1;
           bit_ct_rst = 1'b1;
@@ -528,19 +558,19 @@ module peripheral_dbg_pu_or1k_module_bb #(
           crc_clr    = 1'b1;
         end
       end
-      STATE_Rbegin: begin
+      STATE_R_BEGIN: begin
         if (!word_count_zero) begin
           biu_strobe = 1'b1;
           addr_sel   = 1'b1;
           addr_ct_en = 1'b1;
         end
       end
-      STATE_Rready: begin
+      STATE_R_READY: begin
       end
-      STATE_Rstatus: begin
+      STATE_R_STATUS: begin
         tdo_output_sel = 2'h0;
         top_inhibit_o  = 1'b1;
-        if (module_next_state == STATE_Rburst) begin
+        if (module_next_state == STATE_R_BURST) begin
           error_reg_en     = 1'b1;
           out_reg_data_sel = 1'b0;
           out_reg_ld_en    = 1'b1;
@@ -554,7 +584,7 @@ module peripheral_dbg_pu_or1k_module_bb #(
           end
         end
       end
-      STATE_Rburst: begin
+      STATE_R_BURST: begin
         tdo_output_sel   = 2'h1;
         out_reg_shift_en = 1'b1;
         bit_ct_en        = 1'b1;
@@ -575,17 +605,17 @@ module peripheral_dbg_pu_or1k_module_bb #(
           end
         end
       end
-      STATE_Rcrc: begin
+      STATE_R_CRC: begin
         tdo_output_sel = 2'h3;
         crc_shift_en   = 1'b1;
         top_inhibit_o  = 1'b1;
       end
-      STATE_Wready: begin
+      STATE_W_READY: begin
       end
-      STATE_Wwait: begin
+      STATE_W_WAIT: begin
         tdo_output_sel = 2'h1;
         top_inhibit_o  = 1'b1;
-        if (module_next_state == STATE_Wburst) begin
+        if (module_next_state == STATE_W_BURST) begin
           biu_clr_err = 1'b1;
           bit_ct_en   = 1'b1;
           word_ct_sel = 1'b1;
@@ -594,7 +624,7 @@ module peripheral_dbg_pu_or1k_module_bb #(
           crc_in_sel  = 1'b1;
         end
       end
-      STATE_Wburst: begin
+      STATE_W_BURST: begin
         bit_ct_en      = 1'b1;
         tdo_output_sel = 2'h1;
         crc_en         = 1'b1;
@@ -609,7 +639,7 @@ module peripheral_dbg_pu_or1k_module_bb #(
           word_ct_en   = 1'b1;
         end
       end
-      STATE_Wstatus: begin
+      STATE_W_STATUS: begin
         tdo_output_sel = 2'h0;
         error_reg_en   = 1'b1;
         biu_strobe     = 1'b1;
@@ -619,17 +649,17 @@ module peripheral_dbg_pu_or1k_module_bb #(
         addr_ct_en     = 1'b1;
         top_inhibit_o  = 1'b1;
       end
-      STATE_Wcrc: begin
+      STATE_W_CRC: begin
         bit_ct_en     = 1'b1;
         top_inhibit_o = 1'b1;
-        if (module_next_state == STATE_Wmatch) begin
+        if (module_next_state == STATE_W_MATCH) begin
           tdo_output_sel = 2'h2;
         end
       end
-      STATE_Wmatch: begin
+      STATE_W_MATCH: begin
         tdo_output_sel = 2'h2;
         top_inhibit_o  = 1'b1;
-        if (module_next_state == STATE_idle) begin
+        if (module_next_state == STATE_IDLE) begin
           error_reg_en = 1'b1;
         end
       end

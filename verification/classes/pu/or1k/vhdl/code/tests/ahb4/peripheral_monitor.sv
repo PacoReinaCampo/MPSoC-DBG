@@ -39,22 +39,26 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Forward completed driver transactions to the scoreboard.
 class peripheral_monitor;
+  // Transaction input and scoreboard connection.
   virtual peripheral_design_if vif;
   mailbox #(peripheral_transaction) driver_to_monitor;
   mailbox #(peripheral_transaction) monitor_to_scoreboard;
 
-  function new(
-    mailbox #(peripheral_transaction) driver_to_monitor,
-    mailbox #(peripheral_transaction) monitor_to_scoreboard,
-    virtual peripheral_design_if      vif
-  );
+  // Connect the transaction channels supplied by the environment.
+  function new(input mailbox#(peripheral_transaction) driver_to_monitor,  // Completed transfers.
+               input mailbox#(peripheral_transaction) monitor_to_scoreboard,  // Observed transfers.
+               input virtual peripheral_design_if vif  // Shared test pins.
+                 );
     this.driver_to_monitor     = driver_to_monitor;
     this.monitor_to_scoreboard = monitor_to_scoreboard;
     this.vif                   = vif;
   endfunction
 
+  // Pass each completed transaction along the analysis path.
   task run();
+    // Request and response data for the current transfer.
     peripheral_transaction tr;
     forever begin
       driver_to_monitor.get(tr);

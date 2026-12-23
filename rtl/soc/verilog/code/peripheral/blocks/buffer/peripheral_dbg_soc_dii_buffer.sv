@@ -39,21 +39,26 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
-import peripheral_dbg_soc_dii_channel::dii_flit_assemble;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_assemble;
 
+// Buffer debug interconnect flits under backpressure.
 module peripheral_dbg_soc_dii_buffer #(
   parameter BUF_SIZE   = 4,  // length of the buffer
   parameter FULLPACKET = 0
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Interface connections for packet_size.
   output logic [$clog2(BUF_SIZE):0] packet_size,
 
-  input  dii_flit flit_in,
-  output dii_flit flit_out,
+  // Interface connections for flit_in through flit_out.
+  input  dii_flit_t flit_in,
+  output dii_flit_t flit_out,
 
+  // Interface connections for flit_in_ready through flit_out_ready.
   output flit_in_ready,
   input  flit_out_ready
 );
@@ -62,22 +67,24 @@ module peripheral_dbg_soc_dii_buffer #(
   localparam ID_W = $clog2(BUF_SIZE);
 
   // internal shift register
-  dii_flit [BUF_SIZE-1:0] data;
+  dii_flit_t [BUF_SIZE-1:0] data;
 
   // read pointer
-  reg      [      ID_W:0] rp;
+  reg [ID_W:0] rp;
 
   // local output valid
-  logic                   reg_out_valid;
+  logic reg_out_valid;
 
-  logic                   flit_in_fire;
-  logic                   flit_out_fire;
+  // Detect accepted flits on both buffer interfaces.
+  logic flit_in_fire;
+  logic flit_out_fire;
 
   assign flit_in_ready = (rp != BUF_SIZE - 1) || !reg_out_valid;
   assign flit_in_fire  = flit_in.valid && flit_in_ready;
   assign flit_out_fire = flit_out.valid && flit_out_ready;
 
-  always_ff @(posedge clk) begin
+  // Update reg_out_valid on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_reg_out_valid
     if (rst) begin
       reg_out_valid <= 0;
     end else if (flit_in.valid) begin
@@ -87,7 +94,8 @@ module peripheral_dbg_soc_dii_buffer #(
     end
   end
 
-  always_ff @(posedge clk) begin
+  // Update rp on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_rp
     if (rst) begin
       rp <= 0;
     end else if (flit_in_fire && !flit_out_fire && reg_out_valid) begin
@@ -97,17 +105,21 @@ module peripheral_dbg_soc_dii_buffer #(
     end
   end
 
-  always @(posedge clk) begin
+  // Update data on the rising edge of clk.
+  always @(posedge clk) begin : p_data
     if (flit_in_fire) begin
       data <= {data[BUF_SIZE-2:0], flit_in};
     end
   end
 
   generate  // SRL does not allow parallel read
-    if (FULLPACKET != 0) begin
-      logic [BUF_SIZE-1:0] data_last_buf, data_last_shifted;
+    if (FULLPACKET != 0) begin : gen_full_packet
+      // Retain packet boundaries alongside the buffered flits.
+      logic [BUF_SIZE-1:0] data_last_buf;
+      logic [BUF_SIZE-1:0] data_last_shifted;
 
-      always_ff @(posedge clk) begin
+      // Update data_last_buf on the rising edge of clk.
+      always_ff @(posedge clk) begin : p_data_last_buf
         if (rst) begin
           data_last_buf <= 0;
         end else if (flit_in_fire) begin
@@ -118,7 +130,9 @@ module peripheral_dbg_soc_dii_buffer #(
       // extra logic to get the packet size in a stable manner
       assign data_last_shifted = data_last_buf << BUF_SIZE - 1 - rp;
 
-      function logic [ID_W:0] find_first_one(input logic [BUF_SIZE-1:0] data);
+      // Compute the find first one result.
+      function logic [ID_W:0] find_first_one(input logic [BUF_SIZE-1:0] data);  // Payload for the transfer.
+        // Index the elements in the transfer loop.
         automatic int i;
         for (i = BUF_SIZE - 1; i >= 0; i--) begin
           if (data[i]) begin
@@ -130,13 +144,15 @@ module peripheral_dbg_soc_dii_buffer #(
 
       assign packet_size = BUF_SIZE - find_first_one(data_last_shifted);
 
-      always @(*) begin
+      // Compute flit_out from the current inputs.
+      always @(*) begin : p_flit_out
         flit_out       = data[rp];
         flit_out.valid = reg_out_valid && |data_last_shifted;
       end
-    end else begin
+    end else begin : gen_streaming  // Select the streaming hardware path.
       assign packet_size = 0;
-      always @(*) begin
+      // Compute flit_out from the current inputs.
+      always @(*) begin : p_flit_out_decode
         flit_out       = data[rp];
         flit_out.valid = reg_out_valid;
       end

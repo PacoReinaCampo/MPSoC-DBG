@@ -39,9 +39,13 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Arbitrate memory transactions for the debug driver.
 class peripheral_uvm_sequencer extends uvm_sequencer #(peripheral_uvm_sequence_item);
   `uvm_component_utils(peripheral_uvm_sequencer)
-  function new(string name = "peripheral_uvm_sequencer", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_sequencer",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
   endfunction
 endclass

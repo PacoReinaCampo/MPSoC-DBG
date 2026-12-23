@@ -41,56 +41,145 @@
 
 `timescale 1ns / 10ps
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exercise the BB memory path through the debug interconnect.
 module peripheral_dbg_testbench;
+  // System timing and reset.
   reg clk = 1'b0;
   reg rst = 1'b1;
 
-  dii_flit mam_in, mam_out;
-  logic    mam_in_ready, mam_out_ready;
+  // Memory access debug packets.
+  dii_flit_t mam_in;
+  dii_flit_t mam_out;
+  // Memory access channel backpressure.
+  logic      mam_in_ready;
+  logic      mam_out_ready;
 
-  dii_flit uart_in, uart_out;
-  logic    uart_in_ready, uart_out_ready;
+  // UART debug packets.
+  dii_flit_t uart_in;
+  dii_flit_t uart_out;
+  // UART channel backpressure.
+  logic      uart_in_ready;
+  logic      uart_out_ready;
 
-  always #5 clk = ~clk;
+  // Response flits and packet boundary status.
+  reg [15:0] r0;
+  reg [15:0] r1;
+  reg [15:0] r2;
+  reg [15:0] r3;
+  reg [15:0] r4;
+  reg [15:0] r5;
+  reg [15:0] r6;
+  reg        l0;
 
-  logic [31:0] mam_addr, mam_din, mam_dout, out_addr, out_din, out_dout;
-  logic        mam_en, out_clk, out_rst, out_en;
-  logic [ 3:0] mam_we, out_we;
+  // Debug memory address and data.
+  logic [31:0] mam_addr;
+  logic [31:0] mam_din;
+  logic [31:0] mam_dout;
+  // Downstream memory address and data.
+  logic [31:0] out_addr;
+  logic [31:0] out_din;
+  logic [31:0] out_dout;
+  // Memory access channel between the debug module and its adapter.
+  logic        mam_en;
+  // Memory-side signals from the debug adapter.
+  logic        out_clk;
+  logic        out_rst;
+  logic        out_en;
+  // Byte write enables for debug access.
+  logic [ 3:0] mam_we;
+  // Byte write enables at the memory.
+  logic [ 3:0] out_we;
 
+  // Generate the system clock with a fixed half period.
+  always begin : p_system_clock
+    #5 clk = ~clk;
+  end
+
+  // Convert debug flits into memory access requests.
   peripheral_dbg_soc_osd_mam_bb #(
-    .DATA_WIDTH(32), .ADDR_WIDTH(32), .REGIONS(1), .BASE_ADDR0(0), .MEM_SIZE0(1024)
+    .DATA_WIDTH(32),
+    .ADDR_WIDTH(32),
+    .REGIONS   (1),
+    .BASE_ADDR0(0),
+    .MEM_SIZE0 (1024)
   ) u_mam (
-    .clk_i(clk), .rst_i(rst),
-    .debug_in(mam_in), .debug_out(mam_out),
-    .debug_in_ready(mam_in_ready), .debug_out_ready(mam_out_ready),
-    .id(16'h0001),
-    .addr_o(mam_addr), .din_o(mam_din), .en_o(mam_en), .we_o(mam_we), .dout_i(mam_dout)
+    .clk_i          (clk),
+    .rst_i          (rst),
+    .debug_in       (mam_in),
+    .debug_out      (mam_out),
+    .debug_in_ready (mam_in_ready),
+    .debug_out_ready(mam_out_ready),
+    .id             (16'h0001),
+    .addr_o         (mam_addr),
+    .din_o          (mam_din),
+    .en_o           (mam_en),
+    .we_o           (mam_we),
+    .dout_i         (mam_dout)
   );
 
-  peripheral_dbg_soc_mam_adapter_bb #(.AW(32), .DW(32), .USE_DEBUG(1)) u_adapter (
-    .bb_in_clk_i(clk), .bb_in_rst_i(rst),
-    .bb_in_addr_i(32'h0), .bb_in_din_i(32'h0), .bb_in_en_i(1'b0), .bb_in_we_i(4'h0), .bb_in_dout_o(),
-    .bb_out_clk_i(out_clk), .bb_out_rst_i(out_rst),
-    .bb_out_addr_i(out_addr), .bb_out_din_i(out_din), .bb_out_en_i(out_en), .bb_out_we_i(out_we), .bb_out_dout_o(out_dout),
-    .bb_mam_addr_o(mam_addr), .bb_mam_din_o(mam_din), .bb_mam_en_o(mam_en), .bb_mam_we_o(mam_we), .bb_mam_dout_i(mam_dout)
+  // Route memory access requests to the downstream bus.
+  peripheral_dbg_soc_mam_adapter_bb #(
+    .AW       (32),
+    .DW       (32),
+    .USE_DEBUG(1)
+  ) u_adapter (
+    .bb_in_clk_i  (clk),
+    .bb_in_rst_i  (rst),
+    .bb_in_addr_i (32'h0),
+    .bb_in_din_i  (32'h0),
+    .bb_in_en_i   (1'b0),
+    .bb_in_we_i   (4'h0),
+    .bb_in_dout_o (),
+    .bb_out_clk_i (out_clk),
+    .bb_out_rst_i (out_rst),
+    .bb_out_addr_i(out_addr),
+    .bb_out_din_i (out_din),
+    .bb_out_en_i  (out_en),
+    .bb_out_we_i  (out_we),
+    .bb_out_dout_o(out_dout),
+    .bb_mam_addr_o(mam_addr),
+    .bb_mam_din_o (mam_din),
+    .bb_mam_en_o  (mam_en),
+    .bb_mam_we_o  (mam_we),
+    .bb_mam_dout_i(mam_dout)
   );
 
+  // Terminate bus transfers in the simulated memory.
   peripheral_dbg_ram_b3_bb u_ram (
-    .bb_clk_i(out_clk), .bb_rst_i(out_rst),
-    .bb_addr_i(out_addr), .bb_din_i(out_din), .bb_en_i(out_en), .bb_we_i(out_we), .bb_dout_o(out_dout)
+    .bb_clk_i (out_clk),
+    .bb_rst_i (out_rst),
+    .bb_addr_i(out_addr),
+    .bb_din_i (out_din),
+    .bb_en_i  (out_en),
+    .bb_we_i  (out_we),
+    .bb_dout_o(out_dout)
   );
 
-  peripheral_dbg_soc_osd_dem_uart_bb #(.DW(32)) u_uart (
-    .clk(clk), .rst(rst),
-    .debug_in(uart_in), .debug_out(uart_out),
-    .debug_in_ready(uart_in_ready), .debug_out_ready(uart_out_ready),
-    .id(16'h0002), .irq(),
-    .bb_addr_i(4'h0), .bb_din_i(32'h0), .bb_en_i(1'b0), .bb_we_i(4'h0), .bb_dout_o()
+  // Connect the UART debug channel with its bus inputs tied off.
+  peripheral_dbg_soc_osd_dem_uart_bb #(
+    .DW(32)
+  ) u_uart (
+    .clk            (clk),
+    .rst            (rst),
+    .debug_in       (uart_in),
+    .debug_out      (uart_out),
+    .debug_in_ready (uart_in_ready),
+    .debug_out_ready(uart_out_ready),
+    .id             (16'h0002),
+    .irq            (),
+    .bb_addr_i      (4'h0),
+    .bb_din_i       (32'h0),
+    .bb_en_i        (1'b0),
+    .bb_we_i        (4'h0),
+    .bb_dout_o      ()
   );
 
-  task send_mam_flit(input [15:0] d, input l);
+  // Hold the memory access flit until the receiver is ready.
+  task send_mam_flit(input [15:0] d,  // Flit payload.
+                     input l  // End of packet.
+                       );
     begin
       mam_in.data  = d;
       mam_in.last  = l;
@@ -101,12 +190,19 @@ module peripheral_dbg_testbench;
     end
   endtask
 
-  task recv_mam_flit(output [15:0] d, output l);
+  // Capture the memory access response when valid is asserted.
+  task recv_mam_flit(output [15:0] d,  // Flit payload.
+                     output l  // End of packet.
+                       );
+    // Limit the wait for the memory access response.
     integer guard;
     begin
       mam_out_ready = 1'b1;
-      guard = 0;
-      while (!mam_out.valid && guard < 200) begin #10; guard = guard + 1; end
+      guard         = 0;
+      while (!mam_out.valid && guard < 200) begin
+        #10;
+        guard = guard + 1;
+      end
       if (!mam_out.valid) $fatal(1, "FAIL [soc/bb]: MAM DII timeout");
       d = mam_out.data;
       l = mam_out.last;
@@ -115,7 +211,10 @@ module peripheral_dbg_testbench;
     end
   endtask
 
-  task send_uart_flit(input [15:0] d, input l);
+  // Hold the UART flit until the receiver is ready.
+  task send_uart_flit(input [15:0] d,  // Flit payload.
+                      input l  // End of packet.
+                        );
     begin
       uart_in.data  = d;
       uart_in.last  = l;
@@ -126,12 +225,19 @@ module peripheral_dbg_testbench;
     end
   endtask
 
-  task recv_uart_flit(output [15:0] d, output l);
+  // Capture the UART response when valid is asserted.
+  task recv_uart_flit(output [15:0] d,  // Flit payload.
+                      output l  // End of packet.
+                        );
+    // Limit the wait for the UART response.
     integer guard;
     begin
       uart_out_ready = 1'b1;
-      guard = 0;
-      while (!uart_out.valid && guard < 200) begin #10; guard = guard + 1; end
+      guard          = 0;
+      while (!uart_out.valid && guard < 200) begin
+        #10;
+        guard = guard + 1;
+      end
       if (!uart_out.valid) $fatal(1, "FAIL [soc/bb]: UART DII timeout");
       d = uart_out.data;
       l = uart_out.last;
@@ -140,20 +246,26 @@ module peripheral_dbg_testbench;
     end
   endtask
 
-  reg [15:0] r0, r1, r2, r3, r4, r5, r6;
-  reg        l0;
-
-  initial begin
-    mam_in = '0; mam_out_ready = 1'b0;
-    uart_in = '0; uart_out_ready = 1'b0;
-    rst = 1'b1; #50; rst = 1'b0; #20;
+  // Check register access and burst readback over the debug channels.
+  initial begin : p_debug_packets
+    mam_in         = '0;
+    mam_out_ready  = 1'b0;
+    uart_in        = '0;
+    uart_out_ready = 1'b0;
+    rst            = 1'b1;
+    #50;
+    rst = 1'b0;
+    #20;
 
     // 1. MAM RegAccess read DATA_WIDTH (0x0200 -> 0x0020)
     send_mam_flit(16'h0001, 1'b0);
     send_mam_flit(16'h0000, 1'b0);
     send_mam_flit(16'h0000, 1'b0);
     send_mam_flit(16'h0200, 1'b1);
-    recv_mam_flit(r0, l0); recv_mam_flit(r1, l0); recv_mam_flit(r2, l0); recv_mam_flit(r3, l0);
+    recv_mam_flit(r0, l0);
+    recv_mam_flit(r1, l0);
+    recv_mam_flit(r2, l0);
+    recv_mam_flit(r3, l0);
     if (r3 !== 16'h0020) $fatal(1, "FAIL [soc/bb]: MAM DATA_WIDTH got 0x%04x exp 0x0020", r3);
 
     // 2. MAM 2-word burst write (sync=1) to 0x00000010
@@ -167,7 +279,9 @@ module peripheral_dbg_testbench;
     send_mam_flit(16'h5678, 1'b0);
     send_mam_flit(16'h9ABC, 1'b0);
     send_mam_flit(16'hDEF0, 1'b1);
-    recv_mam_flit(r0, l0); recv_mam_flit(r1, l0); recv_mam_flit(r2, l0);
+    recv_mam_flit(r0, l0);
+    recv_mam_flit(r1, l0);
+    recv_mam_flit(r2, l0);
 
     // 3. MAM 2-word burst read from 0x00000010
     send_mam_flit(16'h0001, 1'b0);
@@ -176,8 +290,13 @@ module peripheral_dbg_testbench;
     send_mam_flit(16'h4002, 1'b0);
     send_mam_flit(16'h0000, 1'b0);
     send_mam_flit(16'h0010, 1'b1);
-    recv_mam_flit(r0, l0); recv_mam_flit(r1, l0); recv_mam_flit(r2, l0);
-    recv_mam_flit(r3, l0); recv_mam_flit(r4, l0); recv_mam_flit(r5, l0); recv_mam_flit(r6, l0);
+    recv_mam_flit(r0, l0);
+    recv_mam_flit(r1, l0);
+    recv_mam_flit(r2, l0);
+    recv_mam_flit(r3, l0);
+    recv_mam_flit(r4, l0);
+    recv_mam_flit(r5, l0);
+    recv_mam_flit(r6, l0);
     if ({r3, r4} !== 32'h1234_5678 || {r5, r6} !== 32'h9ABC_DEF0)
       $fatal(1, "FAIL [soc/bb]: MAM burst read mismatch 0x%04x%04x 0x%04x%04x", r3, r4, r5, r6);
 
@@ -186,7 +305,10 @@ module peripheral_dbg_testbench;
     send_uart_flit(16'h0000, 1'b0);
     send_uart_flit(16'h0000, 1'b0);
     send_uart_flit(16'h0001, 1'b1);
-    recv_uart_flit(r0, l0); recv_uart_flit(r1, l0); recv_uart_flit(r2, l0); recv_uart_flit(r3, l0);
+    recv_uart_flit(r0, l0);
+    recv_uart_flit(r1, l0);
+    recv_uart_flit(r2, l0);
+    recv_uart_flit(r3, l0);
     if (r3 !== 16'h0002) $fatal(1, "FAIL [soc/bb]: DEM-UART MOD_TYPE got 0x%04x exp 0x0002", r3);
 
     $display("PASS [tasks/soc/bb]: OSD MAM + Adapter + RAM + DEM-UART verified");

@@ -39,16 +39,20 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_timestamp #(
+  // Number of bits in each stored or transferred word.
   parameter WIDTH = 16
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input enable,
   input rst,
 
+  // Interface connections for timestamp.
   output reg [WIDTH-1:0] timestamp
 );
 
-  always_ff @(posedge clk) begin
+  // Update timestamp on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_timestamp
     if (rst) begin
       timestamp <= 0;
     end else if (enable) begin

@@ -40,6 +40,7 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_pu_or1k_crc32 (
+  // Serial CRC inputs and comparison results.
   input         clk,
   input         data,
   input         enable,
@@ -50,7 +51,9 @@ module peripheral_dbg_pu_or1k_crc32 (
   output        serial_out
 );
 
+  // Running cyclic redundancy check value.
   reg  [31:0] crc;
+  // CRC feedback and serial input terms.
   wire [31:0] new_crc;
   wire        data_sim;
 
@@ -93,7 +96,8 @@ module peripheral_dbg_pu_or1k_crc32 (
   assign new_crc[30] = crc[31] ^ data_sim ^ crc[0];
   assign new_crc[31] = data_sim ^ crc[0];
 
-  always @(posedge clk or posedge rst) begin
+  // Update crc on the rising edge of clk.
+  always @(posedge clk or posedge rst) begin : p_crc
     if (rst) begin
       crc <= 32'hffffffff;
     end else if (clr) begin

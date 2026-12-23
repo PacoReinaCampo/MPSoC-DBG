@@ -41,40 +41,46 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Bridge the serial port FIFOs to the bus.
 
 entity peripheral_dbg_pu_or1k_jsp_biu is
   port (
     -- Debug interface signals
-    tck_i             : in  std_logic;
-    rst_i             : in  std_logic;
-    data_i            : in  std_logic_vector(7 downto 0);
-    data_o            : out std_logic_vector(7 downto 0);
-    bytes_free_o      : out std_logic_vector(3 downto 0);
-    bytes_available_o : out std_logic_vector(3 downto 0);
-    rd_strobe_i       : in  std_logic;
-    wr_strobe_i       : in  std_logic;
-    debug_select_i    : in  std_logic;
+    tck_i             : in    std_logic;
+    rst_i             : in    std_logic;
+    data_i            : in    std_logic_vector(7 downto 0);
+    data_o            : out   std_logic_vector(7 downto 0);
+    bytes_free_o      : out   std_logic_vector(3 downto 0);
+    bytes_available_o : out   std_logic_vector(3 downto 0);
+    rd_strobe_i       : in    std_logic;
+    wr_strobe_i       : in    std_logic;
+    debug_select_i    : in    std_logic;
 
     -- BackBone Bus Interface slave signals
-    bb_clk_i           : in  std_logic;
-    bb_rst_i           : in  std_logic;
-    bb_addr_i          : in  std_logic_vector(31 downto 0);
-    bb_din_i           : in  std_logic_vector(31 downto 0);
-    bb_en_i            : in  std_logic;
-    bb_we_i            : in  std_logic_vector(3 downto 0);
-    bb_dout_o          : out std_logic_vector(31 downto 0);
-    int_o              : out std_logic
+    bb_clk_i  : in    std_logic;
+    bb_rst_i  : in    std_logic;
+    bb_addr_i : in    std_logic_vector(31 downto 0);
+    bb_din_i  : in    std_logic_vector(31 downto 0);
+    bb_en_i   : in    std_logic;
+    bb_we_i   : in    std_logic_vector(3 downto 0);
+    bb_dout_o : out   std_logic_vector(31 downto 0);
+    int_o     : out   std_logic
   );
 end entity peripheral_dbg_pu_or1k_jsp_biu;
 
+-- Implement the or1k JSP BIU datapath and control.
+
 architecture rtl of peripheral_dbg_pu_or1k_jsp_biu is
 
-  constant STATE_WR_IDLE  : std_logic_vector(1 downto 0) := "00";
-  constant STATE_WR_PUSH  : std_logic_vector(1 downto 0) := "01";
-  constant STATE_WR_POP   : std_logic_vector(1 downto 0) := "10";
+  -- State encodings for the transfer sequencer.
+  constant STATE_WR_IDLE : std_logic_vector(1 downto 0) := "00";
+  constant STATE_WR_PUSH : std_logic_vector(1 downto 0) := "01";
+  constant STATE_WR_POP  : std_logic_vector(1 downto 0) := "10";
 
+  -- State encodings for the transfer sequencer.
   constant STATE_RD_IDLE  : std_logic_vector(1 downto 0) := "00";
   constant STATE_RD_PUSH  : std_logic_vector(1 downto 0) := "01";
   constant STATE_RD_POP   : std_logic_vector(1 downto 0) := "10";
@@ -82,55 +88,60 @@ architecture rtl of peripheral_dbg_pu_or1k_jsp_biu is
 
   component peripheral_dbg_pu_or1k_syncflop is
     port (
-      DEST_CLK  : in  std_logic;
-      D_SET     : in  std_logic;
-      D_RST     : in  std_logic;
-      RESET     : in  std_logic;
-      TOGGLE_IN : in  std_logic;
-      D_OUT     : out std_logic
+      -- Sample the incoming toggle with the destination clock.
+      dest_clk  : in    std_logic;
+      d_set     : in    std_logic;
+      d_rst     : in    std_logic;
+      reset     : in    std_logic;
+      toggle_in : in    std_logic;
+      d_out     : out   std_logic
     );
   end component;
 
   component peripheral_dbg_pu_or1k_syncreg is
     port (
-      CLKA     : in  std_logic;
-      CLKB     : in  std_logic;
-      RST      : in  std_logic;
-      DATA_IN  : in  std_logic_vector(3 downto 0);
-      DATA_OUT : out std_logic_vector(3 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      clk_a    : in    std_logic;
+      clk_b    : in    std_logic;
+      rst      : in    std_logic;
+      data_in  : in    std_logic_vector(3 downto 0);
+      data_out : out   std_logic_vector(3 downto 0)
     );
   end component;
 
   component peripheral_dbg_pu_or1k_bytefifo is
     port (
-      CLK         : in  std_logic;
-      RST         : in  std_logic;
-      DATA_IN     : in  std_logic_vector(7 downto 0);
-      DATA_OUT    : out std_logic_vector(7 downto 0);
-      PUSH_POPn   : in  std_logic;
-      EN          : in  std_logic;
-      BYTES_AVAIL : out std_logic_vector(3 downto 0);
-      BYTES_FREE  : out std_logic_vector(3 downto 0)
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      clk         : in    std_logic;
+      rst         : in    std_logic;
+      data_in     : in    std_logic_vector(7 downto 0);
+      data_out    : out   std_logic_vector(7 downto 0);
+      push_pop_n  : in    std_logic;
+      en          : in    std_logic;
+      bytes_avail : out   std_logic_vector(3 downto 0);
+      bytes_free  : out   std_logic_vector(3 downto 0)
     );
   end component;
 
-  signal bus_clk                 : std_logic;
-  signal bus_rst                 : std_logic;
-  signal bus_cyc                 : std_logic;
-  signal bus_stb                 : std_logic;
-  signal bus_we                  : std_logic;
-  signal bus_adr                 : std_logic_vector(31 downto 0);
-  signal bus_sel                 : std_logic_vector(3 downto 0);
-  signal bus_wdata               : std_logic_vector(31 downto 0);
-  signal bus_rdata               : std_logic_vector(31 downto 0);
-  signal bus_ack                 : std_logic;
+  -- Clock and reset connections for the transfer logic.
+  signal bus_clk   : std_logic;
+  signal bus_rst   : std_logic;
+  signal bus_cyc   : std_logic;
+  signal bus_stb   : std_logic;
+  signal bus_we    : std_logic;
+  signal bus_adr   : std_logic_vector(31 downto 0);
+  signal bus_sel   : std_logic_vector(3 downto 0);
+  signal bus_wdata : std_logic_vector(31 downto 0);
+  signal bus_rdata : std_logic_vector(31 downto 0);
+  signal bus_ack   : std_logic;
 
+  -- Buffer input data and transfer strobes.
+  signal data_in : std_logic_vector(7 downto 0);
+  signal rdata   : std_logic_vector(7 downto 0);
+  signal wen_tff : std_logic;
+  signal ren_tff : std_logic;
 
-  signal data_in                 : std_logic_vector(7 downto 0);
-  signal rdata                   : std_logic_vector(7 downto 0);
-  signal wen_tff                 : std_logic;
-  signal ren_tff                 : std_logic;
-
+  -- A high push control writes a byte. A low level removes the oldest byte when enabled.
   signal bus_fifo_ack            : std_logic;
   signal wr_bytes_free           : std_logic_vector(3 downto 0);
   signal rd_bytes_avail          : std_logic_vector(3 downto 0);
@@ -146,50 +157,56 @@ architecture rtl of peripheral_dbg_pu_or1k_jsp_biu is
   signal wr_fifo_rst             : std_logic;
   signal rd_fifo_rst             : std_logic;
 
-  signal wda_rst                 : std_logic;
-  signal wpp                     : std_logic;
-  signal w_fifo_en               : std_logic;
-  signal ren_rst                 : std_logic;
-  signal rdata_en                : std_logic;
-  signal rpp                     : std_logic;
-  signal r_fifo_en               : std_logic;
-  signal r_bus_ack               : std_logic;
-  signal w_bus_ack               : std_logic;
+  -- Control serial FIFO transfers and issue bus acknowledgments.
+  signal wda_rst   : std_logic;
+  signal wpp       : std_logic;
+  signal w_fifo_en : std_logic;
+  signal ren_rst   : std_logic;
+  signal rdata_en  : std_logic;
+  signal rpp       : std_logic;
+  signal r_fifo_en : std_logic;
+  signal r_bus_ack : std_logic;
+  signal w_bus_ack : std_logic;
 
-  signal wdata_avail             : std_logic;
-  signal bus_rd                  : std_logic;
-  signal bus_wr                  : std_logic;
-  signal pop                     : std_logic;
-  signal rcz                     : std_logic;
+  -- Track queued write data and the remaining receive count.
+  signal wdata_avail : std_logic;
+  signal bus_rd      : std_logic;
+  signal bus_wr      : std_logic;
+  signal pop         : std_logic;
+  signal rcz         : std_logic;
 
-  signal rd_fsm_state            : std_logic_vector(1 downto 0);
-  signal next_rd_fsm_state       : std_logic_vector(1 downto 0);
-  signal wr_fsm_state            : std_logic_vector(1 downto 0);
-  signal next_wr_fsm_state       : std_logic_vector(1 downto 0);
+  -- Current state and decoded transition.
+  signal rd_fsm_state      : std_logic_vector(1 downto 0);
+  signal next_rd_fsm_state : std_logic_vector(1 downto 0);
+  signal wr_fsm_state      : std_logic_vector(1 downto 0);
+  signal next_wr_fsm_state : std_logic_vector(1 downto 0);
 
-  signal bus_data_lo             : std_logic_vector(31 downto 0);
-  signal bus_data_hi             : std_logic_vector(31 downto 0);
-  signal bus_reg_ack             : std_logic;
-  signal rd_fifo_not_full        : std_logic;
-  signal iir_gen                 : std_logic_vector(2 downto 0);
-  signal rd_fifo_becoming_empty  : std_logic;
+  -- Low bus byte and FIFO occupancy indicators.
+  signal bus_data_lo            : std_logic_vector(31 downto 0);
+  signal bus_data_hi            : std_logic_vector(31 downto 0);
+  signal bus_reg_ack            : std_logic;
+  signal rd_fifo_not_full       : std_logic;
+  signal iir_gen                : std_logic_vector(2 downto 0);
+  signal rd_fifo_becoming_empty : std_logic;
 
-  signal reg_dlab_bit            : std_logic;
-  signal reg_ier                 : std_logic_vector(3 downto 0);
-  signal reg_iir                 : std_logic_vector(2 downto 0);
-  signal thr_int_arm             : std_logic;
-  signal reg_lsr                 : std_logic_vector(7 downto 0);
-  signal reg_dlab_bit_wren       : std_logic;
-  signal reg_ier_wren            : std_logic;
-  signal reg_iir_rden            : std_logic;
-  signal reg_lcr                 : std_logic_vector(7 downto 0);
-  signal reg_fcr_wren            : std_logic;
+  -- Select the UART divisor latch or the overlapping data registers.
+  signal reg_dlab_bit      : std_logic;
+  signal reg_ier           : std_logic_vector(3 downto 0);
+  signal reg_iir           : std_logic_vector(2 downto 0);
+  signal thr_int_arm       : std_logic;
+  signal reg_lsr           : std_logic_vector(7 downto 0);
+  signal reg_dlab_bit_wren : std_logic;
+  signal reg_ier_wren      : std_logic;
+  signal reg_iir_rden      : std_logic;
+  signal reg_lcr           : std_logic_vector(7 downto 0);
+  signal reg_fcr_wren      : std_logic;
 
-  signal reg_mcr                 : std_logic_vector(7 downto 0);
-  signal reg_msr                 : std_logic_vector(7 downto 0);
-  signal reg_scr                 : std_logic_vector(7 downto 0);
-  signal fifo_access             : std_logic;
-  signal sel_any                 : std_logic;
+  -- UART modem control and register selection.
+  signal reg_mcr     : std_logic_vector(7 downto 0);
+  signal reg_msr     : std_logic_vector(7 downto 0);
+  signal reg_scr     : std_logic_vector(7 downto 0);
+  signal fifo_access : std_logic;
+  signal sel_any     : std_logic;
 
 begin
 
@@ -204,12 +221,13 @@ begin
   bus_wdata <= bb_din_i;
   bb_dout_o <= bus_rdata when (bb_en_i = '1' and bb_we_i = "0000") else (others => '0');
 
-
   -- TCK clock domain
   data_o <= rdata;
 
+  -- Update wen_tff, ren_tff on the rising edge of tck_i.
   p_tck : process (tck_i, rst_i)
   begin
+
     if (rst_i = '1') then
       wen_tff <= '0';
       ren_tff <= '0';
@@ -223,7 +241,8 @@ begin
         ren_tff <= not ren_tff;
       end if;
     end if;
-  end process;
+
+  end process p_tck;
 
   -- Bus clock domain
   rd_bytes_avail_not_zero <= '1' when (rd_bytes_avail /= X"0") else '0';
@@ -234,8 +253,10 @@ begin
   wr_fifo_rst             <= rst_i or rcvr_fifo_rst;
   rd_fifo_rst             <= rst_i or xmit_fifo_rst;
 
+  -- Update rdata on the rising edge of bus_clk.
   p_rdata : process (bus_clk, rst_i)
   begin
+
     if (rst_i = '1') then
       rdata <= (others => '0');
     elsif rising_edge(bus_clk) then
@@ -243,84 +264,97 @@ begin
         rdata <= rd_fifo_data_out;
       end if;
     end if;
-  end process;
 
-  wen_sff : peripheral_dbg_pu_or1k_syncflop
+  end process p_rdata;
+
+  -- Connect the write-enable synchronizer interface.
+  u_wen_sff : peripheral_dbg_pu_or1k_syncflop
     port map (
-      DEST_CLK  => bus_clk,
-      D_SET     => '0',
-      D_RST     => wda_rst,
-      RESET     => rst_i,
-      TOGGLE_IN => wen_tff,
-      D_OUT     => wdata_avail
+      dest_clk  => bus_clk,
+      d_set     => '0',
+      d_rst     => wda_rst,
+      reset     => rst_i,
+      toggle_in => wen_tff,
+      d_out     => wdata_avail
     );
 
-  ren_sff : peripheral_dbg_pu_or1k_syncflop
+  -- Connect the read-enable synchronizer interface.
+  u_ren_sff : peripheral_dbg_pu_or1k_syncflop
     port map (
-      DEST_CLK  => bus_clk,
-      D_SET     => '0',
-      D_RST     => ren_rst,
-      RESET     => rst_i,
-      TOGGLE_IN => ren_tff,
-      D_OUT     => ren_sff_out
+      dest_clk  => bus_clk,
+      d_set     => '0',
+      d_rst     => ren_rst,
+      reset     => rst_i,
+      toggle_in => ren_tff,
+      d_out     => ren_sff_out
     );
 
-  freespace_syncreg : peripheral_dbg_pu_or1k_syncreg
+  -- Connect the free-space counter synchronizer interface.
+  u_freespace_syncreg : peripheral_dbg_pu_or1k_syncreg
     port map (
-      CLKA     => bus_clk,
-      CLKB     => tck_i,
-      RST      => rst_i,
-      DATA_IN  => wr_bytes_free,
-      DATA_OUT => bytes_free_o
+      clk_a    => bus_clk,
+      clk_b    => tck_i,
+      rst      => rst_i,
+      data_in  => wr_bytes_free,
+      data_out => bytes_free_o
     );
 
-  bytesavail_syncreg : peripheral_dbg_pu_or1k_syncreg
+  -- Connect the byte-count synchronizer interface.
+  u_bytesavail_syncreg : peripheral_dbg_pu_or1k_syncreg
     port map (
-      CLKA     => bus_clk,
-      CLKB     => tck_i,
-      RST      => rst_i,
-      DATA_IN  => rd_bytes_avail,
-      DATA_OUT => bytes_available_o
+      clk_a    => bus_clk,
+      clk_b    => tck_i,
+      rst      => rst_i,
+      data_in  => rd_bytes_avail,
+      data_out => bytes_available_o
     );
 
-  wr_fifo : peripheral_dbg_pu_or1k_bytefifo
+  -- Connect the write FIFO interface.
+  u_wr_fifo : peripheral_dbg_pu_or1k_bytefifo
     port map (
-      CLK         => bus_clk,
-      RST         => wr_fifo_rst,
-      DATA_IN     => data_in,
-      DATA_OUT    => data_to_bus,
-      PUSH_POPn   => wpp,
-      EN          => w_fifo_en,
-      BYTES_AVAIL => wr_bytes_avail,
-      BYTES_FREE  => wr_bytes_free
+      clk         => bus_clk,
+      rst         => wr_fifo_rst,
+      data_in     => data_in,
+      data_out    => data_to_bus,
+      push_pop_n  => wpp,
+      en          => w_fifo_en,
+      bytes_avail => wr_bytes_avail,
+      bytes_free  => wr_bytes_free
     );
 
-  rd_fifo : peripheral_dbg_pu_or1k_bytefifo
+  -- Connect the read FIFO interface.
+  u_rd_fifo : peripheral_dbg_pu_or1k_bytefifo
     port map (
-      CLK         => bus_clk,
-      RST         => rd_fifo_rst,
-      DATA_IN     => data_from_bus,
-      DATA_OUT    => rd_fifo_data_out,
-      PUSH_POPn   => rpp,
-      EN          => r_fifo_en,
-      BYTES_AVAIL => rd_bytes_avail,
-      BYTES_FREE  => open
+      clk         => bus_clk,
+      rst         => rd_fifo_rst,
+      data_in     => data_from_bus,
+      data_out    => rd_fifo_data_out,
+      push_pop_n  => rpp,
+      en          => r_fifo_en,
+      bytes_avail => rd_bytes_avail,
+      bytes_free  => open
     );
 
   -- Read FIFO FSM
   p_rd_seq : process (bus_clk, rst_i)
   begin
+
     if (rst_i = '1') then
       rd_fsm_state <= STATE_RD_IDLE;
     elsif rising_edge(bus_clk) then
       rd_fsm_state <= next_rd_fsm_state;
     end if;
-  end process;
 
+  end process p_rd_seq;
+
+  -- Compute next_rd_fsm_state from the current inputs.
   p_rd_next : process (rd_fsm_state, bus_wr, pop, rcz)
   begin
+
     case rd_fsm_state is
+
       when STATE_RD_IDLE =>
+
         if (bus_wr = '1') then
           next_rd_fsm_state <= STATE_RD_PUSH;
         elsif (pop = '1') then
@@ -328,7 +362,9 @@ begin
         else
           next_rd_fsm_state <= STATE_RD_IDLE;
         end if;
+
       when STATE_RD_PUSH =>
+
         if (rcz = '1') then
           next_rd_fsm_state <= STATE_RD_LATCH;
         elsif (pop = '1') then
@@ -336,9 +372,13 @@ begin
         else
           next_rd_fsm_state <= STATE_RD_IDLE;
         end if;
+
       when STATE_RD_POP =>
+
         next_rd_fsm_state <= STATE_RD_LATCH;
+
       when STATE_RD_LATCH =>
+
         if (bus_wr = '1') then
           next_rd_fsm_state <= STATE_RD_PUSH;
         elsif (pop = '1') then
@@ -346,49 +386,74 @@ begin
         else
           next_rd_fsm_state <= STATE_RD_IDLE;
         end if;
-      when others =>
-        next_rd_fsm_state <= STATE_RD_IDLE;
-    end case;
-  end process;
 
+      when others =>
+
+        next_rd_fsm_state <= STATE_RD_IDLE;
+
+    end case;
+
+  end process p_rd_next;
+
+  -- Compute ren_rst, rpp from the current inputs.
   p_rd_out : process (rd_fsm_state)
   begin
+
     ren_rst   <= '0';
     rpp       <= '0';
     r_fifo_en <= '0';
     rdata_en  <= '0';
     r_bus_ack <= '0';
+
     case rd_fsm_state is
+
       when STATE_RD_IDLE =>
+
         null;
+
       when STATE_RD_PUSH =>
+
         rpp       <= '1';
         r_fifo_en <= '1';
         r_bus_ack <= '1';
+
       when STATE_RD_POP =>
+
         ren_rst   <= '1';
         r_fifo_en <= '1';
+
       when STATE_RD_LATCH =>
+
         rdata_en <= '1';
+
       when others =>
+
         null;
+
     end case;
-  end process;
+
+  end process p_rd_out;
 
   -- Write FIFO FSM
   p_wr_seq : process (bus_clk, rst_i)
   begin
+
     if (rst_i = '1') then
       wr_fsm_state <= STATE_WR_IDLE;
     elsif rising_edge(bus_clk) then
       wr_fsm_state <= next_wr_fsm_state;
     end if;
-  end process;
 
+  end process p_wr_seq;
+
+  -- Compute next_wr_fsm_state from the current inputs.
   p_wr_next : process (wr_fsm_state, bus_rd, wdata_avail)
   begin
+
     case wr_fsm_state is
+
       when STATE_WR_IDLE =>
+
         if (bus_rd = '1') then
           next_wr_fsm_state <= STATE_WR_POP;
         elsif (wdata_avail = '1') then
@@ -396,58 +461,79 @@ begin
         else
           next_wr_fsm_state <= STATE_WR_IDLE;
         end if;
+
       when STATE_WR_PUSH =>
+
         if (bus_rd = '1') then
           next_wr_fsm_state <= STATE_WR_POP;
         else
           next_wr_fsm_state <= STATE_WR_IDLE;
         end if;
+
       when STATE_WR_POP =>
+
         if (wdata_avail = '1') then
           next_wr_fsm_state <= STATE_WR_PUSH;
         else
           next_wr_fsm_state <= STATE_WR_IDLE;
         end if;
-      when others =>
-        next_wr_fsm_state <= STATE_WR_IDLE;
-    end case;
-  end process;
 
+      when others =>
+
+        next_wr_fsm_state <= STATE_WR_IDLE;
+
+    end case;
+
+  end process p_wr_next;
+
+  -- Compute wda_rst, wpp from the current inputs.
   p_wr_out : process (wr_fsm_state)
   begin
+
     wda_rst   <= '0';
     wpp       <= '0';
     w_fifo_en <= '0';
     w_bus_ack <= '0';
+
     case wr_fsm_state is
+
       when STATE_WR_IDLE =>
+
         null;
+
       when STATE_WR_PUSH =>
+
         wda_rst   <= '1';
         wpp       <= '1';
         w_fifo_en <= '1';
+
       when STATE_WR_POP =>
+
         w_bus_ack <= '1';
         w_fifo_en <= '1';
+
       when others =>
+
         null;
+
     end case;
-  end process;
+
+  end process p_wr_out;
 
   -- 16550 UART Register interface
-  sel_any           <= bus_sel(3) or bus_sel(2) or bus_sel(1) or bus_sel(0);
-  fifo_access       <= (not bus_adr(2)) and bus_sel(3);
-  bus_rd            <= bus_cyc and bus_stb and (not bus_we) and fifo_access and (not reg_dlab_bit);
-  bus_wr            <= bus_cyc and bus_stb and bus_we and fifo_access and (not reg_dlab_bit);
-  bus_ack           <= bus_fifo_ack or bus_reg_ack;
+  sel_any     <= bus_sel(3) or bus_sel(2) or bus_sel(1) or bus_sel(0);
+  fifo_access <= (not bus_adr(2)) and bus_sel(3);
+  bus_rd      <= bus_cyc and bus_stb and (not bus_we) and fifo_access and (not reg_dlab_bit);
+  bus_wr      <= bus_cyc and bus_stb and bus_we and fifo_access and (not reg_dlab_bit);
+  bus_ack     <= bus_fifo_ack or bus_reg_ack;
 
-  reg_mcr           <= X"00";
-  reg_msr           <= X"B0";
-  reg_scr           <= X"00";
+  reg_mcr <= X"00";
+  reg_msr <= X"B0";
+  reg_scr <= X"00";
 
-  rd_fifo_not_full  <= '1' when (rd_bytes_avail /= X"8") else '0';
-  reg_lcr           <= reg_dlab_bit & "0000011";
-  reg_lsr           <= '0' & rd_fifo_not_full & rd_fifo_not_full & "0000" & wr_fifo_not_empty;
+  rd_fifo_not_full <= '1' when (rd_bytes_avail /= X"8") else '0';
+  reg_lcr          <= reg_dlab_bit & "0000011";
+  reg_lsr          <= '0' & rd_fifo_not_full & rd_fifo_not_full & "0000" & wr_fifo_not_empty;
 
   reg_dlab_bit_wren <= bus_cyc and bus_stb and bus_we and bus_sel(0) and (not bus_adr(2));
   reg_ier_wren      <= bus_cyc and bus_stb and bus_we and bus_sel(2) and (not bus_adr(2)) and (not reg_dlab_bit);
@@ -455,11 +541,13 @@ begin
   bus_reg_ack       <= bus_cyc and bus_stb and sel_any and (reg_dlab_bit or (not fifo_access));
   reg_fcr_wren      <= bus_cyc and bus_stb and bus_we and bus_sel(1) and (not bus_adr(2));
 
-  rcvr_fifo_rst     <= reg_fcr_wren and bus_wdata(9);
-  xmit_fifo_rst     <= reg_fcr_wren and bus_wdata(10);
+  rcvr_fifo_rst <= reg_fcr_wren and bus_wdata(9);
+  xmit_fifo_rst <= reg_fcr_wren and bus_wdata(10);
 
+  -- Update reg_dlab_bit, reg_ier on the rising edge of bus_clk.
   p_regs : process (bus_clk)
   begin
+
     if rising_edge(bus_clk) then
       if (bus_rst = '1') then
         reg_dlab_bit <= '0';
@@ -479,12 +567,15 @@ begin
         end if;
       end if;
     end if;
-  end process;
+
+  end process p_regs;
 
   rd_fifo_becoming_empty <= '1' when (r_fifo_en = '1' and rpp = '0' and rd_bytes_avail = X"1") else '0';
 
+  -- Compute iir_gen from the current inputs.
   p_iir : process (thr_int_arm, rd_fifo_not_full, wr_fifo_not_empty)
   begin
+
     if (wr_fifo_not_empty = '1') then
       iir_gen <= "100";
     elsif (thr_int_arm = '1' and rd_fifo_not_full = '1') then
@@ -492,7 +583,8 @@ begin
     else
       iir_gen <= "001";
     end if;
-  end process;
+
+  end process p_iir;
 
   reg_iir       <= iir_gen;
   bus_data_lo   <= data_to_bus & "0000" & reg_ier & "00000" & reg_iir & reg_lcr;

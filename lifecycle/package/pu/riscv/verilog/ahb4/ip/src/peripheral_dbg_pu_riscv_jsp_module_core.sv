@@ -44,8 +44,10 @@
 
 // Module interface
 module peripheral_dbg_pu_riscv_jsp_module_core #(
+  // Width of the JTAG serial port shift register in bits.
   parameter DBG_JSP_DATAREG_LEN = 64
 ) (
+  // Reset the debug interface.
   input rst_i,
 
   // JTAG signals
@@ -91,6 +93,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   localparam STATE_WR_COUNTS = 2'b01;
   localparam STATE_WR_XFER = 2'b00;
 
+  // State encodings for the transfer sequencer.
   localparam STATE_RD_IDLE = 2'b11;
   localparam STATE_RD_COUNTS = 2'b10;
   localparam STATE_RD_RDACK = 2'b01;
@@ -109,26 +112,26 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   logic [7:0] data_out_shift_reg;  // parallel-load output shift register
 
   // Control signals for the various counters / registers / state machines
-  logic       rd_bit_ct_en;  // enable bit counter
-  logic       rd_bit_ct_rst;  // reset (zero) bit count register
-  logic       wr_bit_ct_en;  // enable bit counter
-  logic       wr_bit_ct_rst;  // reset (zero) bit count register   
-  logic       in_word_ct_sel;  // Selects data for byte counter.  0 = data_register_i, 1 = decremented byte count
-  logic       out_word_ct_sel;  // Selects data for byte counter.  0 = data_register_i, 1 = decremented byte count
-  logic       in_word_ct_en;  // Enable input byte counter register
-  logic       out_word_ct_en;  // Enable output byte count register
-  logic       user_word_ct_en;  // Enable user byte count registere
-  logic       user_word_ct_sel;  // selects data for user byte counter.  0 = user data, 1 = decremented byte count
-  logic       out_reg_ld_en;  // Enable parallel load of data_out_shift_reg
-  logic       out_reg_shift_en;  // Enable shift of data_out_shift_reg
-  logic       out_reg_data_sel;  // 0 = TILELINK data, 1 = byte count data (also from TILELINK)
+  logic rd_bit_ct_en;  // enable bit counter
+  logic rd_bit_ct_rst;  // reset (zero) bit count register
+  logic wr_bit_ct_en;  // enable bit counter
+  logic wr_bit_ct_rst;  // reset (zero) bit count register
+  logic in_word_ct_sel;  // Selects data for byte counter.  0 = data_register_i, 1 = decremented byte count
+  logic out_word_ct_sel;  // Selects data for byte counter.  0 = data_register_i, 1 = decremented byte count
+  logic in_word_ct_en;  // Enable input byte counter register
+  logic out_word_ct_en;  // Enable output byte count register
+  logic user_word_ct_en;  // Enable user byte count registere
+  logic user_word_ct_sel;  // selects data for user byte counter.  0 = user data, 1 = decremented byte count
+  logic out_reg_ld_en;  // Enable parallel load of data_out_shift_reg
+  logic out_reg_shift_en;  // Enable shift of data_out_shift_reg
+  logic out_reg_data_sel;  // 0 = TILELINK data, 1 = byte count data (also from TILELINK)
 
   // Status signals
-  logic       in_word_count_zero;  // true when input byte counter is zero
-  logic       out_word_count_zero;  // true when output byte counter is zero
-  logic       user_word_count_zero;  // true when user byte counter is zero
-  logic       rd_bit_count_max;  // true when bit counter is equal to current word size
-  logic       wr_bit_count_max;  // true when bit counter is equal to current word size
+  logic in_word_count_zero;  // true when input byte counter is zero
+  logic out_word_count_zero;  // true when output byte counter is zero
+  logic user_word_count_zero;  // true when user byte counter is zero
+  logic rd_bit_count_max;  // true when bit counter is equal to current word size
+  logic wr_bit_count_max;  // true when bit counter is equal to current word size
 
   // Intermediate signals
   logic [3:0] data_to_in_word_counter;  // output of the mux in front of the input byte counter reg
@@ -141,8 +144,11 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   logic [7:0] out_reg_data;  // parallel input to the output shift register
 
   // Statemachine
-  logic [1:0] wr_module_state, wr_module_next_state;
-  logic [1:0] rd_module_state, rd_module_next_state;
+  // Current state and decoded transition.
+  logic [1:0] wr_module_state;
+  logic [1:0] wr_module_next_state;
+  logic [1:0] rd_module_state;
+  logic [1:0] rd_module_next_state;
 
   //////////////////////////////////////////////////////////////////////////////
   // Body
@@ -150,12 +156,12 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
 
   // Combinatorial assignments
   assign count_data_from_tl = {biu_bytes_available, biu_space_available};
-  assign count_data_in       = {tdi_i, data_register_i[DBG_JSP_DATAREG_LEN-1-:3]};  // Second nibble of user data
+  assign count_data_in      = {tdi_i, data_register_i[DBG_JSP_DATAREG_LEN-1-:3]};  // Second nibble of user data
   assign data_to_tl         = {tdi_i, data_register_i[DBG_JSP_DATAREG_LEN-1-:7]};
-  assign top_inhibit_o       = 1'b0;
+  assign top_inhibit_o      = 1'b0;
 
   // Input bit counter
-  always @(posedge tck_i, posedge rst_i) begin
+  always @(posedge tck_i, posedge rst_i) begin : p_write_bit_count
     if (rst_i) begin
       write_bit_count <= 'h0;
     end else if (wr_bit_ct_rst) begin
@@ -168,7 +174,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   assign wr_bit_count_max = write_bit_count == 4'h7;
 
   // Output bit counter
-  always @(posedge tck_i, posedge rst_i) begin
+  always @(posedge tck_i, posedge rst_i) begin : p_read_bit_count
     if (rst_i) begin
       read_bit_count <= 'h0;
     end else if (rd_bit_ct_rst) begin
@@ -178,12 +184,13 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
     end
   end
 
-  assign rd_bit_count_max        = read_bit_count == 4'h7;
+  assign rd_bit_count_max = read_bit_count == 4'h7;
 
   // Input word counter
   assign data_to_in_word_counter = in_word_ct_sel ? input_word_count - 'h1 : biu_space_available;
 
-  always @(posedge tck_i, posedge rst_i) begin
+  // Update input_word_count on the rising edge of tck_i.
+  always @(posedge tck_i, posedge rst_i) begin : p_input_word_count
     if (rst_i) begin
       input_word_count <= 'h0;
     end else if (in_word_ct_en) begin
@@ -191,12 +198,13 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
     end
   end
 
-  assign in_word_count_zero       = (input_word_count == 4'h0);
+  assign in_word_count_zero = (input_word_count == 4'h0);
 
   // Output word counter
   assign data_to_out_word_counter = out_word_ct_sel ? output_word_count - 'h1 : biu_bytes_available;
 
-  always @(posedge tck_i, posedge rst_i) begin
+  // Update output_word_count on the rising edge of tck_i.
+  always @(posedge tck_i, posedge rst_i) begin : p_output_word_count
     if (rst_i) begin
       output_word_count <= 'h0;
     end else if (out_word_ct_en) begin
@@ -204,12 +212,13 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
     end
   end
 
-  assign out_word_count_zero       = ~|output_word_count;
+  assign out_word_count_zero = ~|output_word_count;
 
   // User word counter
   assign data_to_user_word_counter = user_word_ct_sel ? user_word_count - 'h1 : count_data_in;
 
-  always @(posedge tck_i, posedge rst_i) begin
+  // Update user_word_count on the rising edge of tck_i.
+  always @(posedge tck_i, posedge rst_i) begin : p_user_word_count
     if (rst_i) begin
       user_word_count <= 'h0;
     end else if (user_word_ct_en) begin
@@ -220,9 +229,10 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   assign user_word_count_zero = ~|user_word_count;
 
   // Output register and TDO output MUX
-  assign out_reg_data         = (out_reg_data_sel) ? count_data_from_tl : data_from_tl;
+  assign out_reg_data = (out_reg_data_sel) ? count_data_from_tl : data_from_tl;
 
-  always @(posedge tck_i or posedge rst_i) begin
+  // Update data_out_shift_reg on the rising edge of tck_i.
+  always @(posedge tck_i or posedge rst_i) begin : p_data_out_shift_reg
     if (rst_i) begin
       data_out_shift_reg <= 'h0;
     end else if (out_reg_ld_en) begin
@@ -232,15 +242,15 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
     end
   end
 
-  assign module_tdo_o  = data_out_shift_reg[0];
+  assign module_tdo_o = data_out_shift_reg[0];
 
   // Bus Interface Unit (to JTAG / WB UART)
   // It is assumed that the TILELINK has internal registers, and will
-  // latch write data (and ack read data) on rising clock edge 
+  // latch write data (and ack read data) on rising clock edge
   // when strobe is asserted
-  assign biu_clk       = tck_i;
-  assign biu_rst       = rst_i;
-  assign biu_di        = data_to_tl;
+  assign biu_clk      = tck_i;
+  assign biu_rst      = rst_i;
+  assign biu_di       = data_to_tl;
   assign data_from_tl = biu_do;
 
   //   peripheral_dbg_jsp_tl jsp_tl_i (
@@ -274,7 +284,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   // Input Control FSM
 
   // sequential part of the FSM
-  always @(posedge tck_i, posedge rst_i) begin
+  always @(posedge tck_i, posedge rst_i) begin : p_wr_module_state
     if (rst_i) begin
       wr_module_state <= STATE_WR_IDLE;
     end else begin
@@ -283,7 +293,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   end
 
   // Determination of next state; purely combinatorial
-  always @(*) begin
+  always @(*) begin : p_wr_module_next_state
     case (wr_module_state)
       STATE_WR_IDLE: begin
         if (module_select_i && capture_dr_i) begin
@@ -324,7 +334,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   end
 
   // Outputs of state machine, pure combinatorial
-  always @(*) begin
+  always @(*) begin : p_wr_bit_ct_en
     // Default everything to 0, keeps the case statement simple
     wr_bit_ct_en     = 1'b0;  // enable bit counter
     wr_bit_ct_rst    = 1'b0;  // reset (zero) bit count register
@@ -388,7 +398,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   // input and output are going to be offset anyway, why bother...
 
   // sequential part of the FSM
-  always @(posedge tck_i, posedge rst_i) begin
+  always @(posedge tck_i, posedge rst_i) begin : p_rd_module_state
     if (rst_i) begin
       rd_module_state <= STATE_RD_IDLE;
     end else begin
@@ -397,7 +407,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   end
 
   // Determination of next state; purely combinatorial
-  always @(*) begin
+  always @(*) begin : p_rd_module_next_state
     case (rd_module_state)
       STATE_RD_IDLE: begin
         if (module_select_i && capture_dr_i) begin
@@ -438,7 +448,7 @@ module peripheral_dbg_pu_riscv_jsp_module_core #(
   end
 
   // Outputs of state machine, pure combinatorial
-  always @(*) begin
+  always @(*) begin : p_rd_bit_ct_en
     // Default everything to 0, keeps the case statement simple
     rd_bit_ct_en     = 1'b0;  // enable bit counter
     rd_bit_ct_rst    = 1'b0;  // reset (zero) bit count register

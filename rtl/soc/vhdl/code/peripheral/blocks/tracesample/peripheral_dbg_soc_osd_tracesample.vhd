@@ -39,27 +39,34 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Buffer trace samples and track overflow.
 
 entity peripheral_dbg_soc_osd_tracesample is
   generic (
+    -- Number of bits in each stored or transferred word.
     WIDTH : integer := 32
   );
   port (
-    clk          : in  std_logic;
-    rst          : in  std_logic;
-    sample_data  : in  std_logic_vector(WIDTH-1 downto 0);
-    sample_valid : in  std_logic;
-    fifo_data    : out std_logic_vector(WIDTH-1 downto 0);
-    fifo_overflow: out std_logic;
-    fifo_valid   : out std_logic;
-    fifo_ready   : in  std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk           : in    std_logic;
+    rst           : in    std_logic;
+    sample_data   : in    std_logic_vector(WIDTH - 1 downto 0);
+    sample_valid  : in    std_logic;
+    fifo_data     : out   std_logic_vector(WIDTH - 1 downto 0);
+    fifo_overflow : out   std_logic;
+    fifo_valid    : out   std_logic;
+    fifo_ready    : in    std_logic
   );
 end entity peripheral_dbg_soc_osd_tracesample;
 
+-- Implement the soc OSD tracesample datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_tracesample is
 
+  -- Count trace samples dropped while the output is blocked.
   signal ov_counter  : unsigned(15 downto 0);
   signal ov_active   : std_logic;
   signal ov_saturate : std_logic;
@@ -69,8 +76,10 @@ begin
   ov_active   <= '1' when (ov_counter > 0) else '0';
   ov_saturate <= '1' when (ov_counter = X"FFFF") else '0';
 
+  -- Update ov_counter on the rising edge of clk.
   p_ov : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         ov_counter <= (others => '0');
@@ -92,10 +101,13 @@ begin
         end if;
       end if;
     end if;
-  end process;
 
+  end process p_ov;
+
+  -- Compute fifo_data, fifo_overflow from the current inputs.
   p_out : process (ov_active, ov_counter, sample_data, sample_valid)
   begin
+
     if (ov_active = '1') then
       fifo_data              <= (others => '0');
       fifo_data(15 downto 0) <= std_logic_vector(ov_counter);
@@ -106,6 +118,7 @@ begin
       fifo_overflow <= '0';
       fifo_valid    <= sample_valid;
     end if;
-  end process;
+
+  end process p_out;
 
 end architecture rtl;

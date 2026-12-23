@@ -38,18 +38,23 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug packets through the ring.
 module peripheral_dbg_soc_ring_router_demux (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit in_ring,
-  output dii_flit out_local,
-  output dii_flit out_ring,
+  // Interface connections for in_ring through out_ring.
+  input  dii_flit_t in_ring,
+  output dii_flit_t out_local,
+  output dii_flit_t out_ring,
 
+  // Interface connections for in_ring_ready through out_ring_ready.
   output in_ring_ready,
   input  out_local_ready,
   input  out_ring_ready
@@ -60,16 +65,20 @@ module peripheral_dbg_soc_ring_router_demux (
   assign out_ring.data  = in_ring.data;
   assign out_ring.last  = in_ring.last;
 
-  reg   worm;
-  reg   worm_local;
+  // Working values for worm through worm_local.
+  reg worm;
+  reg worm_local;
 
+  // Distinguish local addresses from forwarded traffic.
   logic is_local;
 
+  // Working values for switch_local.
   logic switch_local;
 
   assign is_local = (in_ring.data[15:0] == id);
 
-  always_ff @(posedge clk) begin
+  // Update worm, worm_local on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_worm
     if (rst) begin
       worm       <= 0;
       worm_local <= 1'bx;
@@ -86,10 +95,10 @@ module peripheral_dbg_soc_ring_router_demux (
       end
     end
   end
-  assign switch_local    = worm ? worm_local : is_local;
+  assign switch_local = worm ? worm_local : is_local;
 
   assign out_ring.valid  = !switch_local & in_ring.valid;
   assign out_local.valid = switch_local & in_ring.valid;
 
-  assign in_ring_ready   = switch_local ? out_local_ready : out_ring_ready;
+  assign in_ring_ready = switch_local ? out_local_ready : out_ring_ready;
 endmodule

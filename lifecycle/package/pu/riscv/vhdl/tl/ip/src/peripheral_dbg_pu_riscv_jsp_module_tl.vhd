@@ -40,122 +40,133 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Decode JTAG serial port transfers.
 
 entity peripheral_dbg_pu_riscv_jsp_module_tl is
   generic (
+    -- Width of the JTAG serial port shift register in bits.
     DBG_JSP_DATAREG_LEN : integer := 64
   );
   port (
-    rst_i           : in  std_logic;
+    -- Reset the debug interface.
+    rst_i : in    std_logic;
 
     -- JTAG signals
-    tck_i           : in  std_logic;
-    tdi_i           : in  std_logic;
-    module_tdo_o    : out std_logic;
+    tck_i        : in    std_logic;
+    tdi_i        : in    std_logic;
+    module_tdo_o : out   std_logic;
 
     -- TAP states
-    capture_dr_i    : in  std_logic;
-    shift_dr_i      : in  std_logic;
-    update_dr_i     : in  std_logic;
+    capture_dr_i : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
 
-    data_register_i : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-    module_select_i : in  std_logic;
-    top_inhibit_o   : out std_logic;
+    -- Shared scan data and control for the selected debug chain.
+    data_register_i : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+    module_select_i : in    std_logic;
+    top_inhibit_o   : out   std_logic;
 
     -- TileLink Bus Interface JSP slave
-    tl_clk_i         : in  std_logic;
-    tl_rst_i         : in  std_logic;
-    tl_a_opcode_i    : in  std_logic_vector(2 downto 0);
-    tl_a_param_i     : in  std_logic_vector(2 downto 0);
-    tl_a_size_i      : in  std_logic_vector(1 downto 0);
-    tl_a_source_i    : in  std_logic_vector(3 downto 0);
-    tl_a_address_i   : in  std_logic_vector(2 downto 0);
-    tl_a_mask_i      : in  std_logic_vector(0 downto 0);
-    tl_a_data_i      : in  std_logic_vector(7 downto 0);
-    tl_a_corrupt_i   : in  std_logic;
-    tl_a_valid_i     : in  std_logic;
-    tl_a_ready_o     : out std_logic;
-    tl_d_opcode_o    : out std_logic_vector(2 downto 0);
-    tl_d_param_o     : out std_logic_vector(1 downto 0);
-    tl_d_size_o      : out std_logic_vector(1 downto 0);
-    tl_d_source_o    : out std_logic_vector(3 downto 0);
-    tl_d_sink_o      : out std_logic;
-    tl_d_denied_o    : out std_logic;
-    tl_d_data_o      : out std_logic_vector(7 downto 0);
-    tl_d_corrupt_o   : out std_logic;
-    tl_d_valid_o     : out std_logic;
-    tl_d_ready_i     : in  std_logic;
-    int_o            : out std_logic
+    tl_clk_i       : in    std_logic;
+    tl_rst_i       : in    std_logic;
+    tl_a_opcode_i  : in    std_logic_vector(2 downto 0);
+    tl_a_param_i   : in    std_logic_vector(2 downto 0);
+    tl_a_size_i    : in    std_logic_vector(1 downto 0);
+    tl_a_source_i  : in    std_logic_vector(3 downto 0);
+    tl_a_address_i : in    std_logic_vector(2 downto 0);
+    tl_a_mask_i    : in    std_logic_vector(0 downto 0);
+    tl_a_data_i    : in    std_logic_vector(7 downto 0);
+    tl_a_corrupt_i : in    std_logic;
+    tl_a_valid_i   : in    std_logic;
+    tl_a_ready_o   : out   std_logic;
+    tl_d_opcode_o  : out   std_logic_vector(2 downto 0);
+    tl_d_param_o   : out   std_logic_vector(1 downto 0);
+    tl_d_size_o    : out   std_logic_vector(1 downto 0);
+    tl_d_source_o  : out   std_logic_vector(3 downto 0);
+    tl_d_sink_o    : out   std_logic;
+    tl_d_denied_o  : out   std_logic;
+    tl_d_data_o    : out   std_logic_vector(7 downto 0);
+    tl_d_corrupt_o : out   std_logic;
+    tl_d_valid_o   : out   std_logic;
+    tl_d_ready_i   : in    std_logic;
+    int_o          : out   std_logic
   );
 end entity peripheral_dbg_pu_riscv_jsp_module_tl;
+
+-- Implement the riscv JSP module TL datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_jsp_module_tl is
 
   component peripheral_dbg_pu_riscv_jsp_module_core is
     generic (
+      -- Width of the JTAG serial port shift register in bits.
       DBG_JSP_DATAREG_LEN : integer := 64
     );
     port (
-      rst_i               : in  std_logic;
-      tck_i               : in  std_logic;
-      tdi_i               : in  std_logic;
-      module_tdo_o        : out std_logic;
-      capture_dr_i        : in  std_logic;
-      shift_dr_i          : in  std_logic;
-      update_dr_i         : in  std_logic;
-      data_register_i     : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-      module_select_i     : in  std_logic;
-      top_inhibit_o       : out std_logic;
-      biu_clk             : out std_logic;
-      biu_rst             : out std_logic;
-      biu_di              : out std_logic_vector(7 downto 0);
-      biu_do              : in  std_logic_vector(7 downto 0);
-      biu_space_available : in  std_logic_vector(3 downto 0);
-      biu_bytes_available : in  std_logic_vector(3 downto 0);
-      biu_rd_strobe       : out std_logic;
-      biu_wr_strobe       : out std_logic
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      rst_i               : in    std_logic;
+      tck_i               : in    std_logic;
+      tdi_i               : in    std_logic;
+      module_tdo_o        : out   std_logic;
+      capture_dr_i        : in    std_logic;
+      shift_dr_i          : in    std_logic;
+      update_dr_i         : in    std_logic;
+      data_register_i     : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+      module_select_i     : in    std_logic;
+      top_inhibit_o       : out   std_logic;
+      biu_clk             : out   std_logic;
+      biu_rst             : out   std_logic;
+      biu_di              : out   std_logic_vector(7 downto 0);
+      biu_do              : in    std_logic_vector(7 downto 0);
+      biu_space_available : in    std_logic_vector(3 downto 0);
+      biu_bytes_available : in    std_logic_vector(3 downto 0);
+      biu_rd_strobe       : out   std_logic;
+      biu_wr_strobe       : out   std_logic
     );
   end component;
 
   component peripheral_dbg_pu_riscv_jsp_tl_biu is
     port (
-      tck_i             : in  std_logic;
-      rst_i             : in  std_logic;
-      data_i            : in  std_logic_vector(7 downto 0);
-      data_o            : out std_logic_vector(7 downto 0);
-      bytes_available_o : out std_logic_vector(3 downto 0);
-      bytes_free_o      : out std_logic_vector(3 downto 0);
-      rd_strobe_i       : in  std_logic;
-      wr_strobe_i       : in  std_logic;
-      tl_clk_i         : in  std_logic;
-      tl_rst_i         : in  std_logic;
-      tl_a_opcode_i    : in  std_logic_vector(2 downto 0);
-      tl_a_param_i     : in  std_logic_vector(2 downto 0);
-      tl_a_size_i      : in  std_logic_vector(1 downto 0);
-      tl_a_source_i    : in  std_logic_vector(3 downto 0);
-      tl_a_address_i   : in  std_logic_vector(2 downto 0);
-      tl_a_mask_i      : in  std_logic_vector(0 downto 0);
-      tl_a_data_i      : in  std_logic_vector(7 downto 0);
-      tl_a_corrupt_i   : in  std_logic;
-      tl_a_valid_i     : in  std_logic;
-      tl_a_ready_o     : out std_logic;
-      tl_d_opcode_o    : out std_logic_vector(2 downto 0);
-      tl_d_param_o     : out std_logic_vector(1 downto 0);
-      tl_d_size_o      : out std_logic_vector(1 downto 0);
-      tl_d_source_o    : out std_logic_vector(3 downto 0);
-      tl_d_sink_o      : out std_logic;
-      tl_d_denied_o    : out std_logic;
-      tl_d_data_o      : out std_logic_vector(7 downto 0);
-      tl_d_corrupt_o   : out std_logic;
-      tl_d_valid_o     : out std_logic;
-      tl_d_ready_i     : in  std_logic;
-      int_o            : out std_logic
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      tck_i             : in    std_logic;
+      rst_i             : in    std_logic;
+      data_i            : in    std_logic_vector(7 downto 0);
+      data_o            : out   std_logic_vector(7 downto 0);
+      bytes_available_o : out   std_logic_vector(3 downto 0);
+      bytes_free_o      : out   std_logic_vector(3 downto 0);
+      rd_strobe_i       : in    std_logic;
+      wr_strobe_i       : in    std_logic;
+      tl_clk_i          : in    std_logic;
+      tl_rst_i          : in    std_logic;
+      tl_a_opcode_i     : in    std_logic_vector(2 downto 0);
+      tl_a_param_i      : in    std_logic_vector(2 downto 0);
+      tl_a_size_i       : in    std_logic_vector(1 downto 0);
+      tl_a_source_i     : in    std_logic_vector(3 downto 0);
+      tl_a_address_i    : in    std_logic_vector(2 downto 0);
+      tl_a_mask_i       : in    std_logic_vector(0 downto 0);
+      tl_a_data_i       : in    std_logic_vector(7 downto 0);
+      tl_a_corrupt_i    : in    std_logic;
+      tl_a_valid_i      : in    std_logic;
+      tl_a_ready_o      : out   std_logic;
+      tl_d_opcode_o     : out   std_logic_vector(2 downto 0);
+      tl_d_param_o      : out   std_logic_vector(1 downto 0);
+      tl_d_size_o       : out   std_logic_vector(1 downto 0);
+      tl_d_source_o     : out   std_logic_vector(3 downto 0);
+      tl_d_sink_o       : out   std_logic;
+      tl_d_denied_o     : out   std_logic;
+      tl_d_data_o       : out   std_logic_vector(7 downto 0);
+      tl_d_corrupt_o    : out   std_logic;
+      tl_d_valid_o      : out   std_logic;
+      tl_d_ready_i      : in    std_logic;
+      int_o             : out   std_logic
     );
   end component;
 
+  -- A high push control writes a byte. A low level removes the oldest byte when enabled.
   signal biu_clk             : std_logic;
   signal biu_rst             : std_logic;
   signal biu_di              : std_logic_vector(7 downto 0);
@@ -167,7 +178,8 @@ architecture rtl of peripheral_dbg_pu_riscv_jsp_module_tl is
 
 begin
 
-  jsp_core_inst : peripheral_dbg_pu_riscv_jsp_module_core
+  -- Connect the JSP core interface.
+  u_jsp_core : peripheral_dbg_pu_riscv_jsp_module_core
     generic map (
       DBG_JSP_DATAREG_LEN => DBG_JSP_DATAREG_LEN
     )
@@ -192,7 +204,8 @@ begin
       biu_wr_strobe       => biu_wr_strobe
     );
 
-  jsp_tl_biu_inst : peripheral_dbg_pu_riscv_jsp_tl_biu
+  -- Connect the JSP TL BIU interface.
+  u_jsp_tl_biu : peripheral_dbg_pu_riscv_jsp_tl_biu
     port map (
       tck_i             => biu_clk,
       rst_i             => biu_rst,
@@ -202,29 +215,29 @@ begin
       bytes_free_o      => biu_space_available,
       rd_strobe_i       => biu_rd_strobe,
       wr_strobe_i       => biu_wr_strobe,
-      tl_clk_i         => tl_clk_i,
-      tl_rst_i         => tl_rst_i,
-      tl_a_opcode_i    => tl_a_opcode_i,
-      tl_a_param_i     => tl_a_param_i,
-      tl_a_size_i      => tl_a_size_i,
-      tl_a_source_i    => tl_a_source_i,
-      tl_a_address_i   => tl_a_address_i,
-      tl_a_mask_i      => tl_a_mask_i,
-      tl_a_data_i      => tl_a_data_i,
-      tl_a_corrupt_i   => tl_a_corrupt_i,
-      tl_a_valid_i     => tl_a_valid_i,
-      tl_a_ready_o     => tl_a_ready_o,
-      tl_d_opcode_o    => tl_d_opcode_o,
-      tl_d_param_o     => tl_d_param_o,
-      tl_d_size_o      => tl_d_size_o,
-      tl_d_source_o    => tl_d_source_o,
-      tl_d_sink_o      => tl_d_sink_o,
-      tl_d_denied_o    => tl_d_denied_o,
-      tl_d_data_o      => tl_d_data_o,
-      tl_d_corrupt_o   => tl_d_corrupt_o,
-      tl_d_valid_o     => tl_d_valid_o,
-      tl_d_ready_i     => tl_d_ready_i,
-      int_o            => int_o
+      tl_clk_i          => tl_clk_i,
+      tl_rst_i          => tl_rst_i,
+      tl_a_opcode_i     => tl_a_opcode_i,
+      tl_a_param_i      => tl_a_param_i,
+      tl_a_size_i       => tl_a_size_i,
+      tl_a_source_i     => tl_a_source_i,
+      tl_a_address_i    => tl_a_address_i,
+      tl_a_mask_i       => tl_a_mask_i,
+      tl_a_data_i       => tl_a_data_i,
+      tl_a_corrupt_i    => tl_a_corrupt_i,
+      tl_a_valid_i      => tl_a_valid_i,
+      tl_a_ready_o      => tl_a_ready_o,
+      tl_d_opcode_o     => tl_d_opcode_o,
+      tl_d_param_o      => tl_d_param_o,
+      tl_d_size_o       => tl_d_size_o,
+      tl_d_source_o     => tl_d_source_o,
+      tl_d_sink_o       => tl_d_sink_o,
+      tl_d_denied_o     => tl_d_denied_o,
+      tl_d_data_o       => tl_d_data_o,
+      tl_d_corrupt_o    => tl_d_corrupt_o,
+      tl_d_valid_o      => tl_d_valid_o,
+      tl_d_ready_i      => tl_d_ready_i,
+      int_o             => int_o
     );
 
 end architecture rtl;

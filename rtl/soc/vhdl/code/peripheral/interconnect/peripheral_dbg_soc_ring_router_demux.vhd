@@ -39,26 +39,35 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Route debug packets through the ring.
 
 entity peripheral_dbg_soc_ring_router_demux is
   port (
-    clk             : in  std_logic;
-    rst             : in  std_logic;
-    id              : in  std_logic_vector(15 downto 0);
-    in_ring         : in  dii_flit;
-    in_ring_ready   : out std_logic;
-    out_local       : out dii_flit;
-    out_local_ready : in  std_logic;
-    out_ring        : out dii_flit;
-    out_ring_ready  : in  std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk             : in    std_logic;
+    rst             : in    std_logic;
+    id              : in    std_logic_vector(15 downto 0);
+    in_ring         : in    dii_flit_t;
+    in_ring_ready   : out   std_logic;
+    out_local       : out   dii_flit_t;
+    out_local_ready : in    std_logic;
+    out_ring        : out   dii_flit_t;
+    out_ring_ready  : in    std_logic
   );
 end entity peripheral_dbg_soc_ring_router_demux;
 
+-- Implement the soc ring router demux datapath and control.
+
 architecture rtl of peripheral_dbg_soc_ring_router_demux is
 
+  -- Data representation for state.
+
   type state_t is (STATE_IDLE, STATE_LOCAL, STATE_RING);
+
+  -- Track progress through the transfer sequence.
   signal state        : state_t;
   signal is_local     : std_logic;
   signal switch_local : std_logic;
@@ -71,11 +80,14 @@ begin
   switch_local <= '1' when ((state = STATE_IDLE and in_ring.valid = '1' and is_local = '1') or state = STATE_LOCAL) else '0';
   switch_ring  <= '1' when ((state = STATE_IDLE and in_ring.valid = '1' and is_local = '0') or state = STATE_RING) else '0';
 
+  -- Compute out_local, out_ring from the current inputs.
   p_comb : process (switch_local, switch_ring, in_ring, out_local_ready, out_ring_ready)
   begin
+
     out_local <= DII_FLIT_ZERO;
     out_ring  <= DII_FLIT_ZERO;
     rdy_int   <= '0';
+
     if (switch_local = '1') then
       out_local <= in_ring;
       rdy_int   <= out_local_ready;
@@ -83,18 +95,24 @@ begin
       out_ring <= in_ring;
       rdy_int  <= out_ring_ready;
     end if;
-  end process;
+
+  end process p_comb;
 
   in_ring_ready <= rdy_int;
 
+  -- Update state on the rising edge of clk.
   p_seq : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         state <= STATE_IDLE;
       else
+
         case state is
+
           when STATE_IDLE =>
+
             if (in_ring.valid = '1' and rdy_int = '1' and in_ring.last = '0') then
               if (is_local = '1') then
                 state <= STATE_LOCAL;
@@ -102,13 +120,18 @@ begin
                 state <= STATE_RING;
               end if;
             end if;
+
           when STATE_LOCAL | STATE_RING =>
+
             if (in_ring.valid = '1' and rdy_int = '1' and in_ring.last = '1') then
               state <= STATE_IDLE;
             end if;
+
         end case;
+
       end if;
     end if;
-  end process;
+
+  end process p_seq;
 
 end architecture rtl;

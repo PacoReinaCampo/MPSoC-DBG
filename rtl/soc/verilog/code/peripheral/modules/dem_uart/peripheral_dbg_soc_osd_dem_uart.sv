@@ -38,53 +38,73 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exchange debug packets with the UART.
 module peripheral_dbg_soc_osd_dem_uart (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
 
+  // Debug interconnect flits and backpressure.
   output debug_in_ready,
   input  debug_out_ready,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
+  // Suppress delivery of a discarded packet.
   output drop,
 
+  // Flow control and payload for the transfer handshake.
   input      [7:0] out_char,
   input            out_valid,
   output reg       out_ready,
 
+  // Flow control and payload for the transfer handshake.
   output reg [7:0] in_char,
   output reg       in_valid,
   input            in_ready
 );
 
+  // Packet header encodings.
   localparam TYPE_EVENT = 2'b10;
   localparam TYPE_SUB_EVENT_LAST = 4'b0000;
 
-  logic stall;
-
-  dii_flit c_uart_out, c_uart_in;
-  logic c_uart_out_ready, c_uart_in_ready;
-
-  reg [15:0] event_dest;
-  reg [ 7:0] out_char_buf;
-
-  enum {
+  // Data representation for transfer state.
+  typedef enum {
     STATE_IDLE,
     STATE_HDR_DEST,
     STATE_HDR_SRC,
     STATE_HDR_FLAGS,
     STATE_XFER
-  }
-    state_tx, state_rx;
+  } transfer_state_t;
+
+  // Suspend event delivery while the interface is stalled.
+  logic stall;
+
+  // Route packets between the UART and the debug network.
+  dii_flit_t c_uart_out;
+  dii_flit_t c_uart_in;
+  // UART flow control in each direction.
+  logic      c_uart_out_ready;
+  logic      c_uart_in_ready;
+
+  // Destination identifier for generated event packets.
+  reg [15:0] event_dest;
+  reg [ 7:0] out_char_buf;
+
+  // Current state and decoded transition.
+  transfer_state_t state_tx;
+  transfer_state_t state_rx;
 
   assign drop = stall;
 
+  // Connect the regaccess interface.
   peripheral_dbg_soc_osd_regaccess_layer #(
     .MOD_VENDOR            (16'h1),
     .MOD_TYPE              (16'h2),
@@ -118,7 +138,8 @@ module peripheral_dbg_soc_osd_dem_uart (
     .reg_rdata       (16'h0)
   );
 
-  always @(posedge clk) begin
+  // Update state_tx, state_rx on the rising edge of clk.
+  always @(posedge clk) begin : p_state_tx
     if (rst) begin
       state_tx <= STATE_IDLE;
       state_rx <= STATE_IDLE;
@@ -177,7 +198,8 @@ module peripheral_dbg_soc_osd_dem_uart (
     end
   end
 
-  always_comb begin
+  // Compute c_uart_out, out_ready from the current inputs.
+  always_comb begin : p_c_uart_out
     c_uart_out.valid = 0;
     c_uart_out.last  = 0;
     c_uart_out.data  = 16'h0;

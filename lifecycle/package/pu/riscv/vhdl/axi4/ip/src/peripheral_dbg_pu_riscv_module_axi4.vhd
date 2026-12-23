@@ -40,171 +40,182 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Decode serial commands and control debug transfers.
 
 entity peripheral_dbg_pu_riscv_module_axi4 is
   generic (
+    -- Address width and transfer field sizes in bits.
     ADDR_WIDTH      : integer := 32;
     DATA_WIDTH      : integer := 32;
     DBG_DATAREG_LEN : integer := 64
   );
   port (
     -- JTAG signals
-    tck_i           : in  std_logic;
-    module_tdo_o    : out std_logic;
-    tdi_i           : in  std_logic;
+    tck_i        : in    std_logic;
+    module_tdo_o : out   std_logic;
+    tdi_i        : in    std_logic;
 
     -- TAP states
-    tlr_i           : in  std_logic;
-    capture_dr_i    : in  std_logic;
-    shift_dr_i      : in  std_logic;
-    update_dr_i     : in  std_logic;
+    tlr_i        : in    std_logic;
+    capture_dr_i : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
 
-    data_register_i : in  std_logic_vector(DBG_DATAREG_LEN-1 downto 0);
-    module_select_i : in  std_logic;
-    top_inhibit_o   : out std_logic;
+    -- Shared scan data and control for the selected debug chain.
+    data_register_i : in    std_logic_vector(DBG_DATAREG_LEN - 1 downto 0);
+    module_select_i : in    std_logic;
+    top_inhibit_o   : out   std_logic;
 
     -- AMBA4 AXI4 Bus Interface master
-    ACLK             : in  std_logic;
-    ARESETn          : in  std_logic;
-    AWID             : out std_logic_vector(3 downto 0);
-    AWADDR           : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    AWLEN            : out std_logic_vector(7 downto 0);
-    AWSIZE           : out std_logic_vector(2 downto 0);
-    AWBURST          : out std_logic_vector(1 downto 0);
-    AWLOCK           : out std_logic;
-    AWCACHE          : out std_logic_vector(3 downto 0);
-    AWPROT           : out std_logic_vector(2 downto 0);
-    AWQOS            : out std_logic_vector(3 downto 0);
-    AWVALID          : out std_logic;
-    AWREADY          : in  std_logic;
-    WDATA            : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    WSTRB            : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-    WLAST            : out std_logic;
-    WVALID           : out std_logic;
-    WREADY           : in  std_logic;
-    BID              : in  std_logic_vector(3 downto 0);
-    BRESP            : in  std_logic_vector(1 downto 0);
-    BVALID           : in  std_logic;
-    BREADY           : out std_logic;
-    ARID             : out std_logic_vector(3 downto 0);
-    ARADDR           : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    ARLEN            : out std_logic_vector(7 downto 0);
-    ARSIZE           : out std_logic_vector(2 downto 0);
-    ARBURST          : out std_logic_vector(1 downto 0);
-    ARLOCK           : out std_logic;
-    ARCACHE          : out std_logic_vector(3 downto 0);
-    ARPROT           : out std_logic_vector(2 downto 0);
-    ARQOS            : out std_logic_vector(3 downto 0);
-    ARVALID          : out std_logic;
-    ARREADY          : in  std_logic;
-    RID              : in  std_logic_vector(3 downto 0);
-    RDATA            : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-    RRESP            : in  std_logic_vector(1 downto 0);
-    RLAST            : in  std_logic;
-    RVALID           : in  std_logic;
-    RREADY           : out std_logic
+    aclk     : in    std_logic;
+    areset_n : in    std_logic;
+    awid     : out   std_logic_vector(3 downto 0);
+    awaddr   : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    awlen    : out   std_logic_vector(7 downto 0);
+    awsize   : out   std_logic_vector(2 downto 0);
+    awburst  : out   std_logic_vector(1 downto 0);
+    awlock   : out   std_logic;
+    awcache  : out   std_logic_vector(3 downto 0);
+    awprot   : out   std_logic_vector(2 downto 0);
+    awqos    : out   std_logic_vector(3 downto 0);
+    awvalid  : out   std_logic;
+    awready  : in    std_logic;
+    wdata    : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    wstrb    : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+    wlast    : out   std_logic;
+    wvalid   : out   std_logic;
+    wready   : in    std_logic;
+    bid      : in    std_logic_vector(3 downto 0);
+    bresp    : in    std_logic_vector(1 downto 0);
+    bvalid   : in    std_logic;
+    bready   : out   std_logic;
+    arid     : out   std_logic_vector(3 downto 0);
+    araddr   : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    arlen    : out   std_logic_vector(7 downto 0);
+    arsize   : out   std_logic_vector(2 downto 0);
+    arburst  : out   std_logic_vector(1 downto 0);
+    arlock   : out   std_logic;
+    arcache  : out   std_logic_vector(3 downto 0);
+    arprot   : out   std_logic_vector(2 downto 0);
+    arqos    : out   std_logic_vector(3 downto 0);
+    arvalid  : out   std_logic;
+    arready  : in    std_logic;
+    rid      : in    std_logic_vector(3 downto 0);
+    rdata    : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+    rresp    : in    std_logic_vector(1 downto 0);
+    rlast    : in    std_logic;
+    rvalid   : in    std_logic;
+    rready   : out   std_logic
   );
 end entity peripheral_dbg_pu_riscv_module_axi4;
+
+-- Implement the riscv module AXI4 datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_module_axi4 is
 
   component peripheral_dbg_pu_riscv_bus_module_core is
     generic (
+      -- Address width and transfer field sizes in bits.
       ADDR_WIDTH  : integer := 32;
       DATA_WIDTH  : integer := 32;
       DATAREG_LEN : integer := 64
     );
     port (
-      dbg_clk       : in  std_logic;
-      dbg_rst       : in  std_logic;
-      dbg_tdi       : in  std_logic;
-      dbg_tdo       : out std_logic;
-      capture_dr_i  : in  std_logic;
-      shift_dr_i    : in  std_logic;
-      update_dr_i   : in  std_logic;
-      data_register : in  std_logic_vector(DATAREG_LEN-1 downto 0);
-      module_select : in  std_logic;
-      inhibit       : out std_logic;
-      biu_clk       : out std_logic;
-      biu_rst       : out std_logic;
-      biu_di        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_do        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_addr      : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      biu_strb      : out std_logic;
-      biu_rw        : out std_logic;
-      biu_rdy       : in  std_logic;
-      biu_err       : in  std_logic;
-      biu_word_size : out std_logic_vector(3 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      dbg_clk       : in    std_logic;
+      dbg_rst       : in    std_logic;
+      dbg_tdi       : in    std_logic;
+      dbg_tdo       : out   std_logic;
+      capture_dr_i  : in    std_logic;
+      shift_dr_i    : in    std_logic;
+      update_dr_i   : in    std_logic;
+      data_register : in    std_logic_vector(DATAREG_LEN - 1 downto 0);
+      module_select : in    std_logic;
+      inhibit       : out   std_logic;
+      biu_clk       : out   std_logic;
+      biu_rst       : out   std_logic;
+      biu_di        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_do        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_addr      : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      biu_strb      : out   std_logic;
+      biu_rw        : out   std_logic;
+      biu_rdy       : in    std_logic;
+      biu_err       : in    std_logic;
+      biu_word_size : out   std_logic_vector(3 downto 0)
     );
   end component;
 
   component peripheral_dbg_pu_riscv_axi4_biu is
     generic (
+      -- Byte order and bus widths for aligning debug transfers.
       LITTLE_ENDIAN : std_logic := '1';
       ADDR_WIDTH    : integer   := 32;
       DATA_WIDTH    : integer   := 32
     );
     port (
-      biu_clk       : in  std_logic;
-      biu_rst       : in  std_logic;
-      biu_di        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_do        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      biu_addr      : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-      biu_strb      : in  std_logic;
-      biu_rw        : in  std_logic;
-      biu_rdy       : out std_logic;
-      biu_err       : out std_logic;
-      biu_word_size : in  std_logic_vector(3 downto 0);
-      ACLK             : in  std_logic;
-      ARESETn          : in  std_logic;
-      AWID             : out std_logic_vector(3 downto 0);
-      AWADDR           : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      AWLEN            : out std_logic_vector(7 downto 0);
-      AWSIZE           : out std_logic_vector(2 downto 0);
-      AWBURST          : out std_logic_vector(1 downto 0);
-      AWLOCK           : out std_logic;
-      AWCACHE          : out std_logic_vector(3 downto 0);
-      AWPROT           : out std_logic_vector(2 downto 0);
-      AWQOS            : out std_logic_vector(3 downto 0);
-      AWVALID          : out std_logic;
-      AWREADY          : in  std_logic;
-      WDATA            : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      WSTRB            : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-      WLAST            : out std_logic;
-      WVALID           : out std_logic;
-      WREADY           : in  std_logic;
-      BID              : in  std_logic_vector(3 downto 0);
-      BRESP            : in  std_logic_vector(1 downto 0);
-      BVALID           : in  std_logic;
-      BREADY           : out std_logic;
-      ARID             : out std_logic_vector(3 downto 0);
-      ARADDR           : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      ARLEN            : out std_logic_vector(7 downto 0);
-      ARSIZE           : out std_logic_vector(2 downto 0);
-      ARBURST          : out std_logic_vector(1 downto 0);
-      ARLOCK           : out std_logic;
-      ARCACHE          : out std_logic_vector(3 downto 0);
-      ARPROT           : out std_logic_vector(2 downto 0);
-      ARQOS            : out std_logic_vector(3 downto 0);
-      ARVALID          : out std_logic;
-      ARREADY          : in  std_logic;
-      RID              : in  std_logic_vector(3 downto 0);
-      RDATA            : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      RRESP            : in  std_logic_vector(1 downto 0);
-      RLAST            : in  std_logic;
-      RVALID           : in  std_logic;
-      RREADY           : out std_logic
+      -- Clock and reset connections for the transfer logic.
+      biu_clk       : in    std_logic;
+      biu_rst       : in    std_logic;
+      biu_di        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_do        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      biu_addr      : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      biu_strb      : in    std_logic;
+      biu_rw        : in    std_logic;
+      biu_rdy       : out   std_logic;
+      biu_err       : out   std_logic;
+      biu_word_size : in    std_logic_vector(3 downto 0);
+      aclk          : in    std_logic;
+      areset_n      : in    std_logic;
+      awid          : out   std_logic_vector(3 downto 0);
+      awaddr        : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      awlen         : out   std_logic_vector(7 downto 0);
+      awsize        : out   std_logic_vector(2 downto 0);
+      awburst       : out   std_logic_vector(1 downto 0);
+      awlock        : out   std_logic;
+      awcache       : out   std_logic_vector(3 downto 0);
+      awprot        : out   std_logic_vector(2 downto 0);
+      awqos         : out   std_logic_vector(3 downto 0);
+      awvalid       : out   std_logic;
+      awready       : in    std_logic;
+      wdata         : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      wstrb         : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+      wlast         : out   std_logic;
+      wvalid        : out   std_logic;
+      wready        : in    std_logic;
+      bid           : in    std_logic_vector(3 downto 0);
+      bresp         : in    std_logic_vector(1 downto 0);
+      bvalid        : in    std_logic;
+      bready        : out   std_logic;
+      arid          : out   std_logic_vector(3 downto 0);
+      araddr        : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      arlen         : out   std_logic_vector(7 downto 0);
+      arsize        : out   std_logic_vector(2 downto 0);
+      arburst       : out   std_logic_vector(1 downto 0);
+      arlock        : out   std_logic;
+      arcache       : out   std_logic_vector(3 downto 0);
+      arprot        : out   std_logic_vector(2 downto 0);
+      arqos         : out   std_logic_vector(3 downto 0);
+      arvalid       : out   std_logic;
+      arready       : in    std_logic;
+      rid           : in    std_logic_vector(3 downto 0);
+      rdata         : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      rresp         : in    std_logic_vector(1 downto 0);
+      rlast         : in    std_logic;
+      rvalid        : in    std_logic;
+      rready        : out   std_logic
     );
   end component;
 
+  -- Clock and reset connections for the transfer logic.
   signal biu_clk       : std_logic;
   signal biu_rst       : std_logic;
-  signal biu_do        : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal biu_di        : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal biu_addr      : std_logic_vector(ADDR_WIDTH-1 downto 0);
+  signal biu_do        : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal biu_di        : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal biu_addr      : std_logic_vector(ADDR_WIDTH - 1 downto 0);
   signal biu_strb      : std_logic;
   signal biu_rw        : std_logic;
   signal biu_rdy       : std_logic;
@@ -213,7 +224,8 @@ architecture rtl of peripheral_dbg_pu_riscv_module_axi4 is
 
 begin
 
-  bus_module_core_inst : peripheral_dbg_pu_riscv_bus_module_core
+  -- Connect the bus module core interface.
+  u_bus_module_core : peripheral_dbg_pu_riscv_bus_module_core
     generic map (
       ADDR_WIDTH  => ADDR_WIDTH,
       DATA_WIDTH  => DATA_WIDTH,
@@ -242,7 +254,8 @@ begin
       biu_word_size => biu_word_size
     );
 
-  axi4_biu_i : peripheral_dbg_pu_riscv_axi4_biu
+  -- Connect the AXI4 BIU interface.
+  u_axi4_biu : peripheral_dbg_pu_riscv_axi4_biu
     generic map (
       LITTLE_ENDIAN => '1',
       ADDR_WIDTH    => ADDR_WIDTH,
@@ -259,45 +272,45 @@ begin
       biu_rdy       => biu_rdy,
       biu_err       => biu_err,
       biu_word_size => biu_word_size,
-      ACLK             => ACLK,
-      ARESETn          => ARESETn,
-      AWID             => AWID,
-      AWADDR           => AWADDR,
-      AWLEN            => AWLEN,
-      AWSIZE           => AWSIZE,
-      AWBURST          => AWBURST,
-      AWLOCK           => AWLOCK,
-      AWCACHE          => AWCACHE,
-      AWPROT           => AWPROT,
-      AWQOS            => AWQOS,
-      AWVALID          => AWVALID,
-      AWREADY          => AWREADY,
-      WDATA            => WDATA,
-      WSTRB            => WSTRB,
-      WLAST            => WLAST,
-      WVALID           => WVALID,
-      WREADY           => WREADY,
-      BID              => BID,
-      BRESP            => BRESP,
-      BVALID           => BVALID,
-      BREADY           => BREADY,
-      ARID             => ARID,
-      ARADDR           => ARADDR,
-      ARLEN            => ARLEN,
-      ARSIZE           => ARSIZE,
-      ARBURST          => ARBURST,
-      ARLOCK           => ARLOCK,
-      ARCACHE          => ARCACHE,
-      ARPROT           => ARPROT,
-      ARQOS            => ARQOS,
-      ARVALID          => ARVALID,
-      ARREADY          => ARREADY,
-      RID              => RID,
-      RDATA            => RDATA,
-      RRESP            => RRESP,
-      RLAST            => RLAST,
-      RVALID           => RVALID,
-      RREADY           => RREADY
+      aclk          => aclk,
+      areset_n      => areset_n,
+      awid          => awid,
+      awaddr        => awaddr,
+      awlen         => awlen,
+      awsize        => awsize,
+      awburst       => awburst,
+      awlock        => awlock,
+      awcache       => awcache,
+      awprot        => awprot,
+      awqos         => awqos,
+      awvalid       => awvalid,
+      awready       => awready,
+      wdata         => wdata,
+      wstrb         => wstrb,
+      wlast         => wlast,
+      wvalid        => wvalid,
+      wready        => wready,
+      bid           => bid,
+      bresp         => bresp,
+      bvalid        => bvalid,
+      bready        => bready,
+      arid          => arid,
+      araddr        => araddr,
+      arlen         => arlen,
+      arsize        => arsize,
+      arburst       => arburst,
+      arlock        => arlock,
+      arcache       => arcache,
+      arprot        => arprot,
+      arqos         => arqos,
+      arvalid       => arvalid,
+      arready       => arready,
+      rid           => rid,
+      rdata         => rdata,
+      rresp         => rresp,
+      rlast         => rlast,
+      rvalid        => rvalid,
+      rready        => rready
     );
 
 end architecture rtl;

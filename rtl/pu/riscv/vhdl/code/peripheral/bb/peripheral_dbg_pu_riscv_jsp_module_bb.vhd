@@ -40,92 +40,103 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Decode JTAG serial port transfers.
 
 entity peripheral_dbg_pu_riscv_jsp_module_bb is
   generic (
+    -- Width of the JTAG serial port shift register in bits.
     DBG_JSP_DATAREG_LEN : integer := 64
   );
   port (
-    rst_i           : in  std_logic;
+    -- Reset the debug interface.
+    rst_i : in    std_logic;
 
     -- JTAG signals
-    tck_i           : in  std_logic;
-    tdi_i           : in  std_logic;
-    module_tdo_o    : out std_logic;
+    tck_i        : in    std_logic;
+    tdi_i        : in    std_logic;
+    module_tdo_o : out   std_logic;
 
     -- TAP states
-    capture_dr_i    : in  std_logic;
-    shift_dr_i      : in  std_logic;
-    update_dr_i     : in  std_logic;
+    capture_dr_i : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
 
-    data_register_i : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-    module_select_i : in  std_logic;
-    top_inhibit_o   : out std_logic;
+    -- Shared scan data and control for the selected debug chain.
+    data_register_i : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+    module_select_i : in    std_logic;
+    top_inhibit_o   : out   std_logic;
 
     -- BackBone Bus Interface JSP slave
-    bb_clk_i         : in  std_logic;
-    bb_rst_i         : in  std_logic;
-    bb_addr_i        : in  std_logic_vector(2 downto 0);
-    bb_din_i         : in  std_logic_vector(7 downto 0);
-    bb_en_i          : in  std_logic;
-    bb_we_i          : in  std_logic;
-    bb_dout_o        : out std_logic_vector(7 downto 0);
-    int_o            : out std_logic
+    bb_clk_i  : in    std_logic;
+    bb_rst_i  : in    std_logic;
+    bb_addr_i : in    std_logic_vector(2 downto 0);
+    bb_din_i  : in    std_logic_vector(7 downto 0);
+    bb_en_i   : in    std_logic;
+    bb_we_i   : in    std_logic;
+    bb_dout_o : out   std_logic_vector(7 downto 0);
+    int_o     : out   std_logic
   );
 end entity peripheral_dbg_pu_riscv_jsp_module_bb;
+
+-- Implement the riscv JSP module bb datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_jsp_module_bb is
 
   component peripheral_dbg_pu_riscv_jsp_module_core is
     generic (
+      -- Width of the JTAG serial port shift register in bits.
       DBG_JSP_DATAREG_LEN : integer := 64
     );
     port (
-      rst_i               : in  std_logic;
-      tck_i               : in  std_logic;
-      tdi_i               : in  std_logic;
-      module_tdo_o        : out std_logic;
-      capture_dr_i        : in  std_logic;
-      shift_dr_i          : in  std_logic;
-      update_dr_i         : in  std_logic;
-      data_register_i     : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-      module_select_i     : in  std_logic;
-      top_inhibit_o       : out std_logic;
-      biu_clk             : out std_logic;
-      biu_rst             : out std_logic;
-      biu_di              : out std_logic_vector(7 downto 0);
-      biu_do              : in  std_logic_vector(7 downto 0);
-      biu_space_available : in  std_logic_vector(3 downto 0);
-      biu_bytes_available : in  std_logic_vector(3 downto 0);
-      biu_rd_strobe       : out std_logic;
-      biu_wr_strobe       : out std_logic
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      rst_i               : in    std_logic;
+      tck_i               : in    std_logic;
+      tdi_i               : in    std_logic;
+      module_tdo_o        : out   std_logic;
+      capture_dr_i        : in    std_logic;
+      shift_dr_i          : in    std_logic;
+      update_dr_i         : in    std_logic;
+      data_register_i     : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+      module_select_i     : in    std_logic;
+      top_inhibit_o       : out   std_logic;
+      biu_clk             : out   std_logic;
+      biu_rst             : out   std_logic;
+      biu_di              : out   std_logic_vector(7 downto 0);
+      biu_do              : in    std_logic_vector(7 downto 0);
+      biu_space_available : in    std_logic_vector(3 downto 0);
+      biu_bytes_available : in    std_logic_vector(3 downto 0);
+      biu_rd_strobe       : out   std_logic;
+      biu_wr_strobe       : out   std_logic
     );
   end component;
 
   component peripheral_dbg_pu_riscv_jsp_bb_biu is
     port (
-      tck_i             : in  std_logic;
-      rst_i             : in  std_logic;
-      data_i            : in  std_logic_vector(7 downto 0);
-      data_o            : out std_logic_vector(7 downto 0);
-      bytes_available_o : out std_logic_vector(3 downto 0);
-      bytes_free_o      : out std_logic_vector(3 downto 0);
-      rd_strobe_i       : in  std_logic;
-      wr_strobe_i       : in  std_logic;
-      bb_clk_i         : in  std_logic;
-      bb_rst_i         : in  std_logic;
-      bb_addr_i        : in  std_logic_vector(2 downto 0);
-      bb_din_i         : in  std_logic_vector(7 downto 0);
-      bb_en_i          : in  std_logic;
-      bb_we_i          : in  std_logic;
-      bb_dout_o        : out std_logic_vector(7 downto 0);
-      int_o            : out std_logic
+      -- A high push control writes a byte. A low level removes the oldest byte when enabled.
+      tck_i             : in    std_logic;
+      rst_i             : in    std_logic;
+      data_i            : in    std_logic_vector(7 downto 0);
+      data_o            : out   std_logic_vector(7 downto 0);
+      bytes_available_o : out   std_logic_vector(3 downto 0);
+      bytes_free_o      : out   std_logic_vector(3 downto 0);
+      rd_strobe_i       : in    std_logic;
+      wr_strobe_i       : in    std_logic;
+      bb_clk_i          : in    std_logic;
+      bb_rst_i          : in    std_logic;
+      bb_addr_i         : in    std_logic_vector(2 downto 0);
+      bb_din_i          : in    std_logic_vector(7 downto 0);
+      bb_en_i           : in    std_logic;
+      bb_we_i           : in    std_logic;
+      bb_dout_o         : out   std_logic_vector(7 downto 0);
+      int_o             : out   std_logic
     );
   end component;
 
+  -- A high push control writes a byte. A low level removes the oldest byte when enabled.
   signal biu_clk             : std_logic;
   signal biu_rst             : std_logic;
   signal biu_di              : std_logic_vector(7 downto 0);
@@ -137,7 +148,8 @@ architecture rtl of peripheral_dbg_pu_riscv_jsp_module_bb is
 
 begin
 
-  jsp_core_inst : peripheral_dbg_pu_riscv_jsp_module_core
+  -- Connect the JSP core interface.
+  u_jsp_core : peripheral_dbg_pu_riscv_jsp_module_core
     generic map (
       DBG_JSP_DATAREG_LEN => DBG_JSP_DATAREG_LEN
     )
@@ -162,7 +174,8 @@ begin
       biu_wr_strobe       => biu_wr_strobe
     );
 
-  jsp_bb_biu_inst : peripheral_dbg_pu_riscv_jsp_bb_biu
+  -- Connect the JSP bb BIU interface.
+  u_jsp_bb_biu : peripheral_dbg_pu_riscv_jsp_bb_biu
     port map (
       tck_i             => biu_clk,
       rst_i             => biu_rst,
@@ -172,14 +185,14 @@ begin
       bytes_free_o      => biu_space_available,
       rd_strobe_i       => biu_rd_strobe,
       wr_strobe_i       => biu_wr_strobe,
-      bb_clk_i         => bb_clk_i,
-      bb_rst_i         => bb_rst_i,
-      bb_addr_i        => bb_addr_i,
-      bb_din_i         => bb_din_i,
-      bb_en_i          => bb_en_i,
-      bb_we_i          => bb_we_i,
-      bb_dout_o        => bb_dout_o,
-      int_o            => int_o
+      bb_clk_i          => bb_clk_i,
+      bb_rst_i          => bb_rst_i,
+      bb_addr_i         => bb_addr_i,
+      bb_din_i          => bb_din_i,
+      bb_en_i           => bb_en_i,
+      bb_we_i           => bb_we_i,
+      bb_dout_o         => bb_dout_o,
+      int_o             => int_o
     );
 
 end architecture rtl;

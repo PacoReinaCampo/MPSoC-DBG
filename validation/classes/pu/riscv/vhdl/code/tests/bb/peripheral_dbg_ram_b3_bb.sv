@@ -39,12 +39,16 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Model a word-addressed BB memory for debug transactions.
 module peripheral_dbg_ram_b3_bb #(
+  // Word width, address width and memory depth.
   parameter  DW        = 32,
   parameter  AW        = 32,
   parameter  MEM_WORDS = 256,
+  // Number of byte lanes in a data word.
   localparam SW        = DW / 8
 ) (
+  // Clock, reset and memory bus signals.
   input           bb_clk_i,
   input           bb_rst_i,
   input  [AW-1:0] bb_addr_i,
@@ -53,16 +57,20 @@ module peripheral_dbg_ram_b3_bb #(
   input  [SW-1:0] bb_we_i,
   output [DW-1:0] bb_dout_o
 );
-  reg [DW-1:0] mem [0:MEM_WORDS-1];
-  wire [7:0] idx = bb_addr_i[9:2];
-  integer i;
+  // Memory words and access state.
+  reg     [DW-1:0] mem                  [0:MEM_WORDS-1];
+  // Use byte address bits 9 through 2 as the word index.
+  wire    [   7:0] idx = bb_addr_i[9:2];
+  // Word index for reset initialization.
+  integer          i;
 
-  always @(posedge bb_clk_i) begin
+  // Apply byte enables and return data from the selected word.
+  always @(posedge bb_clk_i) begin : p_memory_access
     if (bb_rst_i) begin
       for (i = 0; i < MEM_WORDS; i = i + 1) mem[i] = {DW{1'b0}};
     end else if (bb_en_i) begin
-      if (bb_we_i[0]) mem[idx][ 7: 0] <= bb_din_i[ 7: 0];
-      if (bb_we_i[1]) mem[idx][15: 8] <= bb_din_i[15: 8];
+      if (bb_we_i[0]) mem[idx][7:0] <= bb_din_i[7:0];
+      if (bb_we_i[1]) mem[idx][15:8] <= bb_din_i[15:8];
       if (bb_we_i[2]) mem[idx][23:16] <= bb_din_i[23:16];
       if (bb_we_i[3]) mem[idx][31:24] <= bb_din_i[31:24];
     end

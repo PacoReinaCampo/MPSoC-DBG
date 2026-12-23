@@ -38,25 +38,32 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exchange debug packets with the UART.
 module peripheral_dbg_soc_osd_dem_uart_tl #(
-  parameter DW       = 32,
-  parameter AW       = 16,
-  parameter SZW      = 3,
-  parameter SOURCE_W = 4,
-  localparam SW      = DW / 8
+  // Number of data bits per bus word.
+  parameter  DW       = 32,
+  parameter  AW       = 16,
+  parameter  SZW      = 3,
+  parameter  SOURCE_W = 4,
+  // Define sw.
+  localparam SW       = DW / 8
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input  dii_flit debug_in,
-  output dii_flit debug_out,
-  output          debug_in_ready,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output dii_flit_t debug_out,
+  output            debug_in_ready,
+  input             debug_out_ready,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
+  // Interrupt request to the processor.
   output irq,
 
   // TileLink-UL Channel A (Request)
@@ -84,30 +91,37 @@ module peripheral_dbg_soc_osd_dem_uart_tl #(
   output                tl_d_corrupt_o
 );
 
-  localparam logic [2:0] TL_A_PUT_FULL    = 3'd0;
+  // Define TL a put full and related encodings.
+  localparam logic [2:0] TL_A_PUT_FULL = 3'd0;
   localparam logic [2:0] TL_A_PUT_PARTIAL = 3'd1;
-  localparam logic [2:0] TL_A_GET         = 3'd4;
+  localparam logic [2:0] TL_A_GET = 3'd4;
 
-  localparam logic [2:0] TL_D_ACCESS_ACK      = 3'd0;
+  // Define TL d access ack and related encodings.
+  localparam logic [2:0] TL_D_ACCESS_ACK = 3'd0;
   localparam logic [2:0] TL_D_ACCESS_ACK_DATA = 3'd1;
 
-  logic                bus_req;
-  logic [         2:0] bus_addr;
-  logic                bus_write;
-  logic [         7:0] bus_wdata;
-  logic                bus_ack;
-  logic [         7:0] bus_rdata;
+  // Bus request control, addressing and transfer data.
+  logic       bus_req;
+  logic [2:0] bus_addr;
+  logic       bus_write;
+  logic [7:0] bus_wdata;
+  logic       bus_ack;
+  logic [7:0] bus_rdata;
 
-  logic                drop;
+  // Suppress delivery of a discarded packet.
+  logic drop;
 
-  logic                out_valid;
-  logic [         7:0] out_char;
-  logic                out_ready;
+  // Flow control and payload for the transfer handshake.
+  logic       out_valid;
+  logic [7:0] out_char;
+  logic       out_ready;
 
-  logic                in_valid;
-  logic [         7:0] in_char;
-  logic                in_ready;
+  // Flow control and payload for the transfer handshake.
+  logic       in_valid;
+  logic [7:0] in_char;
+  logic       in_ready;
 
+  // Hold the D-channel response until accepted.
   logic                d_valid_q;
   logic [         2:0] d_opcode_q;
   logic [     SZW-1:0] d_size_q;
@@ -115,10 +129,12 @@ module peripheral_dbg_soc_osd_dem_uart_tl #(
   logic [         7:0] d_rdata_q;
   logic                d_denied_q;
 
-  logic                a_fire;
-  logic                a_is_put;
-  logic                a_is_get;
+  // Capture TileLink requests on the A channel.
+  logic a_fire;
+  logic a_is_put;
+  logic a_is_get;
 
+  // Connect the UART emul interface.
   peripheral_dbg_soc_osd_dem_uart u_uart_emul (
     .clk(clk),
     .rst(rst),
@@ -141,6 +157,7 @@ module peripheral_dbg_soc_osd_dem_uart_tl #(
     .drop(drop)
   );
 
+  // Connect the 16550 interface.
   peripheral_dbg_soc_osd_dem_uart_16550 u_16550 (
     .clk(clk),
     .rst(rst),
@@ -170,11 +187,13 @@ module peripheral_dbg_soc_osd_dem_uart_tl #(
   assign a_is_put     = (tl_a_opcode_i == TL_A_PUT_FULL) || (tl_a_opcode_i == TL_A_PUT_PARTIAL);
   assign a_is_get     = (tl_a_opcode_i == TL_A_GET);
 
-  assign bus_req      = a_fire && (a_is_put || a_is_get);
-  assign bus_addr     = tl_a_address_i[2:0];
-  assign bus_write    = a_is_put && (|tl_a_mask_i);
+  assign bus_req   = a_fire && (a_is_put || a_is_get);
+  assign bus_addr  = tl_a_address_i[2:0];
+  assign bus_write = a_is_put && (|tl_a_mask_i);
 
-  always_comb begin
+  // Compute bus_wdata from the current inputs.
+  always_comb begin : p_bus_wdata
+    // Index the elements in the transfer loop.
     integer i;
     bus_wdata = tl_a_data_i[7:0];
     for (i = 0; i < SW; i = i + 1) begin
@@ -184,7 +203,8 @@ module peripheral_dbg_soc_osd_dem_uart_tl #(
     end
   end
 
-  always_ff @(posedge clk) begin
+  // Update d_valid_q, d_opcode_q on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_d_valid_q
     if (rst) begin
       d_valid_q  <= 1'b0;
       d_opcode_q <= TL_D_ACCESS_ACK;

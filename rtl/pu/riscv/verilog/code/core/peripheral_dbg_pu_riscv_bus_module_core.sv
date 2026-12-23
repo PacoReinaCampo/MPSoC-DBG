@@ -51,6 +51,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   // Data register size (function of ADDR_WIDTH)
   parameter DATAREG_LEN = 64
 ) (
+  // Clock and reset connections for the transfer logic.
   input      dbg_clk,
   input      dbg_rst,
   input      dbg_tdi,
@@ -83,6 +84,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   //////////////////////////////////////////////////////////////////////////////
 
   // Instructions
+  // Burst and internal register command encodings.
   parameter BWRITE8 = 4'h1;
   parameter BWRITE16 = 4'h2;
   parameter BWRITE32 = 4'h3;
@@ -94,8 +96,10 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   parameter IREG_WR = 4'h9;
   parameter IREG_SEL = 4'hd;
 
+  // Number of bits in the internal register selector.
   parameter REGSELECT_SIZE = 1;
 
+  // State encodings for the transfer sequencer.
   localparam STATE_IDLE = 4'b1011;
   localparam STATE_RBEGIN = 4'b1010;
   localparam STATE_RREADY = 4'b1001;
@@ -109,6 +113,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   localparam STATE_WCRC = 4'b0001;
   localparam STATE_WMATCH = 4'b0000;
 
+  // Define intreg error.
   localparam INTREG_ERROR = 1'b0;
 
   //////////////////////////////////////////////////////////////////////////////
@@ -117,49 +122,51 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
   // Registers to hold state etc.
   logic [ADDR_WIDTH    -1:0] address_counter;  // Holds address for next Wishbone access
-  logic [               5:0] bit_count;  // How many bits have been shifted in/out
-  logic [              15:0] word_count;  // bytes remaining in current burst command
-  logic [    DATA_WIDTH : 0] data_out_shift_reg;  // 32 bits to accomodate the internal_reg_error
+  logic [5:0] bit_count;  // How many bits have been shifted in/out
+  logic [15:0] word_count;  // bytes remaining in current burst command
+  logic [DATA_WIDTH : 0] data_out_shift_reg;  // 32 bits to accomodate the internal_reg_error
   logic [REGSELECT_SIZE-1:0] internal_register_select;  // Holds index of currently selected register
-  logic [    ADDR_WIDTH : 0] internal_reg_error;  // WB error module internal register.  32 bit address + error bit (LSB)
+  logic [ADDR_WIDTH : 0] internal_reg_error;  // WB error module internal register.  32 bit address + error bit (LSB)
 
   // Control signals for the various counters / registers / state machines
-  logic                      addr_sel;  // Selects data for address_counter. 0=data_register_i, 1=incremented address count
-  logic                      addr_ct_en;  // Enable signal for address counter register
-  logic                      op_reg_en;  // Enable signal for 'operation' register
-  logic                      bit_ct_en;  // enable bit counter
-  logic                      bit_ct_rst;  // reset (zero) bit count register
-  logic                      word_ct_sel;  // Selects data for byte counter.  0=data_register_i, 1=decremented byte count
-  logic                      word_ct_en;  // Enable byte counter register
-  logic                      out_reg_ld_en;  // Enable parallel load of data_out_shift_reg
-  logic                      out_reg_shift_en;  // Enable shift of data_out_shift_reg
-  logic                      out_reg_data_sel;  // 0 = TILELINK data, 1 = internal register data
-  reg   [               1:0] tdo_output_sel;  // Selects signal to send to TDO. 0=ready bit, 1=output register, 2=CRC match, 3=CRC shift reg.
-  logic                      biu_strobe;  // Indicates that the bus unit should latch data and start a transaction
-  logic                      crc_clr;  // resets CRC module
-  logic                      crc_en;  // does 1-bit iteration in CRC module
-  logic                      crc_in_sel;  // selects incoming write data (=0) or outgoing read data (=1)as input to CRC module
-  logic                      crc_shift_en;  // CRC reg is also it's own output shift register; this enables a shift
-  logic                      regsel_ld_en;  // Reg. select register load enable
-  logic                      intreg_ld_en;  // load enable for internal registers
-  logic                      error_reg_en;  // Tells the error register to check for and latch a bus error
-  logic                      biu_clr_err;  // Allows FSM to reset TILELINK, to clear the biu_err bit which may have been set on the last transaction of the last burst.
+  logic addr_sel;  // Selects data for address_counter. 0=data_register_i, 1=incremented address count
+  logic addr_ct_en;  // Enable signal for address counter register
+  logic op_reg_en;  // Enable signal for 'operation' register
+  logic bit_ct_en;  // enable bit counter
+  logic bit_ct_rst;  // reset (zero) bit count register
+  logic word_ct_sel;  // Selects data for byte counter.  0=data_register_i, 1=decremented byte count
+  logic word_ct_en;  // Enable byte counter register
+  logic out_reg_ld_en;  // Enable parallel load of data_out_shift_reg
+  logic out_reg_shift_en;  // Enable shift of data_out_shift_reg
+  logic out_reg_data_sel;  // 0 = TILELINK data, 1 = internal register data
+  // TDO selects ready, data, CRC match or serial CRC in that order.
+  reg [1:0] tdo_output_sel;
+  logic biu_strobe;  // Indicates that the bus unit should latch data and start a transaction
+  logic crc_clr;  // resets CRC module
+  logic crc_en;  // does 1-bit iteration in CRC module
+  logic crc_in_sel;  // selects incoming write data (=0) or outgoing read data (=1)as input to CRC module
+  logic crc_shift_en;  // CRC reg is also it's own output shift register; this enables a shift
+  logic regsel_ld_en;  // Reg. select register load enable
+  logic intreg_ld_en;  // load enable for internal registers
+  logic error_reg_en;  // Tells the error register to check for and latch a bus error
+  logic biu_clr_err;  // Allows FSM to reset TILELINK, to clear the biu_err bit which may have been set on the last transaction of the last burst.
 
   // Status signals
-  wire                       word_count_zero;  // true when byte counter is zero
-  wire                       bit_count_max;  // true when bit counter is equal to current word size
-  wire                       module_cmd;  // inverse of MSB of data_register. 1 means current cmd not for top level (but is for us)
-  logic                      burst_read;
-  logic                      burst_write;
-  wire                       intreg_instruction;  // True when the input_data reg has a valid internal register instruction
-  wire                       intreg_write;  // True when the input_data reg has an internal register write op
-  reg                        rd_op;  // True when operation in the opcode reg is a read, false when a write
-  wire                       crc_match;  // indicates whether data_register matches computed CRC
-  wire                       bit_count_32;  // true when bit count register == 32, for CRC after burst writes
+  wire  word_count_zero;  // true when byte counter is zero
+  wire  bit_count_max;  // true when bit counter is equal to current word size
+  wire  module_cmd;  // inverse of MSB of data_register. 1 means current cmd not for top level (but is for us)
+  logic burst_read;
+  logic burst_write;
+  wire  intreg_instruction;  // True when the input_data reg has a valid internal register instruction
+  wire  intreg_write;  // True when the input_data reg has an internal register write op
+  reg   rd_op;  // True when operation in the opcode reg is a read, false when a write
+  wire  crc_match;  // indicates whether data_register matches computed CRC
+  wire  bit_count_32;  // true when bit count register == 32, for CRC after burst writes
 
   // Intermediate signals
   logic [               5:0] word_size_bits;  // 8,16,32,64.  Decoded from 'operation'
   logic [               3:0] word_size_bytes;  // 1,2,4,8
+  // Remaining words after the current transfer.
   logic [              15:0] decremented_word_count;
   logic [ADDR_WIDTH    -1:0] address_data_in;  // from data_register_i
   logic [              15:0] count_data_in;  // from data_register_i
@@ -172,21 +179,22 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   logic [    DATA_WIDTH : 0] data_from_internal_reg;  // data from internal reg. MUX to output shift register
 
   // Statemachine states
-  logic [3:0] module_state, module_next_state;
+  logic [3:0] module_state;
+  logic [3:0] module_next_state;
 
   //////////////////////////////////////////////////////////////////////////////
   // Body
   //////////////////////////////////////////////////////////////////////////////
 
   // Combinatorial assignments
-  assign module_cmd         = ~data_register[DATAREG_LEN-1];
-  assign operation_in       = data_register[DATAREG_LEN-2-:4];
-  assign address_data_in    = data_register[DATAREG_LEN-6-:ADDR_WIDTH];
-  assign count_data_in      = data_register[DATAREG_LEN-6-ADDR_WIDTH-:16];
+  assign module_cmd      = ~data_register[DATAREG_LEN-1];
+  assign operation_in    = data_register[DATAREG_LEN-2-:4];
+  assign address_data_in = data_register[DATAREG_LEN-6-:ADDR_WIDTH];
+  assign count_data_in   = data_register[DATAREG_LEN-6-ADDR_WIDTH-:16];
 
-  assign data_to_tl        = {dbg_tdi, data_register[DATAREG_LEN-1-:DATA_WIDTH-1]};
+  assign data_to_tl = {dbg_tdi, data_register[DATAREG_LEN-1-:DATA_WIDTH-1]};
 
-  assign reg_select_data    = data_register[DATAREG_LEN-6-:REGSELECT_SIZE];
+  assign reg_select_data = data_register[DATAREG_LEN-6-:REGSELECT_SIZE];
 
   // Operation decoder
 
@@ -194,12 +202,14 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   assign intreg_instruction = (operation_in == IREG_WR) | (operation_in == IREG_SEL);
   assign intreg_write       = (operation_in == IREG_WR);
 
-  assign burst_write        = (operation_in == BWRITE8) | (operation_in == BWRITE16) | (operation_in == BWRITE32) | (operation_in == BWRITE64);
+  assign burst_write = (operation_in == BWRITE8) | (operation_in == BWRITE16) | (operation_in == BWRITE32) |
+    (operation_in == BWRITE64);
 
-  assign burst_read         = (operation_in == BREAD8) | (operation_in == BREAD16) | (operation_in == BREAD32) | (operation_in == BREAD64);
+  assign burst_read = (operation_in == BREAD8) | (operation_in == BREAD16) | (operation_in == BREAD32) |
+    (operation_in == BREAD64);
 
   // This is decoded from the registered operation
-  always @(posedge dbg_clk) begin
+  always @(posedge dbg_clk) begin : p_word_size_bits
     if (op_reg_en) begin
       case (operation_in)
         BWRITE8: begin
@@ -253,7 +263,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
   // Module-internal register select register (no, that's not redundant.)
   // Also internal register output MUX
-  always @(posedge dbg_clk, posedge dbg_rst) begin
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_internal_register_select
     if (dbg_rst) begin
       internal_register_select <= 1'h0;
     end else if (regsel_ld_en) begin
@@ -263,7 +273,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
   // This is completely unnecessary here, since the WB module has only 1 internal register
   // However, to make the module expandable, it is included anyway.
-  always @(*) begin
+  always @(*) begin : p_data_from_internal_reg
     case (internal_register_select)
       INTREG_ERROR: data_from_internal_reg = internal_reg_error;
       default:      data_from_internal_reg = internal_reg_error;
@@ -277,11 +287,11 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   // This is the bus error register, which traps WB errors
   // We latch every new TILELINK address in the upper 32 bits, so we always have the address for the transaction which
   // generated the error (the address counter might increment, esp. for writes)
-  // We stop latching addresses when the error bit (bit 0) is set. Keep the error bit set until it is 
+  // We stop latching addresses when the error bit (bit 0) is set. Keep the error bit set until it is
   // manually cleared by a module internal register write.
-  // Note we use reg_select_data straight from data_register_i, rather than the latched version - 
+  // Note we use reg_select_data straight from data_register_i, rather than the latched version -
   // otherwise, we would write the previously selected register.
-  always @(posedge dbg_clk, posedge dbg_rst) begin
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_internal_reg_error
     if (dbg_rst) begin
       internal_reg_error <= 'h0;
     end else if (intreg_ld_en && (reg_select_data == INTREG_ERROR)) begin  // do load from data input register
@@ -303,16 +313,16 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
   // Technically, since this data (sometimes) comes from the input shift reg, we should latch on
   // negedge, per the JTAG spec. But that makes things difficult when incrementing.
-  always @(posedge dbg_clk, posedge dbg_rst) begin  // JTAG spec specifies latch on negative edge in UPDATE_DR state
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_address_counter  // Capture on the rising clock edge.
     if (dbg_rst) begin
       address_counter <= 'h0;
     end else if (addr_ct_en) begin
-      address_counter <= addr_sel ? address_counter + {{(ADDR_WIDTH-4){1'b0}}, word_size_bytes} : address_data_in;
+      address_counter <= addr_sel ? address_counter + {{(ADDR_WIDTH - 4) {1'b0}}, word_size_bytes} : address_data_in;
     end
   end
 
   // Bit counter
-  always @(posedge dbg_clk, posedge dbg_rst) begin
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_bit_count
     if (dbg_rst) begin
       bit_count <= 6'h0;
     end else if (bit_ct_rst) begin
@@ -322,15 +332,15 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
     end
   end
 
-  assign bit_count_max          = bit_count == word_size_bits;
-  assign bit_count_32           = bit_count == 6'd32;
+  assign bit_count_max = bit_count == word_size_bits;
+  assign bit_count_32  = bit_count == 6'd32;
 
   // Word counter
   assign decremented_word_count = word_count - 16'h1;
 
   // Technically, since this data (sometimes) comes from the input shift reg, we should latch on
   // negedge, per the JTAG spec. But that makes things difficult when incrementing.
-  always @(posedge dbg_clk, posedge dbg_rst) begin  // JTAG spec specifies latch on negative edge in UPDATE_DR state
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_word_count  // Capture on the rising clock edge.
     if (dbg_rst) begin
       word_count <= 'h0;
     end else if (word_ct_en) begin
@@ -341,7 +351,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   assign word_count_zero = ~|word_count;
 
   // Output register and TDO output MUX
-  always @(posedge dbg_clk, posedge dbg_rst) begin
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_data_out_shift_reg
     if (dbg_rst) begin
       data_out_shift_reg <= 'h0;
     end else if (out_reg_ld_en) begin
@@ -351,7 +361,8 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
     end
   end
 
-  always @(*) begin
+  // Select status, register data or the serial CRC for the debug output.
+  always @(*) begin : p_dbg_tdo
     case (tdo_output_sel)
       2'h0:    dbg_tdo = biu_rdy;
       2'h1:    dbg_tdo = data_out_shift_reg[0];
@@ -362,7 +373,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
   // Bus Interface Unit
   // It is assumed that the TILELINK has internal registers, and will
-  // latch address, operation, and write data on rising clock edge 
+  // latch address, operation, and write data on rising clock edge
   // when strobe is asserted
   assign biu_clk       = dbg_clk;
   assign biu_rst       = dbg_rst | biu_clr_err;
@@ -374,9 +385,9 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
   // CRC module
 
-  assign crc_data_in   = crc_in_sel ? dbg_tdi : data_out_shift_reg[0];  // MUX, write or read data
+  assign crc_data_in = crc_in_sel ? dbg_tdi : data_out_shift_reg[0];  // MUX, write or read data
 
-  peripheral_dbg_pu_riscv_crc32 wb_crc_i (
+  peripheral_dbg_pu_riscv_crc32 u_wb_crc (
     .rstn      (~dbg_rst),
     .clk       (dbg_clk),
     .data      (crc_data_in),
@@ -392,7 +403,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   // Control FSM
 
   // sequential part of the FSM
-  always @(posedge dbg_clk, posedge dbg_rst) begin
+  always @(posedge dbg_clk, posedge dbg_rst) begin : p_module_state
     if (dbg_rst) begin
       module_state <= STATE_IDLE;
     end else begin
@@ -401,7 +412,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   end
 
   // Determination of next state; purely combinatorial
-  always @(*) begin
+  always @(*) begin : p_module_next_state
     case (module_state)
       STATE_IDLE: begin
         if (module_cmd && module_select && update_dr_i && burst_read) begin
@@ -485,7 +496,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
       end
       STATE_WSTATUS: begin
         if (update_dr_i) begin
-          module_next_state = STATE_IDLE;  // client terminated early    
+          module_next_state = STATE_IDLE;  // client terminated early
         end else if (word_count_zero) begin
           module_next_state = STATE_WCRC;
           // can't wait until bus ready if multiple devices in chain...
@@ -519,7 +530,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
   end
 
   // Outputs of state machine, pure combinatorial
-  always @(*) begin
+  always @(*) begin : p_addr_sel
     // Default everything to 0, keeps the case statement simple
     addr_sel         = 1'b1;  // Selects data for address_counter. 0 = data_register_i, 1 = incremented address count
     addr_ct_en       = 1'b0;  // Enable signal for address counter register
@@ -645,11 +656,12 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
         if (module_next_state == STATE_WBURST) begin
           biu_clr_err = 1'b1;  // If error occurred on last transaction of last burst, biu_err is still set.  Clear it.
-          bit_ct_en   = 1'b1;
+          bit_ct_en = 1'b1;
           word_ct_sel = 1'b1;  // Pre-decrement the byte count
-          word_ct_en  = 1'b1;
-          crc_en      = 1'b1;  // CRC gets dbg_tdi, which is 1 cycle ahead of data_register_i, so we need the bit there now in the CRC
-          crc_in_sel  = 1'b1;  // read data from dbg_tdi
+          word_ct_en = 1'b1;
+          crc_en = 1'b1
+            ;  // CRC gets dbg_tdi, which is 1 cycle ahead of data_register_i, so we need the bit there now in the CRC
+          crc_in_sel = 1'b1;  // read data from dbg_tdi
         end
       end
 
@@ -666,13 +678,13 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
 
           // start transaction. Can't do this here if not hispeed, biu_rdy
           // is the status bit, and it's 0 if we start a transaction here.
-          biu_strobe   = 1'b1;  // Start a TILELINK transaction
-          addr_ct_en   = 1'b1;  // Increment thte address counter
+          biu_strobe = 1'b1;  // Start a TILELINK transaction
+          addr_ct_en = 1'b1;  // Increment thte address counter
 
           // Also can't dec the byte count yet unless hispeed,
           // that would skip the last word.
-          word_ct_sel  = 1'b1;  // Decrement the byte count
-          word_ct_en   = 1'b1;
+          word_ct_sel = 1'b1;  // Decrement the byte count
+          word_ct_en  = 1'b1;
         end
       end
 
@@ -681,12 +693,12 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
         error_reg_en   = 1'b1;  // Check the wb_error bit
 
         // start transaction
-        biu_strobe     = 1'b1;  // Start a TILELINK transaction
-        word_ct_sel    = 1'b1;  // Decrement the byte count
-        word_ct_en     = 1'b1;
-        bit_ct_rst     = 1'b1;  // Zero the bit count
-        addr_ct_en     = 1'b1;  // Increment thte address counter
-        inhibit        = 1'b1;  // in case of early termination
+        biu_strobe  = 1'b1;  // Start a TILELINK transaction
+        word_ct_sel = 1'b1;  // Decrement the byte count
+        word_ct_en  = 1'b1;
+        bit_ct_rst  = 1'b1;  // Zero the bit count
+        addr_ct_en  = 1'b1;  // Increment thte address counter
+        inhibit     = 1'b1;  // in case of early termination
       end
 
       STATE_WCRC: begin
@@ -701,7 +713,7 @@ module peripheral_dbg_pu_riscv_bus_module_core #(
         tdo_output_sel = 2'h2;
         inhibit        = 1'b1;
 
-        // Bit of a hack here...an error on the final write won't be detected in STATE_WSTATUS like the rest, 
+        // Bit of a hack here...an error on the final write won't be detected in STATE_WSTATUS like the rest,
         // so we assume the bus transaction is done and check it / latch it into the error register here.
         if (module_next_state == STATE_IDLE) begin
           error_reg_en = 1'b1;

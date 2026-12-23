@@ -39,16 +39,22 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-package peripheral_dbg_soc_dii_channel;
+package peripheral_dbg_soc_dii_channel_pkg;
 
+  // Data representation for DII flit.
   typedef struct packed unsigned {
+    // Record fields for valid and associated status.
     logic        valid;
     logic        last;
     logic [15:0] data;
-  } dii_flit;
+  } dii_flit_t;
 
-  function dii_flit dii_flit_assemble(input logic m_valid, input logic m_last, input logic [15:0] m_data);
-    return dii_flit'{m_valid, m_last, m_data};
+  // Pack validity, packet termination and data into a debug flit.
+  function dii_flit_t dii_flit_assemble(input logic m_valid,  // Indicate that the flit carries data.
+                                        input logic m_last,  // Mark the final flit of the packet.
+                                        input logic [15:0] m_data  // Sixteen-bit flit payload.
+                                          );
+    return dii_flit_t'{m_valid, m_last, m_data};
   endfunction
 
 endpackage

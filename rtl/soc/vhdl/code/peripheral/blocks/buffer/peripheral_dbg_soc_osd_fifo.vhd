@@ -39,41 +39,52 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_soc_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_soc_pkg.all;
+
+-- Buffer words between the input and output handshakes.
 
 entity peripheral_dbg_soc_osd_fifo is
   generic (
+    -- Word width in bits and number of storage locations.
     WIDTH : integer := 16;
     DEPTH : integer := 4
   );
   port (
-    clk       : in  std_logic;
-    rst       : in  std_logic;
-    in_data   : in  std_logic_vector(WIDTH-1 downto 0);
-    in_valid  : in  std_logic;
-    in_ready  : out std_logic;
-    out_data  : out std_logic_vector(WIDTH-1 downto 0);
-    out_valid : out std_logic;
-    out_ready : in  std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk       : in    std_logic;
+    rst       : in    std_logic;
+    in_data   : in    std_logic_vector(WIDTH - 1 downto 0);
+    in_valid  : in    std_logic;
+    in_ready  : out   std_logic;
+    out_data  : out   std_logic_vector(WIDTH - 1 downto 0);
+    out_valid : out   std_logic;
+    out_ready : in    std_logic
   );
 end entity peripheral_dbg_soc_osd_fifo;
 
+-- Implement the soc OSD FIFO datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_fifo is
 
-  type mem_t is array (0 to DEPTH-1) of std_logic_vector(WIDTH-1 downto 0);
+  -- Define ptr w and related encodings.
   constant PTR_W : integer := max_int(1, clog2(DEPTH));
   constant CNT_W : integer := clog2(DEPTH + 1);
 
-  signal mem      : mem_t;
-  signal wr_ptr   : unsigned(PTR_W-1 downto 0);
-  signal rd_ptr   : unsigned(PTR_W-1 downto 0);
-  signal count    : unsigned(CNT_W-1 downto 0);
-  signal push     : std_logic;
-  signal pop      : std_logic;
-  signal in_rdy   : std_logic;
-  signal out_vld  : std_logic;
+  -- Data representation for mem.
+
+  type mem_t is array (0 to DEPTH - 1) of std_logic_vector(WIDTH - 1 downto 0);
+
+  -- Buffered payload and output validity.
+  signal mem     : mem_t;
+  signal wr_ptr  : unsigned(PTR_W - 1 downto 0);
+  signal rd_ptr  : unsigned(PTR_W - 1 downto 0);
+  signal count   : unsigned(CNT_W - 1 downto 0);
+  signal push    : std_logic;
+  signal pop     : std_logic;
+  signal in_rdy  : std_logic;
+  signal out_vld : std_logic;
 
 begin
 
@@ -86,8 +97,10 @@ begin
   push <= in_valid and in_rdy;
   pop  <= out_vld and out_ready;
 
+  -- Update wr_ptr, rd_ptr on the rising edge of clk.
   p_fifo : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         wr_ptr <= (others => '0');
@@ -118,6 +131,7 @@ begin
         end if;
       end if;
     end if;
-  end process;
+
+  end process p_fifo;
 
 end architecture rtl;

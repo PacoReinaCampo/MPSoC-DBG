@@ -38,40 +38,51 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug packets through the ring.
 module peripheral_dbg_soc_ring_router_mux_rr (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input dii_flit in0,
-  input dii_flit in1,
+  // Interface connections for in0 through in1.
+  input dii_flit_t in0,
+  input dii_flit_t in1,
 
-  output dii_flit out_mux,
+  // Interface connections for out_mux.
+  output dii_flit_t out_mux,
 
+  // Interface connections for in0_ready through in1_ready.
   output logic in0_ready,
   output logic in1_ready,
 
+  // Downstream readiness for the selected packet.
   input out_mux_ready
 );
 
-  enum {
-    NOWORM0,
-    NOWORM1,
-    WORM0,
-    WORM1
-  }
-    state, nxt_state;
+  // Data representation for transfer state.
+  typedef enum {
+    STATE_NOWORM0,
+    STATE_NOWORM1,
+    STATE_WORM0,
+    STATE_WORM1
+  } transfer_state_t;
+  // Track progress through the transfer sequence.
+  transfer_state_t state;
+  transfer_state_t nxt_state;
 
-  always_ff @(posedge clk) begin
+  // Update state on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_state
     if (rst) begin
-      state <= NOWORM0;
+      state <= STATE_NOWORM0;
     end else begin
       state <= nxt_state;
     end
   end
 
-  always_comb begin
+  // Compute nxt_state, out_mux from the current inputs.
+  always_comb begin : p_nxt_state
     nxt_state     = state;
     out_mux.valid = 0;
     out_mux.data  = 'x;
@@ -80,14 +91,14 @@ module peripheral_dbg_soc_ring_router_mux_rr (
     in1_ready     = 0;
 
     case (state)
-      NOWORM0: begin
+      STATE_NOWORM0: begin
         if (in0.valid) begin
           in0_ready     = out_mux_ready;
           out_mux       = in0;
           out_mux.valid = 1;
 
           if (!in0.last) begin
-            nxt_state = WORM0;
+            nxt_state = STATE_WORM0;
           end
         end else if (in1.valid) begin
           in1_ready     = out_mux_ready;
@@ -95,18 +106,18 @@ module peripheral_dbg_soc_ring_router_mux_rr (
           out_mux.valid = 1;
 
           if (!in1.last) begin
-            nxt_state = WORM1;
+            nxt_state = STATE_WORM1;
           end
         end
       end
-      NOWORM1: begin
+      STATE_NOWORM1: begin
         if (in1.valid) begin
           in1_ready     = out_mux_ready;
           out_mux       = in1;
           out_mux.valid = 1;
 
           if (!in1.last) begin
-            nxt_state = WORM1;
+            nxt_state = STATE_WORM1;
           end
         end else if (in0.valid) begin
           in0_ready     = out_mux_ready;
@@ -114,24 +125,24 @@ module peripheral_dbg_soc_ring_router_mux_rr (
           out_mux.valid = 1;
 
           if (!in0.last) begin
-            nxt_state = WORM0;
+            nxt_state = STATE_WORM0;
           end
         end
       end
-      WORM0: begin
+      STATE_WORM0: begin
         in0_ready = out_mux_ready;
         out_mux   = in0;
 
         if (out_mux.last & out_mux.valid & out_mux_ready) begin
-          nxt_state = NOWORM1;
+          nxt_state = STATE_NOWORM1;
         end
       end
-      WORM1: begin
+      STATE_WORM1: begin
         in1_ready = out_mux_ready;
         out_mux   = in1;
 
         if (out_mux.last & out_mux.valid & out_mux_ready) begin
-          nxt_state = NOWORM0;
+          nxt_state = STATE_NOWORM0;
         end
       end
     endcase

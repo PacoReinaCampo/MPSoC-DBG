@@ -41,39 +41,44 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode JTAG serial port transfers.
 module peripheral_dbg_pu_riscv_jsp_module_wb #(
+  // Width of the JTAG serial port shift register in bits.
   parameter DBG_JSP_DATAREG_LEN = 64
 ) (
-  input                            rst_i,
+  // Reset the debug interface.
+  input rst_i,
 
   // JTAG signals
-  input                            tck_i,
-  input                            tdi_i,
-  output                           module_tdo_o,
+  input  tck_i,
+  input  tdi_i,
+  output module_tdo_o,
 
   // TAP states
-  input                            capture_dr_i,
-  input                            shift_dr_i,
-  input                            update_dr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_JSP_DATAREG_LEN-1:0] data_register_i,
   input                            module_select_i,
   output                           top_inhibit_o,
 
   // WishBone Bus Interface JSP slave
-  input wb_clk_i,
-  input wb_rst_i,
-  input wb_cyc_i,
-  input wb_stb_i,
-  input wb_we_i,
-  input [2:0] wb_adr_i,
+  input        wb_clk_i,
+  input        wb_rst_i,
+  input        wb_cyc_i,
+  input        wb_stb_i,
+  input        wb_we_i,
+  input  [2:0] wb_adr_i,
   output [7:0] wb_dat_o,
-  input [7:0] wb_dat_i,
-  output wb_ack_o,
-  output wb_err_o,
-  output int_o
+  input  [7:0] wb_dat_i,
+  output       wb_ack_o,
+  output       wb_err_o,
+  output       int_o
 );
 
+  // A high push control writes a byte. A low level removes the oldest byte when enabled.
   logic       biu_clk;
   logic       biu_rst;
   logic [7:0] biu_di;
@@ -83,9 +88,10 @@ module peripheral_dbg_pu_riscv_jsp_module_wb #(
   logic       biu_rd_strobe;
   logic       biu_wr_strobe;
 
+  // Connect the JSP core interface.
   peripheral_dbg_pu_riscv_jsp_module_core #(
     .DBG_JSP_DATAREG_LEN(DBG_JSP_DATAREG_LEN)
-  ) jsp_core_inst (
+  ) u_jsp_core (
     .rst_i              (rst_i),
     .tck_i              (tck_i),
     .tdi_i              (tdi_i),
@@ -106,7 +112,8 @@ module peripheral_dbg_pu_riscv_jsp_module_wb #(
     .biu_wr_strobe      (biu_wr_strobe)
   );
 
-  peripheral_dbg_pu_riscv_jsp_wb_biu jsp_wb_biu_inst (
+  // Connect the JSP WB BIU interface.
+  peripheral_dbg_pu_riscv_jsp_wb_biu u_jsp_wb_biu (
     .tck_i            (biu_clk),
     .rst_i            (biu_rst),
     .data_i           (biu_di),
@@ -115,16 +122,16 @@ module peripheral_dbg_pu_riscv_jsp_module_wb #(
     .bytes_free_o     (biu_space_available),
     .rd_strobe_i      (biu_rd_strobe),
     .wr_strobe_i      (biu_wr_strobe),
-    .wb_clk_i(wb_clk_i),
-    .wb_rst_i(wb_rst_i),
-    .wb_cyc_i(wb_cyc_i),
-    .wb_stb_i(wb_stb_i),
-    .wb_we_i(wb_we_i),
-    .wb_adr_i(wb_adr_i),
-    .wb_dat_o(wb_dat_o),
-    .wb_dat_i(wb_dat_i),
-    .wb_ack_o(wb_ack_o),
-    .wb_err_o(wb_err_o),
-    .int_o(int_o)
+    .wb_clk_i         (wb_clk_i),
+    .wb_rst_i         (wb_rst_i),
+    .wb_cyc_i         (wb_cyc_i),
+    .wb_stb_i         (wb_stb_i),
+    .wb_we_i          (wb_we_i),
+    .wb_adr_i         (wb_adr_i),
+    .wb_dat_o         (wb_dat_o),
+    .wb_dat_i         (wb_dat_i),
+    .wb_ack_o         (wb_ack_o),
+    .wb_err_o         (wb_err_o),
+    .int_o            (int_o)
   );
 endmodule

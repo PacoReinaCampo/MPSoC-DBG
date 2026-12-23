@@ -38,47 +38,60 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug packets through the ring.
 module peripheral_dbg_soc_ring_router #(
+  // Buffer capacity in debug flits.
   parameter BUFFER_SIZE = 4
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input dii_flit ring_in0,
-  input dii_flit ring_in1,
+  // Interface connections for ring_in0 through ring_in1.
+  input dii_flit_t ring_in0,
+  input dii_flit_t ring_in1,
 
-  output dii_flit ring_out0,
-  output dii_flit ring_out1,
+  // Interface connections for ring_out0 through ring_out1.
+  output dii_flit_t ring_out0,
+  output dii_flit_t ring_out1,
 
-  input  dii_flit local_in,
-  output dii_flit local_out,
+  // Interface connections for local_in through local_out.
+  input  dii_flit_t local_in,
+  output dii_flit_t local_out,
 
+  // Interface connections for ring_in0_ready through ring_in1_ready.
   output ring_in0_ready,
   output ring_in1_ready,
 
+  // Interface connections for ring_out0_ready through ring_out1_ready.
   input ring_out0_ready,
   input ring_out1_ready,
 
+  // Interface connections for local_in_ready through local_out_ready.
   output local_in_ready,
   input  local_out_ready
 );
 
-  dii_flit ring_fwd0;
-  dii_flit ring_fwd1;
-  dii_flit ring_local0;
-  dii_flit ring_local1;
-  dii_flit ring_muxed;
+  // Forward traffic between the two ring channels and the local port.
+  dii_flit_t ring_fwd0;
+  dii_flit_t ring_fwd1;
+  dii_flit_t ring_local0;
+  dii_flit_t ring_local1;
+  dii_flit_t ring_muxed;
 
-  logic    ring_fwd0_ready;
-  logic    ring_fwd1_ready;
-  logic    ring_local0_ready;
-  logic    ring_local1_ready;
-  logic    ring_muxed_ready;
+  // Working values for ring_fwd0_ready through ring_muxed_ready.
+  logic ring_fwd0_ready;
+  logic ring_fwd1_ready;
+  logic ring_local0_ready;
+  logic ring_local1_ready;
+  logic ring_muxed_ready;
 
+  // Connect the demux0 interface.
   peripheral_dbg_soc_ring_router_demux u_demux0 (
     .*,
     .in_ring        (ring_in0),
@@ -89,6 +102,7 @@ module peripheral_dbg_soc_ring_router #(
     .out_ring_ready (ring_fwd0_ready)
   );
 
+  // Connect the demux1 interface.
   peripheral_dbg_soc_ring_router_demux u_demux1 (
     .*,
     .in_ring        (ring_in1),
@@ -99,6 +113,7 @@ module peripheral_dbg_soc_ring_router #(
     .out_ring_ready (ring_fwd1_ready)
   );
 
+  // Connect the mux local interface.
   peripheral_dbg_soc_ring_router_mux_rr u_mux_local (
     .*,
     .in0          (ring_local0),
@@ -109,6 +124,7 @@ module peripheral_dbg_soc_ring_router #(
     .out_mux_ready(local_out_ready)
   );
 
+  // Connect the mux ring0 interface.
   peripheral_dbg_soc_ring_router_mux u_mux_ring0 (
     .*,
     .in_ring       (ring_fwd0),
@@ -119,6 +135,7 @@ module peripheral_dbg_soc_ring_router #(
     .out_mux_ready (ring_muxed_ready)
   );
 
+  // Connect the buffer0 interface.
   peripheral_dbg_soc_dii_buffer #(
     .BUF_SIZE(BUFFER_SIZE)
   ) u_buffer0 (
@@ -130,6 +147,7 @@ module peripheral_dbg_soc_ring_router #(
     .flit_out_ready(ring_out0_ready)
   );
 
+  // Connect the buffer1 interface.
   peripheral_dbg_soc_dii_buffer #(
     .BUF_SIZE(BUFFER_SIZE)
   ) u_buffer1 (

@@ -39,14 +39,25 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Share the clock, reset and debug signals with the test driver.
 interface peripheral_design_if (
+  // Clock for synchronous test activity.
   input logic clk
 );
-  logic    rst;
-  dii_flit mam_in, mam_out;
-  logic    mam_in_ready, mam_out_ready;
-  dii_flit uart_in, uart_out;
-  logic    uart_in_ready, uart_out_ready;
+  // System timing and reset.
+  logic      rst;
+  // Memory access debug packets.
+  dii_flit_t mam_in;
+  dii_flit_t mam_out;
+  // Memory access channel backpressure.
+  logic      mam_in_ready;
+  logic      mam_out_ready;
+  // UART debug packets.
+  dii_flit_t uart_in;
+  dii_flit_t uart_out;
+  // UART channel backpressure.
+  logic      uart_in_ready;
+  logic      uart_out_ready;
 endinterface

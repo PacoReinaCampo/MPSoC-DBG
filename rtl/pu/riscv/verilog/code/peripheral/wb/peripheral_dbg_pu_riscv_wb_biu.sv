@@ -41,7 +41,9 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Transfer debug requests and return responses across clock domains.
 module peripheral_dbg_pu_riscv_wb_biu #(
+  // Byte order and bus widths for aligning debug transfers.
   parameter LITTLE_ENDIAN = 1,
   parameter ADDR_WIDTH    = 32,
   parameter DATA_WIDTH    = 32
@@ -59,20 +61,25 @@ module peripheral_dbg_pu_riscv_wb_biu #(
   input      [           3:0] biu_word_size,
 
   // WishBone Bus Interface Master signals
-  input wb_clk_i,
-  output wb_cyc_o,
-  output wb_stb_o,
-  output [2:0] wb_cti_o,
-  output [1:0] wb_bte_o,
-  output wb_we_o,
-  output [ADDR_WIDTH-1:0] wb_adr_o,
+  input                     wb_clk_i,
+  output                    wb_cyc_o,
+  output                    wb_stb_o,
+  output [             2:0] wb_cti_o,
+  output [             1:0] wb_bte_o,
+  output                    wb_we_o,
+  output [  ADDR_WIDTH-1:0] wb_adr_o,
   output [DATA_WIDTH/8-1:0] wb_sel_o,
-  output [DATA_WIDTH-1:0] wb_dat_o,
-  input [DATA_WIDTH-1:0] wb_dat_i,
-  input wb_ack_i,
-  input wb_err_i
+  output [  DATA_WIDTH-1:0] wb_dat_o,
+  input  [  DATA_WIDTH-1:0] wb_dat_i,
+  input                     wb_ack_i,
+  input                     wb_err_i
 );
 
+  // State encodings for the transfer sequencer.
+  localparam STATE_IDLE = 1'b0;
+  localparam STATE_TRANSFER = 1'b1;
+
+  // Latch the request address and associated transfer fields.
   logic [ADDR_WIDTH  -1:0] addr_reg;
   logic [DATA_WIDTH  -1:0] wdata_reg;
   logic [DATA_WIDTH/8-1:0] strb_reg;
@@ -81,15 +88,17 @@ module peripheral_dbg_pu_riscv_wb_biu #(
   logic                    str_sync;
   logic                    rdy_sync;
 
-  logic [             1:0] bus_rst_sync;
-  logic                    bus_rst;
-  logic                    rdy_sync_tff1;
-  logic                    rdy_sync_tff2;
-  logic                    rdy_sync_tff2q;
-  logic                    str_sync_bff1;
-  logic                    str_sync_bff2;
-  logic                    str_sync_bff2q;
+  // Synchronize request and completion events between clock domains.
+  logic [1:0] bus_rst_sync;
+  logic       bus_rst;
+  logic       rdy_sync_tff1;
+  logic       rdy_sync_tff2;
+  logic       rdy_sync_tff2q;
+  logic       str_sync_bff1;
+  logic       str_sync_bff2;
+  logic       str_sync_bff2q;
 
+  // A change in the synchronized request launches a bus transaction.
   logic                    start_toggle;
   logic                    xfer_ack;
   logic                    xfer_err;
@@ -100,8 +109,10 @@ module peripheral_dbg_pu_riscv_wb_biu #(
 
   // Byte-enable & write-data lane alignment (32-bit and 64-bit, LE and BE)
   generate
+    // Elaborate the align32 hardware for this configuration.
     if (DATA_WIDTH == 32) begin : gen_align32
-      always @(*) begin
+      // Compute wdata_aligned, be_dec from the current inputs.
+      always @(*) begin : p_wdata_aligned
         case (biu_word_size)
           4'h1: begin
             wdata_aligned = {4{biu_di[31:24]}};
@@ -126,30 +137,32 @@ module peripheral_dbg_pu_riscv_wb_biu #(
         endcase
       end
 
-      always @(*) begin
+      // Align the addressed portion of the returned bus word.
+      always @(*) begin : p_rdata_aligned
         case (size_reg)
           4'h1: begin
             case (addr_reg[1:0])
-              2'b00: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[ 7: 0]} : {24'h0, bus_rdata_in[31:24]};
-              2'b01: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[15: 8]} : {24'h0, bus_rdata_in[23:16]};
-              2'b10: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[23:16]} : {24'h0, bus_rdata_in[15: 8]};
-              2'b11: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[31:24]} : {24'h0, bus_rdata_in[ 7: 0]};
+              2'b00: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[7:0]} : {24'h0, bus_rdata_in[31:24]};
+              2'b01: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[15:8]} : {24'h0, bus_rdata_in[23:16]};
+              2'b10: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[23:16]} : {24'h0, bus_rdata_in[15:8]};
+              2'b11: rdata_aligned = (LITTLE_ENDIAN != 0) ? {24'h0, bus_rdata_in[31:24]} : {24'h0, bus_rdata_in[7:0]};
             endcase
           end
           4'h2: begin
             case (addr_reg[1])
-              1'b0: rdata_aligned = (LITTLE_ENDIAN != 0) ? {16'h0, bus_rdata_in[15: 0]} : {16'h0, bus_rdata_in[31:16]};
-              1'b1: rdata_aligned = (LITTLE_ENDIAN != 0) ? {16'h0, bus_rdata_in[31:16]} : {16'h0, bus_rdata_in[15: 0]};
+              1'b0: rdata_aligned = (LITTLE_ENDIAN != 0) ? {16'h0, bus_rdata_in[15:0]} : {16'h0, bus_rdata_in[31:16]};
+              1'b1: rdata_aligned = (LITTLE_ENDIAN != 0) ? {16'h0, bus_rdata_in[31:16]} : {16'h0, bus_rdata_in[15:0]};
             endcase
           end
           default: rdata_aligned = bus_rdata_in;
         endcase
       end
-    end else begin : gen_align64
-      always @(*) begin
+    end else begin : gen_align64  // Select the align64 hardware path.
+      // Compute wdata_aligned, be_dec from the current inputs.
+      always @(*) begin : p_wdata_aligned_64
         case (biu_word_size)
           4'h1: begin
-            wdata_aligned = {8{biu_di[DATA_WIDTH-1 -: 8]}};
+            wdata_aligned = {8{biu_di[DATA_WIDTH-1-:8]}};
             if (LITTLE_ENDIAN != 0) begin
               be_dec = 8'b0000_0001 << biu_addr[2:0];
             end else begin
@@ -157,7 +170,7 @@ module peripheral_dbg_pu_riscv_wb_biu #(
             end
           end
           4'h2: begin
-            wdata_aligned = {4{biu_di[DATA_WIDTH-1 -: 16]}};
+            wdata_aligned = {4{biu_di[DATA_WIDTH-1-:16]}};
             if (LITTLE_ENDIAN != 0) begin
               be_dec = 8'b0000_0011 << {biu_addr[2:1], 1'b0};
             end else begin
@@ -165,7 +178,7 @@ module peripheral_dbg_pu_riscv_wb_biu #(
             end
           end
           4'h4: begin
-            wdata_aligned = {2{biu_di[DATA_WIDTH-1 -: 32]}};
+            wdata_aligned = {2{biu_di[DATA_WIDTH-1-:32]}};
             if (LITTLE_ENDIAN != 0) begin
               be_dec = biu_addr[2] ? 8'b1111_0000 : 8'b0000_1111;
             end else begin
@@ -174,37 +187,42 @@ module peripheral_dbg_pu_riscv_wb_biu #(
           end
           default: begin
             wdata_aligned = biu_di;
-            be_dec        = {DATA_WIDTH/8{1'b1}};
+            be_dec        = {DATA_WIDTH / 8{1'b1}};
           end
         endcase
       end
 
-      always @(*) begin
+      // Align the addressed portion of the 64-bit bus word.
+      always @(*) begin : p_rdata_aligned_64
         case (size_reg)
           4'h1: begin
             case (addr_reg[2:0])
-              3'b000: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[ 7: 0]} : {56'h0, bus_rdata_in[63:56]};
-              3'b001: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[15: 8]} : {56'h0, bus_rdata_in[55:48]};
-              3'b010: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[23:16]} : {56'h0, bus_rdata_in[47:40]};
-              3'b011: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[31:24]} : {56'h0, bus_rdata_in[39:32]};
-              3'b100: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[39:32]} : {56'h0, bus_rdata_in[31:24]};
-              3'b101: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[47:40]} : {56'h0, bus_rdata_in[23:16]};
-              3'b110: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[55:48]} : {56'h0, bus_rdata_in[15: 8]};
-              3'b111: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[63:56]} : {56'h0, bus_rdata_in[ 7: 0]};
+              3'b000: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[7:0]} : {56'h0, bus_rdata_in[63:56]};
+              3'b001: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[15:8]} : {56'h0, bus_rdata_in[55:48]};
+              3'b010:
+              rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[23:16]} : {56'h0, bus_rdata_in[47:40]};
+              3'b011:
+              rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[31:24]} : {56'h0, bus_rdata_in[39:32]};
+              3'b100:
+              rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[39:32]} : {56'h0, bus_rdata_in[31:24]};
+              3'b101:
+              rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[47:40]} : {56'h0, bus_rdata_in[23:16]};
+              3'b110: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[55:48]} : {56'h0, bus_rdata_in[15:8]};
+              3'b111: rdata_aligned = (LITTLE_ENDIAN != 0) ? {56'h0, bus_rdata_in[63:56]} : {56'h0, bus_rdata_in[7:0]};
             endcase
           end
           4'h2: begin
             case (addr_reg[2:1])
-              2'b00: rdata_aligned = (LITTLE_ENDIAN != 0) ? {48'h0, bus_rdata_in[15: 0]} : {48'h0, bus_rdata_in[63:48]};
+              2'b00: rdata_aligned = (LITTLE_ENDIAN != 0) ? {48'h0, bus_rdata_in[15:0]} : {48'h0, bus_rdata_in[63:48]};
               2'b01: rdata_aligned = (LITTLE_ENDIAN != 0) ? {48'h0, bus_rdata_in[31:16]} : {48'h0, bus_rdata_in[47:32]};
               2'b10: rdata_aligned = (LITTLE_ENDIAN != 0) ? {48'h0, bus_rdata_in[47:32]} : {48'h0, bus_rdata_in[31:16]};
-              2'b11: rdata_aligned = (LITTLE_ENDIAN != 0) ? {48'h0, bus_rdata_in[63:48]} : {48'h0, bus_rdata_in[15: 0]};
+              2'b11: rdata_aligned = (LITTLE_ENDIAN != 0) ? {48'h0, bus_rdata_in[63:48]} : {48'h0, bus_rdata_in[15:0]};
             endcase
           end
           4'h4: begin
             case (addr_reg[2])
-              1'b0: rdata_aligned = (LITTLE_ENDIAN != 0) ? {32'h0, bus_rdata_in[31: 0]} : {32'h0, bus_rdata_in[63:32]};
-              1'b1: rdata_aligned = (LITTLE_ENDIAN != 0) ? {32'h0, bus_rdata_in[63:32]} : {32'h0, bus_rdata_in[31: 0]};
+              1'b0: rdata_aligned = (LITTLE_ENDIAN != 0) ? {32'h0, bus_rdata_in[31:0]} : {32'h0, bus_rdata_in[63:32]};
+              1'b1: rdata_aligned = (LITTLE_ENDIAN != 0) ? {32'h0, bus_rdata_in[63:32]} : {32'h0, bus_rdata_in[31:0]};
             endcase
           end
           default: rdata_aligned = bus_rdata_in;
@@ -214,11 +232,11 @@ module peripheral_dbg_pu_riscv_wb_biu #(
   endgenerate
 
   // TCK clock domain
-  always @(posedge biu_clk or posedge biu_rst) begin
+  always @(posedge biu_clk or posedge biu_rst) begin : p_addr_reg
     if (biu_rst) begin
       addr_reg  <= {ADDR_WIDTH{1'b0}};
       wdata_reg <= {DATA_WIDTH{1'b0}};
-      strb_reg  <= {DATA_WIDTH/8{1'b0}};
+      strb_reg  <= {DATA_WIDTH / 8{1'b0}};
       size_reg  <= 4'h4;
       wr_reg    <= 1'b0;
       str_sync  <= 1'b0;
@@ -232,7 +250,8 @@ module peripheral_dbg_pu_riscv_wb_biu #(
     end
   end
 
-  always @(posedge biu_clk or posedge biu_rst) begin
+  // Update rdy_sync_tff1, rdy_sync_tff2 on the rising edge of biu_clk.
+  always @(posedge biu_clk or posedge biu_rst) begin : p_rdy_sync_tff1
     if (biu_rst) begin
       rdy_sync_tff1  <= 1'b0;
       rdy_sync_tff2  <= 1'b0;
@@ -250,12 +269,12 @@ module peripheral_dbg_pu_riscv_wb_biu #(
     end
   end
 
-  localparam STATE_IDLE     = 1'b0;
-  localparam STATE_TRANSFER = 1'b1;
 
+  // Working values for wb_state.
   logic wb_state;
 
-  always @(posedge wb_clk_i or posedge biu_rst) begin
+  // Update bus_rst_sync on the rising edge of wb_clk_i.
+  always @(posedge wb_clk_i or posedge biu_rst) begin : p_bus_rst_sync
     if (biu_rst) begin
       bus_rst_sync <= 2'b11;
     end else begin
@@ -264,7 +283,8 @@ module peripheral_dbg_pu_riscv_wb_biu #(
   end
   assign bus_rst = bus_rst_sync[0];
 
-  always @(posedge wb_clk_i or posedge bus_rst) begin
+  // Update str_sync_bff1, str_sync_bff2 on the rising edge of wb_clk_i.
+  always @(posedge wb_clk_i or posedge bus_rst) begin : p_str_sync_bff1
     if (bus_rst) begin
       str_sync_bff1  <= 1'b0;
       str_sync_bff2  <= 1'b0;
@@ -279,7 +299,7 @@ module peripheral_dbg_pu_riscv_wb_biu #(
       str_sync_bff2q <= str_sync_bff2;
 
       if (xfer_ack) begin
-        biu_err  <= xfer_err;
+        biu_err <= xfer_err;
         if (wb_ack_i && !wr_reg) biu_do <= rdata_aligned;
         rdy_sync <= ~rdy_sync;
       end
@@ -299,11 +319,11 @@ module peripheral_dbg_pu_riscv_wb_biu #(
   assign xfer_err     = wb_err_i;
   assign bus_rdata_in = wb_dat_i;
 
-  assign wb_cti_o     = 3'b000;
-  assign wb_bte_o     = 2'b00;
-  assign wb_we_o      = wr_reg;
-  assign wb_adr_o     = addr_reg;
-  assign wb_sel_o     = strb_reg;
-  assign wb_dat_o     = wdata_reg;
+  assign wb_cti_o = 3'b000;
+  assign wb_bte_o = 2'b00;
+  assign wb_we_o  = wr_reg;
+  assign wb_adr_o = addr_reg;
+  assign wb_sel_o = strb_reg;
+  assign wb_dat_o = wdata_reg;
 
 endmodule

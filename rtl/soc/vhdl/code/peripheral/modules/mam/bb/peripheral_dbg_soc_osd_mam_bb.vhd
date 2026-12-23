@@ -39,11 +39,14 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Transfer memory requests and data between debug packets and the bus.
 
 entity peripheral_dbg_soc_osd_mam_bb is
   generic (
+    -- Bus widths and address windows for up to eight memory regions.
     DATA_WIDTH  : integer := 32;
     ADDR_WIDTH  : integer := 32;
     MAX_PKT_LEN : integer := 12;
@@ -66,50 +69,61 @@ entity peripheral_dbg_soc_osd_mam_bb is
     BASE_ADDR7  : integer := 0
   );
   port (
-    clk_i           : in  std_logic;
-    rst_i           : in  std_logic;
+    -- Clock and reset connections for the transfer logic.
+    clk_i : in    std_logic;
+    rst_i : in    std_logic;
 
-    debug_in        : in  dii_flit;
-    debug_out       : out dii_flit;
-    debug_in_ready  : out std_logic;
-    debug_out_ready : in  std_logic;
+    -- Debug interconnect flits and backpressure.
+    debug_in        : in    dii_flit_t;
+    debug_out       : out   dii_flit_t;
+    debug_in_ready  : out   std_logic;
+    debug_out_ready : in    std_logic;
 
-    id              : in  std_logic_vector(15 downto 0);
+    -- Module identifier used to address debug packets.
+    id : in    std_logic_vector(15 downto 0);
 
-    addr_o          : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    din_o           : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    en_o            : out std_logic;
-    we_o            : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-    dout_i          : in  std_logic_vector(DATA_WIDTH-1 downto 0)
+    -- Address and data exchange with the target.
+    addr_o : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    din_o  : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    en_o   : out   std_logic;
+    we_o   : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+    dout_i : in    std_logic_vector(DATA_WIDTH - 1 downto 0)
   );
 end entity peripheral_dbg_soc_osd_mam_bb;
 
+-- Implement the soc OSD mam bb datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_mam_bb is
 
+  -- Define sw.
   constant SW : integer := DATA_WIDTH / 8;
 
-  signal req_valid      : std_logic;
-  signal req_ready      : std_logic;
-  signal req_we         : std_logic;
-  signal req_addr       : std_logic_vector(ADDR_WIDTH-1 downto 0);
-  signal req_burst      : std_logic;
-  signal req_beats      : std_logic_vector(12 downto 0);
-  signal req_sync       : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal req_valid : std_logic;
+  signal req_ready : std_logic;
+  signal req_we    : std_logic;
+  signal req_addr  : std_logic_vector(ADDR_WIDTH - 1 downto 0);
+  signal req_burst : std_logic;
+  signal req_beats : std_logic_vector(12 downto 0);
+  signal req_sync  : std_logic;
 
+  -- Flow control and payload for the transfer handshake.
   signal write_valid    : std_logic;
-  signal write_data     : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal write_strb     : std_logic_vector(SW-1 downto 0);
+  signal write_data     : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal write_strb     : std_logic_vector(SW - 1 downto 0);
   signal write_ready    : std_logic;
   signal write_complete : std_logic;
 
-  signal read_valid     : std_logic;
-  signal read_data      : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal read_ready     : std_logic;
+  -- Flow control and payload for the transfer handshake.
+  signal read_valid : std_logic;
+  signal read_data  : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal read_ready : std_logic;
 
 begin
 
   write_complete <= '1';
 
+  -- Connect the mam interface.
   u_mam : entity work.peripheral_dbg_soc_osd_mam
     generic map (
       DATA_WIDTH  => DATA_WIDTH,
@@ -158,6 +172,7 @@ begin
       read_ready      => read_ready
     );
 
+  -- Connect the mam bb if interface.
   u_mam_bb_if : entity work.peripheral_dbg_soc_osd_mam_if_bb
     generic map (
       DATA_WIDTH => DATA_WIDTH,

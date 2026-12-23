@@ -40,98 +40,172 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use std.env.all;
-use work.peripheral_types_model_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use std.env.all;
+  use work.peripheral_types_model_pkg.all;
+
+-- Verify JTAG debug accesses using the Wishbone memory model.
 
 entity peripheral_types_testbench is
 end entity peripheral_types_testbench;
 
+-- Drive reset, generate the system clock and check the JTAG debug path.
+
 architecture test of peripheral_types_testbench is
+
+  -- System clock and reset signals.
   signal sys_clock  : std_logic := '0';
   signal sys_reset  : std_logic := '1';
   signal sys_resetn : std_logic;
-  signal tck_pad_i  : std_logic := '0';
-  signal tms_pad_i  : std_logic := '1';
-  signal tdi_pad_i  : std_logic := '0';
-  signal tdo_pad_o  : std_logic;
 
-  signal jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr : std_logic;
-  signal dbg_if_tdo, dbg_if_select : std_logic;
-  signal wb_adr, wb_dat, wb_sdt : std_logic_vector(31 downto 0);
-  signal wb_sel                 : std_logic_vector(3 downto 0);
-  signal wb_cti                 : std_logic_vector(2 downto 0);
-  signal wb_bte                 : std_logic_vector(1 downto 0);
-  signal wb_we, wb_cyc, wb_stb, wb_ack, wb_err, wb_cab : std_logic;
+  -- Scan clock, mode and serial data at the test access port.
+  signal tck_pad_i : std_logic := '0';
+  signal tms_pad_i : std_logic := '1';
+  signal tdi_pad_i : std_logic := '0';
+  signal tdo_pad_o : std_logic;
+
+  -- Internal data register controls and debug scan path.
+  signal jtag_tap_tdo        : std_logic;
+  signal jtag_tap_shift_dr   : std_logic;
+  signal jtag_tap_pause_dr   : std_logic;
+  signal jtag_tap_update_dr  : std_logic;
+  signal jtag_tap_capture_dr : std_logic;
+  signal dbg_if_tdo          : std_logic;
+  signal dbg_if_select       : std_logic;
+
+  -- Wishbone memory requests and responses.
+  signal wb_adr : std_logic_vector(31 downto 0);
+  signal wb_dat : std_logic_vector(31 downto 0);
+  signal wb_sdt : std_logic_vector(31 downto 0);
+  signal wb_sel : std_logic_vector(3 downto 0);
+  signal wb_cti : std_logic_vector(2 downto 0);
+  signal wb_bte : std_logic_vector(1 downto 0);
+  signal wb_we  : std_logic;
+  signal wb_cyc : std_logic;
+  signal wb_stb : std_logic;
+  signal wb_ack : std_logic;
+  signal wb_err : std_logic;
+  signal wb_cab : std_logic;
+
 begin
+
   sys_clock  <= not sys_clock after 10 ns;
   sys_resetn <= not sys_reset;
 
+  -- Decode the JTAG stimulus and route serial debug data to TDO.
   u_tap : entity work.tap_top
     port map (
-      tms_pad_i => tms_pad_i, tck_pad_i => tck_pad_i, trst_pad_i => sys_reset,
-      tdi_pad_i => tdi_pad_i, tdo_pad_o => tdo_pad_o, tdo_padoe_o => open,
-      shift_dr_o => jtag_tap_shift_dr, pause_dr_o => jtag_tap_pause_dr,
-      update_dr_o => jtag_tap_update_dr, capture_dr_o => jtag_tap_capture_dr,
-      tlr_o => open,
-      extest_select_o => open, sample_preload_select_o => open, mbist_select_o => open,
-      debug_select_o => dbg_if_select, tdo_o => jtag_tap_tdo,
-      debug_tdi_i => dbg_if_tdo, bs_chain_tdi_i => '0', mbist_tdi_i => '0'
+      tms_pad_i               => tms_pad_i,
+      tck_pad_i               => tck_pad_i,
+      trst_pad_i              => sys_reset,
+      tdi_pad_i               => tdi_pad_i,
+      tdo_pad_o               => tdo_pad_o,
+      tdo_padoe_o             => open,
+      shift_dr_o              => jtag_tap_shift_dr,
+      pause_dr_o              => jtag_tap_pause_dr,
+      update_dr_o             => jtag_tap_update_dr,
+      capture_dr_o            => jtag_tap_capture_dr,
+      tlr_o                   => open,
+      extest_select_o         => open,
+      sample_preload_select_o => open,
+      mbist_select_o          => open,
+      debug_select_o          => dbg_if_select,
+      tdo_o                   => jtag_tap_tdo,
+      debug_tdi_i             => dbg_if_tdo,
+      bs_chain_tdi_i          => '0',
+      mbist_tdi_i             => '0'
     );
 
+  -- Connect the debug interface to the TAP, CPU signals and memory bus.
   u_dut : entity work.peripheral_dbg_pu_or1k_top
     port map (
-      tck_i => tck_pad_i, tdi_i => jtag_tap_tdo, tdo_o => dbg_if_tdo, rst_i => sys_reset,
-      shift_dr_i => jtag_tap_shift_dr, pause_dr_i => jtag_tap_pause_dr,
-      update_dr_i => jtag_tap_update_dr, capture_dr_i => jtag_tap_capture_dr,
+      tck_i          => tck_pad_i,
+      tdi_i          => jtag_tap_tdo,
+      tdo_o          => dbg_if_tdo,
+      rst_i          => sys_reset,
+      shift_dr_i     => jtag_tap_shift_dr,
+      pause_dr_i     => jtag_tap_pause_dr,
+      update_dr_i    => jtag_tap_update_dr,
+      capture_dr_i   => jtag_tap_capture_dr,
       debug_select_i => dbg_if_select,
-      cpu0_clk_i => sys_clock, cpu0_addr_o => open, cpu0_data_i => X"CAFEBABE", cpu0_data_o => open,
-      cpu0_bp_i => '0', cpu0_stall_o => open, cpu0_stb_o => open, cpu0_we_o => open, cpu0_ack_i => '1', cpu0_rst_o => open,
-      cpu1_clk_i => sys_clock, cpu1_addr_o => open, cpu1_data_i => X"00000000", cpu1_data_o => open,
-      cpu1_bp_i => '0', cpu1_stall_o => open, cpu1_stb_o => open, cpu1_we_o => open, cpu1_ack_i => '1', cpu1_rst_o => open,
-      wb_clk_i     => sys_clock,
-      wb_rst_i     => sys_reset,
-      wb_adr_o     => wb_adr,
-      wb_dat_o     => wb_dat,
-      wb_dat_i     => wb_sdt,
-      wb_cyc_o     => wb_cyc,
-      wb_stb_o     => wb_stb,
-      wb_sel_o     => wb_sel,
-      wb_we_o      => wb_we,
-      wb_ack_i     => wb_ack,
-      wb_cab_o     => wb_cab,
-      wb_err_i     => wb_err,
-      wb_cti_o     => wb_cti,
-      wb_bte_o     => wb_bte,
-      wb_jsp_adr_i => (others => '0'),
-      wb_jsp_dat_o => open,
-      wb_jsp_dat_i => (others => '0'),
-      wb_jsp_cyc_i => '0',
-      wb_jsp_stb_i => '0',
-      wb_jsp_sel_i => "0000",
-      wb_jsp_we_i  => '0',
-      wb_jsp_ack_o => open,
-      wb_jsp_cab_i => '0',
-      wb_jsp_err_o => open,
-      wb_jsp_cti_i => "000",
-      wb_jsp_bte_i => "00",
-      int_o        => open
+      cpu0_clk_i     => sys_clock,
+      cpu0_addr_o    => open,
+      cpu0_data_i    => X"CAFEBABE",
+      cpu0_data_o    => open,
+      cpu0_bp_i      => '0',
+      cpu0_stall_o   => open,
+      cpu0_stb_o     => open,
+      cpu0_we_o      => open,
+      cpu0_ack_i     => '1',
+      cpu0_rst_o     => open,
+      cpu1_clk_i     => sys_clock,
+      cpu1_addr_o    => open,
+      cpu1_data_i    => X"00000000",
+      cpu1_data_o    => open,
+      cpu1_bp_i      => '0',
+      cpu1_stall_o   => open,
+      cpu1_stb_o     => open,
+      cpu1_we_o      => open,
+      cpu1_ack_i     => '1',
+      cpu1_rst_o     => open,
+      wb_clk_i       => sys_clock,
+      wb_rst_i       => sys_reset,
+      wb_adr_o       => wb_adr,
+      wb_dat_o       => wb_dat,
+      wb_dat_i       => wb_sdt,
+      wb_cyc_o       => wb_cyc,
+      wb_stb_o       => wb_stb,
+      wb_sel_o       => wb_sel,
+      wb_we_o        => wb_we,
+      wb_ack_i       => wb_ack,
+      wb_cab_o       => wb_cab,
+      wb_err_i       => wb_err,
+      wb_cti_o       => wb_cti,
+      wb_bte_o       => wb_bte,
+      wb_jsp_adr_i   => (others => '0'),
+      wb_jsp_dat_o   => open,
+      wb_jsp_dat_i   => (others => '0'),
+      wb_jsp_cyc_i   => '0',
+      wb_jsp_stb_i   => '0',
+      wb_jsp_sel_i   => "0000",
+      wb_jsp_we_i    => '0',
+      wb_jsp_ack_o   => open,
+      wb_jsp_cab_i   => '0',
+      wb_jsp_err_o   => open,
+      wb_jsp_cti_i   => "000",
+      wb_jsp_bte_i   => "00",
+      int_o          => open
     );
 
+  -- Provide the readback target for debug writes.
   u_ram : entity work.peripheral_dbg_ram_b3_wb
     port map (
-      wb_clk_i => sys_clock, wb_rst_i => sys_reset,
-      wb_adr_i => wb_adr, wb_dat_i => wb_dat, wb_sel_i => wb_sel,
-      wb_we_i  => wb_we,  wb_bte_i => wb_bte, wb_cti_i => wb_cti,
-      wb_cyc_i => wb_cyc, wb_stb_i => wb_stb,
-      wb_ack_o => wb_ack, wb_err_o => wb_err, wb_rty_o => open, wb_dat_o => wb_sdt
+      wb_clk_i => sys_clock,
+      wb_rst_i => sys_reset,
+      wb_adr_i => wb_adr,
+      wb_dat_i => wb_dat,
+      wb_sel_i => wb_sel,
+      wb_we_i  => wb_we,
+      wb_bte_i => wb_bte,
+      wb_cti_i => wb_cti,
+      wb_cyc_i => wb_cyc,
+      wb_stb_i => wb_stb,
+      wb_ack_o => wb_ack,
+      wb_err_o => wb_err,
+      wb_rty_o => open,
+      wb_dat_o => wb_sdt
     );
 
-  stimulus : process
+  -- Replay the transaction table in order and compare each returned word.
+  p_stimulus : process
+
+    -- Readback data and checksum status for the current test vector.
     variable rd_buf : word4_t;
     variable crc_ok : std_logic;
+
   begin
+
     sys_reset <= '1';
     wait for 200 ns;
     sys_reset <= '0';
@@ -140,24 +214,37 @@ begin
     jtag_init_debug(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o, "00");
 
     for idx in DBG_TEST_VECTOR'range loop
+
       if DBG_TEST_VECTOR(idx).is_write then
         adbg_burst_write32(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o,
-          DBG_TEST_VECTOR(idx).addr, DBG_TEST_VECTOR(idx).data, DBG_TEST_VECTOR(idx).nwords, crc_ok);
-        assert crc_ok = '1' report "Types write CRC error" severity failure;
+                           DBG_TEST_VECTOR(idx).addr, DBG_TEST_VECTOR(idx).data, DBG_TEST_VECTOR(idx).nwords, crc_ok);
+        -- The target must accept the transmitted checksum.
+        a_write_crc : assert crc_ok = '1'
+          report "Types write CRC error" severity failure;
         wait for 400 ns;
       else
         adbg_burst_read32(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o,
-          DBG_TEST_VECTOR(idx).addr, rd_buf, DBG_TEST_VECTOR(idx).nwords, crc_ok);
-        assert crc_ok = '1' report "Types read CRC error" severity failure;
+                          DBG_TEST_VECTOR(idx).addr, rd_buf, DBG_TEST_VECTOR(idx).nwords, crc_ok);
+        -- The returned checksum must match the received data.
+        a_read_crc : assert crc_ok = '1'
+          report "Types read CRC error" severity failure;
+
         for w in 0 to DBG_TEST_VECTOR(idx).nwords - 1 loop
-          assert rd_buf(w) = DBG_TEST_VECTOR(idx).data(w)
+
+          -- Readback must match the corresponding write data.
+          a_readback : assert rd_buf(w) = DBG_TEST_VECTOR(idx).data(w)
             report "Types data mismatch at case " & integer'image(idx)
             severity failure;
+
         end loop;
+
       end if;
+
     end loop;
 
     report "PASS [types/pu/or1k/wb]: " & integer'image(DBG_TEST_VECTOR'length) & " typed vectors verified";
     stop;
-  end process;
+
+  end process p_stimulus;
+
 end architecture test;

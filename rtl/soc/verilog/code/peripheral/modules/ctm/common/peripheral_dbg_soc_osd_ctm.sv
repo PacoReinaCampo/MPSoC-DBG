@@ -38,23 +38,28 @@
 //   Stefan Wallentowitz <stefan.wallentowitz@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Capture core execution events for tracing.
 module peripheral_dbg_soc_osd_ctm #(
   parameter ADDR_WIDTH  = 64,  // width of memory addresses
   parameter DATA_WIDTH  = 64,  // system word length
   parameter MAX_PKT_LEN = 12   // maximum length of a DI packet in flits
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit debug_in,
-  output          debug_in_ready,
-  output dii_flit debug_out,
-  input           debug_out_ready,
+  // Debug interconnect flits and backpressure.
+  input  dii_flit_t debug_in,
+  output            debug_in_ready,
+  output dii_flit_t debug_out,
+  input             debug_out_ready,
 
+  // Qualify the current trace sample.
   input                  trace_valid,
   input [ADDR_WIDTH-1:0] trace_pc,
   input [ADDR_WIDTH-1:0] trace_npc,
@@ -75,8 +80,10 @@ module peripheral_dbg_soc_osd_ctm #(
   input [DATA_WIDTH-1:0] trace_time
 );
 
+  // Define ew.
   localparam EW = 3 + 32 + 2 + ADDR_WIDTH + ADDR_WIDTH;
 
+  // Debug register access request and response fields.
   logic        reg_request;
   logic        reg_write;
   logic [15:0] reg_addr;
@@ -86,15 +93,22 @@ module peripheral_dbg_soc_osd_ctm #(
   logic        reg_err;
   logic [15:0] reg_rdata;
 
+  // Suspend event delivery while the interface is stalled.
   logic        stall;
   logic [15:0] event_dest;
 
-  dii_flit dp_out, dp_in;
+  // Packets exchanged with the debug port.
+  dii_flit_t dp_out;
+  dii_flit_t dp_in;
 
-  logic dp_out_ready, dp_in_ready;
+  // Backpressure on the debug packet path.
+  logic dp_out_ready;
+  logic dp_in_ready;
 
-  reg   [   1:0] prv_reg;
+  // Working values for prv_reg.
+  reg [1:0] prv_reg;
 
+  // Flow control and payload for the transfer handshake.
   logic [EW-1:0] sample_data;
   logic          sample_valid;
   logic [  31:0] timestamp;
@@ -107,8 +121,10 @@ module peripheral_dbg_soc_osd_ctm #(
   logic          packet_valid;
   logic          packet_ready;
 
-  logic          sample_prvchange;
+  // Working values for sample_prvchange.
+  logic sample_prvchange;
 
+  // Connect the regaccess interface.
   peripheral_dbg_soc_osd_regaccess_layer #(
     .MOD_VENDOR  (16'h1),
     .MOD_TYPE    (16'h5),
@@ -127,7 +143,8 @@ module peripheral_dbg_soc_osd_ctm #(
   // this module cannot receive data except for configuration packets
   assign dp_in_ready = 1'b0;
 
-  always @(*) begin
+  // Compute reg_ack, reg_rdata from the current inputs.
+  always @(*) begin : p_reg_ack
     reg_ack   = 1;
     reg_rdata = 'x;
     reg_err   = 0;
@@ -139,16 +156,18 @@ module peripheral_dbg_soc_osd_ctm #(
     endcase
   end
 
-  always_ff @(posedge clk) begin
+  // Update prv_reg on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_prv_reg
     prv_reg <= trace_prv;
   end
 
   assign sample_prvchange = (prv_reg != trace_prv);
 
-  assign sample_valid     = (trace_valid & !trace_mem & (trace_jal | trace_jalr)) | sample_prvchange;
+  assign sample_valid = (trace_valid & !trace_mem & (trace_jal | trace_jalr)) | sample_prvchange;
 
-  assign sample_data      = {sample_prvchange, trace_jal, trace_jalr, trace_prv, trace_pc, trace_npc, timestamp};
+  assign sample_data = {sample_prvchange, trace_jal, trace_jalr, trace_prv, trace_pc, trace_npc, timestamp};
 
+  // Connect the timestamp interface.
   peripheral_dbg_soc_osd_timestamp #(
     .WIDTH(32)
   ) u_timestamp (
@@ -158,6 +177,7 @@ module peripheral_dbg_soc_osd_ctm #(
     .timestamp(timestamp)
   );
 
+  // Connect the sample interface.
   peripheral_dbg_soc_osd_tracesample #(
     .WIDTH(EW)
   ) u_sample (
@@ -171,6 +191,7 @@ module peripheral_dbg_soc_osd_ctm #(
     .fifo_ready   (fifo_ready)
   );
 
+  // Connect the buffer interface.
   peripheral_dbg_soc_osd_fifo #(
     .WIDTH(EW + 1),
     .DEPTH(8)
@@ -186,6 +207,7 @@ module peripheral_dbg_soc_osd_ctm #(
     .out_ready(packet_ready)
   );
 
+  // Connect the packetization interface.
   peripheral_dbg_soc_osd_event_packetization_fixedwidth #(
     .DATA_WIDTH (EW),
     .MAX_PKT_LEN(MAX_PKT_LEN)

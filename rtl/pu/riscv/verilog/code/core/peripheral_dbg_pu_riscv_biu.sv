@@ -41,6 +41,7 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_pu_riscv_biu #(
+  // Tile dimensions, cores per tile and processor address and data widths.
   parameter X              = 2,
   parameter Y              = 2,
   parameter Z              = 2,
@@ -74,8 +75,10 @@ module peripheral_dbg_pu_riscv_biu #(
   // Constants
   //////////////////////////////////////////////////////////////////////////////
 
+  // Define num cores.
   localparam NUM_CORES = X * Y * Z * CORES_PER_TILE;
 
+  // State encodings for the transfer sequencer.
   localparam STATE_IDLE = 1'h0;
   localparam STATE_TRANSFER = 1'h1;
 
@@ -83,6 +86,7 @@ module peripheral_dbg_pu_riscv_biu #(
   // Variables
   //////////////////////////////////////////////////////////////////////////////
 
+  // Working values for cpu_data_int through cpu_stb_int.
   logic [CPU_DATA_WIDTH-1:0] cpu_data_int;
   logic                      cpu_ack_int;
   logic                      cpu_stb_int;
@@ -96,33 +100,35 @@ module peripheral_dbg_pu_riscv_biu #(
   logic [NUM_CORES-1:0]                     cpu_we;
 
   // Registers
-  reg   [CPU_ADDR_WIDTH-1:0] addr_reg;
-  reg   [CPU_DATA_WIDTH-1:0] data_in_reg;  // dbg->WB
-  reg   [CPU_DATA_WIDTH-1:0] data_out_reg;  // WB->dbg
-  reg                        wr_reg;
-  reg                        str_sync;  // This is 'active-toggle' rather than -high or -low.
-  reg                        rdy_sync;  // ditto, active-toggle
+  // Latch the request address and associated transfer fields.
+  reg [CPU_ADDR_WIDTH-1:0] addr_reg;
+  reg [CPU_DATA_WIDTH-1:0] data_in_reg;  // dbg->WB
+  reg [CPU_DATA_WIDTH-1:0] data_out_reg;  // WB->dbg
+  reg                      wr_reg;
+  reg                      str_sync;  // This is 'active-toggle' rather than -high or -low.
+  reg                      rdy_sync;  // ditto, active-toggle
 
   // Sync registers.  TFF indicates TCK domain, WBFF indicates cpu_clk domain
-  reg                        rdy_sync_tff1;
-  reg                        rdy_sync_tff2;
-  reg                        rdy_sync_tff2q;  // used to detect toggles
-  reg                        str_sync_wbff1;
-  reg                        str_sync_wbff2;
-  reg                        str_sync_wbff2q;  // used to detect toggles
+  reg rdy_sync_tff1;
+  reg rdy_sync_tff2;
+  reg rdy_sync_tff2q;  // used to detect toggles
+  reg str_sync_wbff1;
+  reg str_sync_wbff2;
+  reg str_sync_wbff2q;  // used to detect toggles
 
   // Control Signals
-  reg                        data_o_en;  // latch wb_data_i
-  reg                        rdy_sync_en;  // toggle the rdy_sync signal, indicate ready to TCK domain
+  reg data_o_en;  // latch wb_data_i
+  reg rdy_sync_en;  // toggle the rdy_sync signal, indicate ready to TCK domain
 
   // Internal signals
-  wire                       start_toggle;  // CPU domain, indicates a toggle on the start strobe
+  wire start_toggle;  // CPU domain, indicates a toggle on the start strobe
 
-  logic                      valid_selection;  // set to 1 if value in input selection signal is < X*Y*Z*CORES_PER_TILE
+  logic valid_selection;  // set to 1 if value in input selection signal is < X*Y*Z*CORES_PER_TILE
 
-  reg                        cpu_fsm_state;
-  reg                        next_fsm_state;
+  reg cpu_fsm_state;
+  reg next_fsm_state;
 
+  // Index the elements in the transfer loop.
   genvar i;
 
   //////////////////////////////////////////////////////////////////////////////
@@ -137,7 +143,7 @@ module peripheral_dbg_pu_riscv_biu #(
   // domain synchronization
 
   // Latch input data on 'start' strobe, if ready.
-  always @(posedge tck_i or posedge tlr_i) begin
+  always @(posedge tck_i or posedge tlr_i) begin : p_addr_reg
     if (tlr_i) begin
       addr_reg    <= '0;
       data_in_reg <= '0;
@@ -155,7 +161,7 @@ module peripheral_dbg_pu_riscv_biu #(
 
   // Create toggle-active strobe signal for clock sync.  This will start a transaction
   // to the CPU once the toggle propagates to the FSM in the cpu_clk domain.
-  always @(posedge tck_i or posedge tlr_i) begin
+  always @(posedge tck_i or posedge tlr_i) begin : p_str_sync
     if (tlr_i) begin
       str_sync <= 1'b0;
     end else if (strobe_i && rdy_o) begin
@@ -164,7 +170,7 @@ module peripheral_dbg_pu_riscv_biu #(
   end
 
   // Create rdy_o output.  Set on reset, clear on strobe (if set), set on input toggle
-  always @(posedge tck_i or posedge tlr_i) begin
+  always @(posedge tck_i or posedge tlr_i) begin : p_rdy_sync_tff1
     if (tlr_i) begin
       rdy_sync_tff1  <= 1'b0;
       rdy_sync_tff2  <= 1'b0;
@@ -194,7 +200,9 @@ module peripheral_dbg_pu_riscv_biu #(
   assign cpu_ack    = cpu_ack_i;
 
   generate
+    // Elaborate the out hardware for this configuration.
     for (i = 0; i < NUM_CORES; i = i + 1) begin : gen_out
+      // Interconnect for selected.
       wire selected;
 
       assign selected     = ({28'd0, cpu_select_i} == i);
@@ -205,7 +213,9 @@ module peripheral_dbg_pu_riscv_biu #(
     end
   endgenerate
 
-  always @(*) begin : proc_cpu_in_mux
+  // Compute cpu_data_int, cpu_ack_int from the current inputs.
+  always @(*) begin : p_cpu_in_mux
+    // Working values for ix.
     integer ix;
     cpu_data_int = '0;
     cpu_ack_int  = 1'b0;
@@ -220,7 +230,7 @@ module peripheral_dbg_pu_riscv_biu #(
   // CPU clock domain
 
   // synchronize the start strobe
-  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin
+  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin : p_str_sync_wbff1
     if (~cpu_rstn_i) begin
       str_sync_wbff1  <= 1'b0;
       str_sync_wbff2  <= 1'b0;
@@ -235,7 +245,7 @@ module peripheral_dbg_pu_riscv_biu #(
   assign start_toggle = (str_sync_wbff2 != str_sync_wbff2q);
 
   // CPU->dbg data register
-  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin
+  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin : p_data_out_reg
     if (~cpu_rstn_i) begin
       data_out_reg <= '0;
     end else if (data_o_en) begin
@@ -244,7 +254,7 @@ module peripheral_dbg_pu_riscv_biu #(
   end
 
   // Create a toggle-active ready signal to send to the TCK domain
-  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin
+  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin : p_rdy_sync
     if (~cpu_rstn_i) rdy_sync <= 1'b0;
     else if (rdy_sync_en) rdy_sync <= ~rdy_sync;
   end
@@ -255,7 +265,7 @@ module peripheral_dbg_pu_riscv_biu #(
   // accesses.
 
   // Sequential bit
-  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin
+  always @(posedge cpu_clk_i or negedge cpu_rstn_i) begin : p_cpu_fsm_state
     if (~cpu_rstn_i) begin
       cpu_fsm_state <= STATE_IDLE;
     end else begin
@@ -264,7 +274,7 @@ module peripheral_dbg_pu_riscv_biu #(
   end
 
   // Determination of next state (combinatorial)
-  always @(*) begin
+  always @(*) begin : p_next_fsm_state
     case (cpu_fsm_state)
       STATE_IDLE: begin
         if (start_toggle && !cpu_ack_int) begin
@@ -284,7 +294,7 @@ module peripheral_dbg_pu_riscv_biu #(
   end
 
   // Outputs of state machine (combinatorial)
-  always @(*) begin
+  always @(*) begin : p_rdy_sync_en
     rdy_sync_en = 1'b0;
     data_o_en   = 1'b0;
     cpu_stb_int = 1'b0;

@@ -39,13 +39,17 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_mam_if_bb #(
+  // Data width and related transfer limits.
   parameter  DATA_WIDTH = 32,
   parameter  ADDR_WIDTH = 32,
+  // Define sw.
   localparam SW         = DATA_WIDTH / 8
 ) (
-  input                         clk_i,
-  input                         rst_i,
+  // Clock and reset connections for the transfer logic.
+  input clk_i,
+  input rst_i,
 
+  // Flow control and payload for the transfer handshake.
   input                         req_valid,
   output reg                    req_ready,
   input                         req_we,
@@ -53,22 +57,26 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
   input                         req_burst,
   input      [            12:0] req_beats,
 
+  // Flow control and payload for the transfer handshake.
   input                         write_valid,
   input      [DATA_WIDTH  -1:0] write_data,
   input      [SW          -1:0] write_strb,
   output reg                    write_ready,
 
+  // Flow control and payload for the transfer handshake.
   output reg                    read_valid,
   output reg [DATA_WIDTH  -1:0] read_data,
   input                         read_ready,
 
-  output     [ADDR_WIDTH  -1:0] addr_o,
-  output     [DATA_WIDTH  -1:0] din_o,
-  output                        en_o,
-  output     [SW          -1:0] we_o,
-  input      [DATA_WIDTH  -1:0] dout_i
+  // Interface connections for addr_o through dout_i.
+  output [ADDR_WIDTH  -1:0] addr_o,
+  output [DATA_WIDTH  -1:0] din_o,
+  output                    en_o,
+  output [SW          -1:0] we_o,
+  input  [DATA_WIDTH  -1:0] dout_i
 );
 
+  // Data representation for state.
   typedef enum logic [2:0] {
     STATE_IDLE,
     STATE_WWAIT,
@@ -77,15 +85,18 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
     STATE_READ_WAIT
   } state_t;
 
-  state_t                state;
-  reg [ADDR_WIDTH  -1:0] addr_reg;
-  reg [DATA_WIDTH  -1:0] wdata_reg;
-  reg [SW          -1:0] wstrb_reg;
-  reg                    burst_reg;
-  reg [DATA_WIDTH  -1:0] rdata_reg;
-  reg [            12:0] beats_reg;
+  // Track progress through the transfer sequence.
+  state_t                    state;
+  // Latch the request address and associated transfer fields.
+  reg     [ADDR_WIDTH  -1:0] addr_reg;
+  reg     [DATA_WIDTH  -1:0] wdata_reg;
+  reg     [SW          -1:0] wstrb_reg;
+  reg                        burst_reg;
+  reg     [DATA_WIDTH  -1:0] rdata_reg;
+  reg     [            12:0] beats_reg;
 
-  always_ff @(posedge clk_i) begin
+  // Update state, addr_reg on the rising edge of clk_i.
+  always_ff @(posedge clk_i) begin : p_state
     if (rst_i) begin
       state     <= STATE_IDLE;
       addr_reg  <= {ADDR_WIDTH{1'b0}};
@@ -156,15 +167,14 @@ module peripheral_dbg_soc_osd_mam_if_bb #(
     end
   end
 
-  assign req_ready   = (state == STATE_IDLE);
-  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) ||
-                       (state == STATE_WWAIT) ||
-                       ((state == STATE_WRITE) && (beats_reg > 13'd1));
-  assign read_valid  = (state == STATE_READ_WAIT);
-  assign read_data   = rdata_reg;
+  assign req_ready = (state == STATE_IDLE);
+  assign write_ready = ((state == STATE_IDLE) && req_valid && req_we) || (state == STATE_WWAIT) ||
+    ((state == STATE_WRITE) && (beats_reg > 13'd1));
+  assign read_valid = (state == STATE_READ_WAIT);
+  assign read_data = rdata_reg;
 
-  assign addr_o      = addr_reg;
-  assign din_o       = wdata_reg;
-  assign en_o        = (state == STATE_WRITE) || (state == STATE_READ_REQ);
-  assign we_o        = (state == STATE_WRITE) ? wstrb_reg : {SW{1'b0}};
+  assign addr_o = addr_reg;
+  assign din_o  = wdata_reg;
+  assign en_o   = (state == STATE_WRITE) || (state == STATE_READ_REQ);
+  assign we_o   = (state == STATE_WRITE) ? wstrb_reg : {SW{1'b0}};
 endmodule

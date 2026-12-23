@@ -39,12 +39,15 @@
 //   Thomas Leyk <thomas.leyk@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Exchange debug packets with the UART.
 module peripheral_dbg_soc_osd_dem_uart_16550 (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Bus request control, addressing and transfer data.
   input            bus_req,
   input      [2:0] bus_addr,
   input            bus_write,
@@ -52,19 +55,24 @@ module peripheral_dbg_soc_osd_dem_uart_16550 (
   output reg       bus_ack,
   output reg [7:0] bus_rdata,
 
+  // Suppress delivery of a discarded packet.
   input drop,
 
+  // Flow control and payload for the transfer handshake.
   output reg       out_valid,
   output reg [7:0] out_char,
   input            out_ready,
 
+  // Flow control and payload for the transfer handshake.
   input            in_valid,
   input      [7:0] in_char,
   output reg       in_ready,
 
+  // Interrupt request to the processor.
   output irq
 );
 
+  // Define reg rbr thr and related encodings.
   localparam REG_RBR_THR = 0;
   localparam REG_IER = 1;
   localparam REG_IIR_FCR = 2;
@@ -85,22 +93,29 @@ module peripheral_dbg_soc_osd_dem_uart_16550 (
   // DLAB (LCR7):
   // 0: RBR, THR and IER accessible (during communication)
   // 1: DLL and DLM accessible (during initialization to set baud rate)
-  logic [ 7:0] lcr;
-  logic [ 7:0] nxt_lcr;
+  logic [7:0] lcr;
+  logic [7:0] nxt_lcr;
 
+  // Current and next baud rate divisor.
   logic [15:0] divisor;
   logic [15:0] nxt_divisor;
 
   // Interrupt enable registers
-  logic erbfi, etbei, elsi;
-  logic nxt_erbfi, nxt_etbei, nxt_elsi;
+  logic erbfi;
+  logic etbei;
+  logic elsi;
+  logic nxt_erbfi;
+  logic nxt_etbei;
+  logic nxt_elsi;
 
   // Interrupts
+  // Receive, transmit and line-status interrupt sources.
   logic irq_rbf;
   logic irq_tbe;
   logic irq_ls;
 
   // FIFO
+  // Control FIFO operation, clearing and DMA mode.
   logic fifo_enable;
   logic fifo_rx_clear;
   logic fifo_tx_clear;
@@ -110,15 +125,17 @@ module peripheral_dbg_soc_osd_dem_uart_16550 (
   logic nxt_fifo_tx_clear;
   logic nxt_dma_mode;
 
+  // Select the UART divisor latch.
   logic dlab;
 
   assign irq_rbf = erbfi & in_valid;  // Receive data available
   assign irq_tbe = etbei & (out_ready | drop);  // (THRE) Transmitter holding register empty
   assign irq_ls  = elsi & 1'b0;  // Receiver line status
 
-  assign irq     = irq_rbf | irq_tbe | irq_ls;
+  assign irq = irq_rbf | irq_tbe | irq_ls;
 
-  always_ff @(posedge clk) begin
+  // Update erbfi, etbei on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_erbfi
     if (rst) begin
       erbfi         <= 1'b0;
       etbei         <= 1'b0;
@@ -142,11 +159,12 @@ module peripheral_dbg_soc_osd_dem_uart_16550 (
     end
   end
 
-  assign dlab    = lcr[7];
+  assign dlab = lcr[7];
 
   assign bus_ack = bus_req;
 
-  always_comb begin
+  // Compute nxt_erbfi, nxt_etbei from the current inputs.
+  always_comb begin : p_nxt_erbfi
     nxt_erbfi         = erbfi;
     nxt_etbei         = etbei;
     nxt_elsi          = elsi;
@@ -157,10 +175,10 @@ module peripheral_dbg_soc_osd_dem_uart_16550 (
     nxt_lcr           = lcr;
     nxt_divisor       = divisor;
 
-    out_char          = 8'h0;
-    out_valid         = 1'b0;
-    in_ready          = 1'b0;
-    bus_rdata         = 8'h0;
+    out_char  = 8'h0;
+    out_valid = 1'b0;
+    in_ready  = 1'b0;
+    bus_rdata = 8'h0;
 
     if (bus_req) begin
       case (bus_addr)

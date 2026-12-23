@@ -39,55 +39,65 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_pkg.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_pkg.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Route debug packets through the ring.
 
 entity peripheral_dbg_soc_debug_ring is
   generic (
+    -- Number of local debug ports and routing parameters.
     PORTS        : integer := 1;
     BUFFER_SIZE  : integer := 4;
     SUBNET_BITS  : integer := 6;
     LOCAL_SUBNET : integer := 0
   );
   port (
-    clk           : in  std_logic;
-    rst           : in  std_logic;
-    id_map        : in  slv16_vector(PORTS-1 downto 0);
-    dii_in        : in  dii_flit_vector(PORTS-1 downto 0);
-    dii_in_ready  : out std_logic_vector(PORTS-1 downto 0);
-    dii_out       : out dii_flit_vector(PORTS-1 downto 0);
-    dii_out_ready : in  std_logic_vector(PORTS-1 downto 0)
+    -- Clock and reset connections for the transfer logic.
+    clk           : in    std_logic;
+    rst           : in    std_logic;
+    id_map        : in    slv16_vector_t(PORTS - 1 downto 0);
+    dii_in        : in    dii_flit_vector_t(PORTS - 1 downto 0);
+    dii_in_ready  : out   std_logic_vector(PORTS - 1 downto 0);
+    dii_out       : out   dii_flit_vector_t(PORTS - 1 downto 0);
+    dii_out_ready : in    std_logic_vector(PORTS - 1 downto 0)
   );
 end entity peripheral_dbg_soc_debug_ring;
+
+-- Implement the soc debug ring datapath and control.
 
 architecture rtl of peripheral_dbg_soc_debug_ring is
 
   component peripheral_dbg_soc_debug_ring_expand is
     generic (
+      -- Number of local debug ports and routing parameters.
       PORTS       : integer := 1;
       BUFFER_SIZE : integer := 4
     );
     port (
-      clk           : in  std_logic;
-      rst           : in  std_logic;
-      id_map        : in  slv16_vector(PORTS-1 downto 0);
-      dii_in        : in  dii_flit_vector(PORTS-1 downto 0);
-      dii_in_ready  : out std_logic_vector(PORTS-1 downto 0);
-      dii_out       : out dii_flit_vector(PORTS-1 downto 0);
-      dii_out_ready : in  std_logic_vector(PORTS-1 downto 0);
-      ext_in        : in  dii_flit_vector(1 downto 0);
-      ext_in_ready  : out std_logic_vector(1 downto 0);
-      ext_out       : out dii_flit_vector(1 downto 0);
-      ext_out_ready : in  std_logic_vector(1 downto 0)
+      -- Clock and reset connections for the transfer logic.
+      clk           : in    std_logic;
+      rst           : in    std_logic;
+      id_map        : in    slv16_vector_t(PORTS - 1 downto 0);
+      dii_in        : in    dii_flit_vector_t(PORTS - 1 downto 0);
+      dii_in_ready  : out   std_logic_vector(PORTS - 1 downto 0);
+      dii_out       : out   dii_flit_vector_t(PORTS - 1 downto 0);
+      dii_out_ready : in    std_logic_vector(PORTS - 1 downto 0);
+      ext_in        : in    dii_flit_vector_t(1 downto 0);
+      ext_in_ready  : out   std_logic_vector(1 downto 0);
+      ext_out       : out   dii_flit_vector_t(1 downto 0);
+      ext_out_ready : in    std_logic_vector(1 downto 0)
     );
   end component;
 
-  signal ext_port     : dii_flit_vector(1 downto 0);
+  -- External ring traffic and backpressure.
+  signal ext_port     : dii_flit_vector_t(1 downto 0);
   signal ext_port_rdy : std_logic_vector(1 downto 0);
 
 begin
 
+  -- Connect the ring interface.
   u_ring : peripheral_dbg_soc_debug_ring_expand
     generic map (
       PORTS       => PORTS,

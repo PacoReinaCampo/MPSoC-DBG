@@ -41,51 +41,56 @@
 
 `include "peripheral_dbg_pu_riscv_pkg.sv"
 
+// Decode JTAG serial port transfers.
 module peripheral_dbg_pu_riscv_jsp_module_tl #(
+  // Width of the JTAG serial port shift register in bits.
   parameter DBG_JSP_DATAREG_LEN = 64
 ) (
-  input                            rst_i,
+  // Reset the debug interface.
+  input rst_i,
 
   // JTAG signals
-  input                            tck_i,
-  input                            tdi_i,
-  output                           module_tdo_o,
+  input  tck_i,
+  input  tdi_i,
+  output module_tdo_o,
 
   // TAP states
-  input                            capture_dr_i,
-  input                            shift_dr_i,
-  input                            update_dr_i,
+  input capture_dr_i,
+  input shift_dr_i,
+  input update_dr_i,
 
+  // Shared scan data and control for the selected debug chain.
   input  [DBG_JSP_DATAREG_LEN-1:0] data_register_i,
   input                            module_select_i,
   output                           top_inhibit_o,
 
   // TileLink Bus Interface JSP slave
-  input tl_clk_i,
-  input tl_rst_i,
-  input [2:0] tl_a_opcode_i,
-  input [2:0] tl_a_param_i,
-  input [1:0] tl_a_size_i,
-  input [3:0] tl_a_source_i,
-  input [2:0] tl_a_address_i,
-  input [0:0] tl_a_mask_i,
-  input [7:0] tl_a_data_i,
-  input tl_a_corrupt_i,
-  input tl_a_valid_i,
-  output tl_a_ready_o,
+  input        tl_clk_i,
+  input        tl_rst_i,
+  input  [2:0] tl_a_opcode_i,
+  input  [2:0] tl_a_param_i,
+  input  [1:0] tl_a_size_i,
+  input  [3:0] tl_a_source_i,
+  input  [2:0] tl_a_address_i,
+  input  [0:0] tl_a_mask_i,
+  input  [7:0] tl_a_data_i,
+  input        tl_a_corrupt_i,
+  input        tl_a_valid_i,
+  output       tl_a_ready_o,
   output [2:0] tl_d_opcode_o,
   output [1:0] tl_d_param_o,
   output [1:0] tl_d_size_o,
   output [3:0] tl_d_source_o,
-  output tl_d_sink_o,
-  output tl_d_denied_o,
+  output       tl_d_sink_o,
+  output       tl_d_denied_o,
   output [7:0] tl_d_data_o,
-  output tl_d_corrupt_o,
-  output tl_d_valid_o,
-  input tl_d_ready_i,
-  output int_o
+  output       tl_d_corrupt_o,
+  output       tl_d_valid_o,
+  input        tl_d_ready_i,
+  output       int_o
 );
 
+  // A high push control writes a byte. A low level removes the oldest byte when enabled.
   logic       biu_clk;
   logic       biu_rst;
   logic [7:0] biu_di;
@@ -95,9 +100,10 @@ module peripheral_dbg_pu_riscv_jsp_module_tl #(
   logic       biu_rd_strobe;
   logic       biu_wr_strobe;
 
+  // Connect the JSP core interface.
   peripheral_dbg_pu_riscv_jsp_module_core #(
     .DBG_JSP_DATAREG_LEN(DBG_JSP_DATAREG_LEN)
-  ) jsp_core_inst (
+  ) u_jsp_core (
     .rst_i              (rst_i),
     .tck_i              (tck_i),
     .tdi_i              (tdi_i),
@@ -118,7 +124,8 @@ module peripheral_dbg_pu_riscv_jsp_module_tl #(
     .biu_wr_strobe      (biu_wr_strobe)
   );
 
-  peripheral_dbg_pu_riscv_jsp_tl_biu jsp_tl_biu_inst (
+  // Connect the JSP TL BIU interface.
+  peripheral_dbg_pu_riscv_jsp_tl_biu u_jsp_tl_biu (
     .tck_i            (biu_clk),
     .rst_i            (biu_rst),
     .data_i           (biu_di),
@@ -127,28 +134,28 @@ module peripheral_dbg_pu_riscv_jsp_module_tl #(
     .bytes_free_o     (biu_space_available),
     .rd_strobe_i      (biu_rd_strobe),
     .wr_strobe_i      (biu_wr_strobe),
-    .tl_clk_i(tl_clk_i),
-    .tl_rst_i(tl_rst_i),
-    .tl_a_opcode_i(tl_a_opcode_i),
-    .tl_a_param_i(tl_a_param_i),
-    .tl_a_size_i(tl_a_size_i),
-    .tl_a_source_i(tl_a_source_i),
-    .tl_a_address_i(tl_a_address_i),
-    .tl_a_mask_i(tl_a_mask_i),
-    .tl_a_data_i(tl_a_data_i),
-    .tl_a_corrupt_i(tl_a_corrupt_i),
-    .tl_a_valid_i(tl_a_valid_i),
-    .tl_a_ready_o(tl_a_ready_o),
-    .tl_d_opcode_o(tl_d_opcode_o),
-    .tl_d_param_o(tl_d_param_o),
-    .tl_d_size_o(tl_d_size_o),
-    .tl_d_source_o(tl_d_source_o),
-    .tl_d_sink_o(tl_d_sink_o),
-    .tl_d_denied_o(tl_d_denied_o),
-    .tl_d_data_o(tl_d_data_o),
-    .tl_d_corrupt_o(tl_d_corrupt_o),
-    .tl_d_valid_o(tl_d_valid_o),
-    .tl_d_ready_i(tl_d_ready_i),
-    .int_o(int_o)
+    .tl_clk_i         (tl_clk_i),
+    .tl_rst_i         (tl_rst_i),
+    .tl_a_opcode_i    (tl_a_opcode_i),
+    .tl_a_param_i     (tl_a_param_i),
+    .tl_a_size_i      (tl_a_size_i),
+    .tl_a_source_i    (tl_a_source_i),
+    .tl_a_address_i   (tl_a_address_i),
+    .tl_a_mask_i      (tl_a_mask_i),
+    .tl_a_data_i      (tl_a_data_i),
+    .tl_a_corrupt_i   (tl_a_corrupt_i),
+    .tl_a_valid_i     (tl_a_valid_i),
+    .tl_a_ready_o     (tl_a_ready_o),
+    .tl_d_opcode_o    (tl_d_opcode_o),
+    .tl_d_param_o     (tl_d_param_o),
+    .tl_d_size_o      (tl_d_size_o),
+    .tl_d_source_o    (tl_d_source_o),
+    .tl_d_sink_o      (tl_d_sink_o),
+    .tl_d_denied_o    (tl_d_denied_o),
+    .tl_d_data_o      (tl_d_data_o),
+    .tl_d_corrupt_o   (tl_d_corrupt_o),
+    .tl_d_valid_o     (tl_d_valid_o),
+    .tl_d_ready_i     (tl_d_ready_i),
+    .int_o            (int_o)
   );
 endmodule

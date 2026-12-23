@@ -40,10 +40,11 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use ieee.math_real.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use ieee.math_real.all;
 
+-- Share pu definitions across design units.
 package peripheral_dbg_pu_pkg is
 
   -- core parameters
@@ -51,11 +52,12 @@ package peripheral_dbg_pu_pkg is
   constant PLEN : integer := 64;
   constant FLEN : integer := 64;
 
-  constant PC_INIT : std_logic_vector(XLEN-1 downto 0) := X"0000000080000000";  -- Start here after reset
-  constant BASE    : std_logic_vector(XLEN-1 downto 0) := PC_INIT;  -- offset where to load program in memory
+  constant PC_INIT : std_logic_vector(XLEN - 1 downto 0) := X"0000000080000000"; -- Start here after reset
+  constant BASE    : std_logic_vector(XLEN - 1 downto 0) := PC_INIT;             -- offset where to load program in memory
 
   constant INIT_FILE : string := "test.hex";
 
+  -- Define mem latency and related encodings.
   constant MEM_LATENCY : std_logic := '1';
   constant HAS_USER    : std_logic := '1';
   constant HAS_SUPER   : std_logic := '1';
@@ -72,66 +74,80 @@ package peripheral_dbg_pu_pkg is
   constant HAS_RVP     : std_logic := '1';
   constant HAS_EXT     : std_logic := '1';
 
+  -- Define is rv32e.
   constant IS_RV32E : std_logic := '1';
 
+  -- Define mult latency.
   constant MULT_LATENCY : integer := 1;
 
-  constant HTIF : std_logic := '0';     -- Host-interface
+  constant HTIF : std_logic := '0'; -- Host-interface
 
-  constant TOHOST  : std_logic_vector(XLEN-1 downto 0) := X"0000000080001000";
-  constant UART_TX : std_logic_vector(XLEN-1 downto 0) := X"0000000080001080";
+  constant TOHOST  : std_logic_vector(XLEN - 1 downto 0) := X"0000000080001000";
+  constant UART_TX : std_logic_vector(XLEN - 1 downto 0) := X"0000000080001080";
 
-  constant BREAKPOINTS : integer := 8;  -- Number of hardware breakpoints
+  constant BREAKPOINTS : integer := 8; -- Number of hardware breakpoints
 
   constant PMA_CNT : integer := 4;
-  constant PMP_CNT : integer := 16;  -- Number of Physical Memory Protection entries
+  constant PMP_CNT : integer := 16; -- Number of Physical Memory Protection entries
 
   constant BP_GLOBAL_BITS    : integer := 2;
   constant BP_LOCAL_BITS     : integer := 10;
   constant BP_LOCAL_BITS_LSB : integer := 2;
 
-  constant ICACHE_SIZE       : integer := 64;  -- in KBytes
-  constant ICACHE_BLOCK_SIZE : integer := 64;  -- in Bytes
-  constant ICACHE_WAYS       : integer := 2;   --'n'-way set associative
+  constant ICACHE_SIZE       : integer := 64; -- in KBytes
+  constant ICACHE_BLOCK_SIZE : integer := 64; -- in Bytes
+  constant ICACHE_WAYS       : integer := 2;  --'n'-way set associative
 
   constant ICACHE_REPLACE_ALG : std_logic := '0';
   constant ITCM_SIZE          : integer   := 0;
 
-  constant DCACHE_SIZE       : integer := 64;  -- in KBytes
-  constant DCACHE_BLOCK_SIZE : integer := 64;  -- in Bytes
-  constant DCACHE_WAYS       : integer := 2;   --'n'-way set associative
+  constant DCACHE_SIZE       : integer := 64; -- in KBytes
+  constant DCACHE_BLOCK_SIZE : integer := 64; -- in Bytes
+  constant DCACHE_WAYS       : integer := 2;  --'n'-way set associative
   constant WRITEBUFFER_SIZE  : integer := 8;
 
+  -- Define dcache replace alg and related encodings.
   constant DCACHE_REPLACE_ALG : std_logic := '0';
   constant DTCM_SIZE          : integer   := 0;
 
+  -- Define technology.
   constant TECHNOLOGY : string := "GENERIC";
 
+  -- Define avoid x.
   constant AVOID_X : std_logic := '0';
 
-  constant MNMIVEC_DEFAULT : std_logic_vector(XLEN-1 downto 0) := X"0000000000000004";
-  constant MTVEC_DEFAULT   : std_logic_vector(XLEN-1 downto 0) := X"0000000000000040";
-  constant HTVEC_DEFAULT   : std_logic_vector(XLEN-1 downto 0) := X"0000000000000080";
-  constant STVEC_DEFAULT   : std_logic_vector(XLEN-1 downto 0) := X"00000000000000C0";
-  constant UTVEC_DEFAULT   : std_logic_vector(XLEN-1 downto 0) := X"0000000000000100";
+  -- Define mnmivec default and related encodings.
+  constant MNMIVEC_DEFAULT : std_logic_vector(XLEN - 1 downto 0) := X"0000000000000004";
+  constant MTVEC_DEFAULT   : std_logic_vector(XLEN - 1 downto 0) := X"0000000000000040";
+  constant HTVEC_DEFAULT   : std_logic_vector(XLEN - 1 downto 0) := X"0000000000000080";
+  constant STVEC_DEFAULT   : std_logic_vector(XLEN - 1 downto 0) := X"00000000000000C0";
+  constant UTVEC_DEFAULT   : std_logic_vector(XLEN - 1 downto 0) := X"0000000000000100";
 
+  -- Define jedec bank.
   constant JEDEC_BANK : integer := 10;
 
+  -- Define jedec manufacturer ID.
   constant JEDEC_MANUFACTURER_ID : std_logic_vector(7 downto 0) := X"6E";
 
+  -- Define hartid.
   constant HARTID : integer := 0;
 
+  -- Size the internal fields for parcel size.
   constant PARCEL_SIZE : integer := 64;
 
+  -- Size the internal fields for haddr size.
   constant HADDR_SIZE : integer := XLEN;
   constant HDATA_SIZE : integer := PLEN;
   constant PADDR_SIZE : integer := PLEN;
   constant PDATA_SIZE : integer := XLEN;
 
+  -- Size the internal fields for flit width.
   constant FLIT_WIDTH : integer := 34;
 
+  -- Define sync depth.
   constant SYNC_DEPTH : integer := 3;
 
+  -- Define buffer depth.
   constant BUFFER_DEPTH : integer := 4;
 
   -- RF access
@@ -143,6 +159,7 @@ package peripheral_dbg_pu_pkg is
   constant CORES_PER_SIMD : integer := 1;
   constant CORES_PER_MISD : integer := 1;
 
+  -- Processor count within each tile.
   constant CORES_PER_TILE : integer := CORES_PER_SIMD + CORES_PER_MISD;
 
   -- soc parameters
@@ -150,33 +167,42 @@ package peripheral_dbg_pu_pkg is
   constant Y : integer := 1;
   constant Z : integer := 1;
 
-  constant NODES : integer := X*Y*Z;
-  constant CORES : integer := NODES*CORES_PER_TILE;
+  -- Define nodes and related encodings.
+  constant NODES : integer := X * Y * Z;
+  constant CORES : integer := NODES * CORES_PER_TILE;
 
   -- noc parameters
   constant CHANNELS  : integer := 7;
   constant PCHANNELS : integer := 1;
   constant VCHANNELS : integer := 7;
 
+  -- Define inputs and related encodings.
   constant INPUTS  : integer := 7;
   constant OUTPUTS : integer := 7;
 
+  -- Define enable vchannels.
   constant ENABLE_VCHANNELS : integer := 1;
 
+  -- Size the internal fields for router buffer size.
   constant ROUTER_BUFFER_SIZE : integer := 2;
   constant REG_ADDR_WIDTH     : integer := 2;
   constant VALWIDTH           : integer := 2;
   constant MAX_PKT_LEN        : integer := 2;
 
+  -- Define tile ID.
   constant TILE_ID : integer := 0;
 
+  -- Define generate interrupt.
   constant GENERATE_INTERRUPT : std_logic := '1';
 
+  -- Define table entries and related encodings.
   constant TABLE_ENTRIES   : integer := 4;
   constant NOC_PACKET_SIZE : integer := 16;
 
+  -- Size the internal fields for table entries ptrwidth.
   constant TABLE_ENTRIES_PTRWIDTH : integer := integer(log2(real(TABLE_ENTRIES)));
 
+  -- Size the internal fields for addr width.
   constant ADDR_WIDTH : integer := 64;
   constant DATA_WIDTH : integer := 64;
 
@@ -187,6 +213,7 @@ package peripheral_dbg_pu_pkg is
   constant GLIP_PORT          : integer := 23000;
   constant TERM_CROSS_NUM     : integer := NODES;
 
+  -- Define glip UART like.
   constant GLIP_UART_LIKE : std_logic := '0';
 
   -- RV12 Definitions Package
@@ -204,6 +231,7 @@ package peripheral_dbg_pu_pkg is
   constant QWORD      : std_logic_vector(2 downto 0) := "100";
   constant UNDEF_SIZE : std_logic_vector(2 downto 0) := "XXX";
 
+  -- Define single and related encodings.
   constant SINGLE      : std_logic_vector(2 downto 0) := "000";
   constant INCR        : std_logic_vector(2 downto 0) := "001";
   constant WRAP4       : std_logic_vector(2 downto 0) := "010";
@@ -233,7 +261,7 @@ package peripheral_dbg_pu_pkg is
   constant CACHEABLE_PRIVILEGED_DATA           : std_logic_vector(2 downto 0) := "111";
 
   -- One Debug Unit per Hardware Thread (hart)
-  constant DU_ADDR_SIZE : integer := 12;  -- 12bit internal address bus
+  constant DU_ADDR_SIZE : integer := 12; -- 12bit internal address bus
 
   constant MAX_BREAKPOINTS : integer := 8;
 
@@ -268,26 +296,26 @@ package peripheral_dbg_pu_pkg is
   --  * 1 1110 BP7 Ctrl
   --  * 1 1111 BP7 Data
 
-  constant DBG_CTRL    : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"000";  -- debug control
-  constant DBG_HIT     : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"001";  -- debug HIT register
-  constant DBG_IE      : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"002";  -- debug interrupt enable (which exception halts the CPU?)
-  constant DBG_CAUSE   : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"003";  -- debug cause (which exception halted the CPU?)
-  constant DBG_BPCTRL0 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"010";  -- hardware breakpoint0 control
-  constant DBG_BPDATA0 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"011";  -- hardware breakpoint0 data
-  constant DBG_BPCTRL1 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"012";  -- hardware breakpoint1 control
-  constant DBG_BPDATA1 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"013";  -- hardware breakpoint1 data
-  constant DBG_BPCTRL2 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"014";  -- hardware breakpoint2 control
-  constant DBG_BPDATA2 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"015";  -- hardware breakpoint2 data
-  constant DBG_BPCTRL3 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"016";  -- hardware breakpoint3 control
-  constant DBG_BPDATA3 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"017";  -- hardware breakpoint3 data
-  constant DBG_BPCTRL4 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"018";  -- hardware breakpoint4 control
-  constant DBG_BPDATA4 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"019";  -- hardware breakpoint4 data
-  constant DBG_BPCTRL5 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"01A";  -- hardware breakpoint5 control
-  constant DBG_BPDATA5 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"01B";  -- hardware breakpoint5 data
-  constant DBG_BPCTRL6 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"01C";  -- hardware breakpoint6 control
-  constant DBG_BPDATA6 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"01D";  -- hardware breakpoint6 data
-  constant DBG_BPCTRL7 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"01E";  -- hardware breakpoint7 control
-  constant DBG_BPDATA7 : std_logic_vector(DU_ADDR_SIZE-1 downto 0) := X"01F";  -- hardware breakpoint7 data
+  constant DBG_CTRL    : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"000"; -- debug control
+  constant DBG_HIT     : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"001"; -- debug HIT register
+  constant DBG_IE      : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"002"; -- debug interrupt enable (which exception halts the CPU?)
+  constant DBG_CAUSE   : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"003"; -- debug cause (which exception halted the CPU?)
+  constant DBG_BPCTRL0 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"010"; -- hardware breakpoint0 control
+  constant DBG_BPDATA0 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"011"; -- hardware breakpoint0 data
+  constant DBG_BPCTRL1 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"012"; -- hardware breakpoint1 control
+  constant DBG_BPDATA1 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"013"; -- hardware breakpoint1 data
+  constant DBG_BPCTRL2 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"014"; -- hardware breakpoint2 control
+  constant DBG_BPDATA2 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"015"; -- hardware breakpoint2 data
+  constant DBG_BPCTRL3 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"016"; -- hardware breakpoint3 control
+  constant DBG_BPDATA3 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"017"; -- hardware breakpoint3 data
+  constant DBG_BPCTRL4 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"018"; -- hardware breakpoint4 control
+  constant DBG_BPDATA4 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"019"; -- hardware breakpoint4 data
+  constant DBG_BPCTRL5 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"01A"; -- hardware breakpoint5 control
+  constant DBG_BPDATA5 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"01B"; -- hardware breakpoint5 data
+  constant DBG_BPCTRL6 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"01C"; -- hardware breakpoint6 control
+  constant DBG_BPDATA6 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"01D"; -- hardware breakpoint6 data
+  constant DBG_BPCTRL7 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"01E"; -- hardware breakpoint7 control
+  constant DBG_BPDATA7 : std_logic_vector(DU_ADDR_SIZE - 1 downto 0) := X"01F"; -- hardware breakpoint7 data
 
   -- Debug Codes
   constant DEBUG_SINGLE_STEP_TRACE : integer := 0;
@@ -295,6 +323,7 @@ package peripheral_dbg_pu_pkg is
   constant BP_CTRL_IMP             : integer := 0;
   constant BP_CTRL_ENA             : integer := 1;
 
+  -- Define bp ctrl cc fetch and related encodings.
   constant BP_CTRL_CC_FETCH    : std_logic_vector(2 downto 0) := "000";
   constant BP_CTRL_CC_LD_ADR   : std_logic_vector(2 downto 0) := "001";
   constant BP_CTRL_CC_ST_ADR   : std_logic_vector(2 downto 0) := "010";
@@ -317,10 +346,11 @@ package peripheral_dbg_pu_pkg is
   --  * Direct mapping to the 12bit CSR address space
 
   -- RISCV Opcodes Package
-  constant ILEN      : integer                           := 64;
-  constant INSTR_NOP : std_logic_vector(ILEN-1 downto 0) := X"0000000000000013";
+  constant ILEN      : integer                             := 64;
+  constant INSTR_NOP : std_logic_vector(ILEN - 1 downto 0) := X"0000000000000013";
 
   -- Opcodes
+  -- Define opc load and related encodings.
   constant OPC_LOAD     : std_logic_vector(6 downto 2) := "00000";
   constant OPC_LOAD_FP  : std_logic_vector(6 downto 2) := "00001";
   constant OPC_MISC_MEM : std_logic_vector(6 downto 2) := "00011";
@@ -343,9 +373,11 @@ package peripheral_dbg_pu_pkg is
   constant OPC_JAL      : std_logic_vector(6 downto 2) := "11011";
   constant OPC_SYSTEM   : std_logic_vector(6 downto 2) := "11100";
 
+  -- Define opc00 load and related encodings.
   constant OPC00_LOAD  : std_logic_vector(6 downto 0) := "0000000";
   constant OPC00_STORE : std_logic_vector(6 downto 0) := "0001000";
 
+  -- Define opc0 branch and related encodings.
   constant OPC0_BRANCH : std_logic_vector(7 downto 2) := "011000";
   constant OPC0_JAL    : std_logic_vector(7 downto 2) := "001011";
   constant OPC0_JALR   : std_logic_vector(7 downto 2) := "011001";
@@ -402,7 +434,7 @@ package peripheral_dbg_pu_pkg is
   constant SRAW  : std_logic_vector(15 downto 0) := "X010000010101110";
 
   -- pseudo instructions
-  constant SYSTEM  : std_logic_vector(15 downto 0) := "0XXXXXXX00011100";  -- excludes RDxxx instructions
+  constant SYSTEM  : std_logic_vector(15 downto 0) := "0XXXXXXX00011100"; -- excludes RDxxx instructions
   constant MISCMEM : std_logic_vector(15 downto 0) := "0XXXXXXXXXX00011";
 
   -- SYSTEM/MISC_MEM opcodes
@@ -419,8 +451,10 @@ package peripheral_dbg_pu_pkg is
   constant MRTH      : std_logic_vector(63 downto 0) := "0000000000000000000000000000000000110000011000000000000001110011";
   constant HRTS      : std_logic_vector(63 downto 0) := "0000000000000000000000000000000000100000010100000000000001110011";
 
+  -- Define wfi.
   constant WFI : std_logic_vector(63 downto 0) := "0000000000000000000000000000000000010000010100000000000001110011";
 
+  -- Define csrrw and related encodings.
   constant CSRRW  : std_logic_vector(15 downto 0) := "0XXXXXXX00111100";
   constant CSRRS  : std_logic_vector(15 downto 0) := "0XXXXXXX01011100";
   constant CSRRC  : std_logic_vector(15 downto 0) := "0XXXXXXX01111100";
@@ -441,6 +475,7 @@ package peripheral_dbg_pu_pkg is
   constant AMOMINUW : std_logic_vector(14 downto 0) := "11000XX01001011";
   constant AMOMAXUW : std_logic_vector(14 downto 0) := "11100XX01001011";
 
+  -- Define lrd and related encodings.
   constant LRD      : std_logic_vector(14 downto 0) := "00010XX01101011";
   constant SCD      : std_logic_vector(14 downto 0) := "00011XX01101011";
   constant AMOSWAPD : std_logic_vector(14 downto 0) := "00001XX01101011";
@@ -476,34 +511,38 @@ package peripheral_dbg_pu_pkg is
   constant NA4   : std_logic_vector(1 downto 0) := "10";
   constant NAPOT : std_logic_vector(1 downto 0) := "11";
 
+  -- Define pmpcfg mask.
   constant PMPCFG_MASK : std_logic_vector(7 downto 0) := X"9F";
 
   -- CSR mapping
   -- User
   -- User Trap Setup
-  constant USTATUS      : std_logic_vector(11 downto 0) := X"000";
-  constant UIE          : std_logic_vector(11 downto 0) := X"004";
-  constant UTVEC        : std_logic_vector(11 downto 0) := X"005";
+  constant USTATUS : std_logic_vector(11 downto 0) := X"000";
+  constant UIE     : std_logic_vector(11 downto 0) := X"004";
+  constant UTVEC   : std_logic_vector(11 downto 0) := X"005";
+
   -- User Trap Handling
-  constant USCRATCH     : std_logic_vector(11 downto 0) := X"040";
-  constant UEPC         : std_logic_vector(11 downto 0) := X"041";
-  constant UCAUSE       : std_logic_vector(11 downto 0) := X"042";
-  constant UBADADDR     : std_logic_vector(11 downto 0) := X"043";
-  constant UTVAL        : std_logic_vector(11 downto 0) := X"043";
-  constant UIP          : std_logic_vector(11 downto 0) := X"044";
+  constant USCRATCH : std_logic_vector(11 downto 0) := X"040";
+  constant UEPC     : std_logic_vector(11 downto 0) := X"041";
+  constant UCAUSE   : std_logic_vector(11 downto 0) := X"042";
+  constant UBADADDR : std_logic_vector(11 downto 0) := X"043";
+  constant UTVAL    : std_logic_vector(11 downto 0) := X"043";
+  constant UIP      : std_logic_vector(11 downto 0) := X"044";
+
   -- User Floating-Point CSRs
-  constant FFLAGS       : std_logic_vector(11 downto 0) := X"001";
-  constant FRM          : std_logic_vector(11 downto 0) := X"002";
-  constant FCSR         : std_logic_vector(11 downto 0) := X"003";
+  constant FFLAGS : std_logic_vector(11 downto 0) := X"001";
+  constant FRM    : std_logic_vector(11 downto 0) := X"002";
+  constant FCSR   : std_logic_vector(11 downto 0) := X"003";
+
   -- User Counters/Timers
   constant CYCLE        : std_logic_vector(11 downto 0) := X"C00";
   constant TIMEX        : std_logic_vector(11 downto 0) := X"C01";
   constant INSTRET      : std_logic_vector(11 downto 0) := X"C02";
-  constant HPMCOUNTER3  : std_logic_vector(11 downto 0) := X"C03";  -- until HPMCOUNTER31='hC1F
+  constant HPMCOUNTER3  : std_logic_vector(11 downto 0) := X"C03"; -- until HPMCOUNTER31='hC1F
   constant CYCLEH       : std_logic_vector(11 downto 0) := X"C80";
   constant TIMEH        : std_logic_vector(11 downto 0) := X"C81";
   constant INSTRETH     : std_logic_vector(11 downto 0) := X"C82";
-  constant HPMCOUNTER3H : std_logic_vector(11 downto 0) := X"C83";  -- until HPMCONTER31='hC9F
+  constant HPMCOUNTER3H : std_logic_vector(11 downto 0) := X"C83"; -- until HPMCONTER31='hC9F
 
   -- Supervisor
   -- Supervisor Trap Setup
@@ -513,22 +552,25 @@ package peripheral_dbg_pu_pkg is
   constant SIE        : std_logic_vector(11 downto 0) := X"104";
   constant STVEC      : std_logic_vector(11 downto 0) := X"105";
   constant SCOUNTEREN : std_logic_vector(11 downto 0) := X"106";
+
   -- Supervisor Trap Handling
-  constant SSCRATCH   : std_logic_vector(11 downto 0) := X"140";
-  constant SEPC       : std_logic_vector(11 downto 0) := X"141";
-  constant SCAUSE     : std_logic_vector(11 downto 0) := X"142";
-  constant STVAL      : std_logic_vector(11 downto 0) := X"143";
-  constant SIP        : std_logic_vector(11 downto 0) := X"144";
+  constant SSCRATCH : std_logic_vector(11 downto 0) := X"140";
+  constant SEPC     : std_logic_vector(11 downto 0) := X"141";
+  constant SCAUSE   : std_logic_vector(11 downto 0) := X"142";
+  constant STVAL    : std_logic_vector(11 downto 0) := X"143";
+  constant SIP      : std_logic_vector(11 downto 0) := X"144";
+
   -- Supervisor Protection and Translation
-  constant SATP       : std_logic_vector(11 downto 0) := X"180";
+  constant SATP : std_logic_vector(11 downto 0) := X"180";
 
   -- Hypervisor
   -- Hypervisor trap setup
-  constant HSTATUS  : std_logic_vector(11 downto 0) := X"200";
-  constant HEDELEG  : std_logic_vector(11 downto 0) := X"202";
-  constant HIDELEG  : std_logic_vector(11 downto 0) := X"203";
-  constant HIE      : std_logic_vector(11 downto 0) := X"204";
-  constant HTVEC    : std_logic_vector(11 downto 0) := X"205";
+  constant HSTATUS : std_logic_vector(11 downto 0) := X"200";
+  constant HEDELEG : std_logic_vector(11 downto 0) := X"202";
+  constant HIDELEG : std_logic_vector(11 downto 0) := X"203";
+  constant HIE     : std_logic_vector(11 downto 0) := X"204";
+  constant HTVEC   : std_logic_vector(11 downto 0) := X"205";
+
   -- Hypervisor Trap Handling
   constant HSCRATCH : std_logic_vector(11 downto 0) := X"240";
   constant HEPC     : std_logic_vector(11 downto 0) := X"241";
@@ -538,59 +580,63 @@ package peripheral_dbg_pu_pkg is
 
   -- Machine
   -- Machine Information
-  constant MVENDORID  : std_logic_vector(11 downto 0) := X"F11";
-  constant MARCHID    : std_logic_vector(11 downto 0) := X"F12";
-  constant MIMPID     : std_logic_vector(11 downto 0) := X"F13";
-  constant MHARTID    : std_logic_vector(11 downto 0) := X"F14";
+  constant MVENDORID : std_logic_vector(11 downto 0) := X"F11";
+  constant MARCHID   : std_logic_vector(11 downto 0) := X"F12";
+  constant MIMPID    : std_logic_vector(11 downto 0) := X"F13";
+  constant MHARTID   : std_logic_vector(11 downto 0) := X"F14";
+
   -- Machine Trap Setup
   constant MSTATUS    : std_logic_vector(11 downto 0) := X"300";
   constant MISA       : std_logic_vector(11 downto 0) := X"301";
   constant MEDELEG    : std_logic_vector(11 downto 0) := X"302";
   constant MIDELEG    : std_logic_vector(11 downto 0) := X"303";
   constant MIE        : std_logic_vector(11 downto 0) := X"304";
-  constant MNMIVEC    : std_logic_vector(11 downto 0) := X"7C0";  -- ROALOGIC NMI Vector
+  constant MNMIVEC    : std_logic_vector(11 downto 0) := X"7C0"; -- ROALOGIC NMI Vector
   constant MTVEC      : std_logic_vector(11 downto 0) := X"305";
   constant MCOUNTEREN : std_logic_vector(11 downto 0) := X"306";
+
   -- Machine Trap Handling
-  constant MSCRATCH   : std_logic_vector(11 downto 0) := X"340";
-  constant MEPC       : std_logic_vector(11 downto 0) := X"341";
-  constant MCAUSE     : std_logic_vector(11 downto 0) := X"342";
-  constant MTVAL      : std_logic_vector(11 downto 0) := X"343";
-  constant MIP        : std_logic_vector(11 downto 0) := X"344";
+  constant MSCRATCH : std_logic_vector(11 downto 0) := X"340";
+  constant MEPC     : std_logic_vector(11 downto 0) := X"341";
+  constant MCAUSE   : std_logic_vector(11 downto 0) := X"342";
+  constant MTVAL    : std_logic_vector(11 downto 0) := X"343";
+  constant MIP      : std_logic_vector(11 downto 0) := X"344";
+
   -- Machine Protection and Translation
-  constant PMPCFG0    : std_logic_vector(11 downto 0) := X"3A0";
-  constant PMPCFG1    : std_logic_vector(11 downto 0) := X"3A1";  -- RV32 only
-  constant PMPCFG2    : std_logic_vector(11 downto 0) := X"3A2";
-  constant PMPCFG3    : std_logic_vector(11 downto 0) := X"3A3";  -- RV32 only
-  constant PMPADDR0   : std_logic_vector(11 downto 0) := X"3B0";
-  constant PMPADDR1   : std_logic_vector(11 downto 0) := X"3B1";
-  constant PMPADDR2   : std_logic_vector(11 downto 0) := X"3B2";
-  constant PMPADDR3   : std_logic_vector(11 downto 0) := X"3B3";
-  constant PMPADDR4   : std_logic_vector(11 downto 0) := X"3B4";
-  constant PMPADDR5   : std_logic_vector(11 downto 0) := X"3B5";
-  constant PMPADDR6   : std_logic_vector(11 downto 0) := X"3B6";
-  constant PMPADDR7   : std_logic_vector(11 downto 0) := X"3B7";
-  constant PMPADDR8   : std_logic_vector(11 downto 0) := X"3B8";
-  constant PMPADDR9   : std_logic_vector(11 downto 0) := X"3B9";
-  constant PMPADDR10  : std_logic_vector(11 downto 0) := X"3BA";
-  constant PMPADDR11  : std_logic_vector(11 downto 0) := X"3BB";
-  constant PMPADDR12  : std_logic_vector(11 downto 0) := X"3BC";
-  constant PMPADDR13  : std_logic_vector(11 downto 0) := X"3BD";
-  constant PMPADDR14  : std_logic_vector(11 downto 0) := X"3BE";
-  constant PMPADDR15  : std_logic_vector(11 downto 0) := X"3BF";
+  constant PMPCFG0   : std_logic_vector(11 downto 0) := X"3A0";
+  constant PMPCFG1   : std_logic_vector(11 downto 0) := X"3A1"; -- RV32 only
+  constant PMPCFG2   : std_logic_vector(11 downto 0) := X"3A2";
+  constant PMPCFG3   : std_logic_vector(11 downto 0) := X"3A3"; -- RV32 only
+  constant PMPADDR0  : std_logic_vector(11 downto 0) := X"3B0";
+  constant PMPADDR1  : std_logic_vector(11 downto 0) := X"3B1";
+  constant PMPADDR2  : std_logic_vector(11 downto 0) := X"3B2";
+  constant PMPADDR3  : std_logic_vector(11 downto 0) := X"3B3";
+  constant PMPADDR4  : std_logic_vector(11 downto 0) := X"3B4";
+  constant PMPADDR5  : std_logic_vector(11 downto 0) := X"3B5";
+  constant PMPADDR6  : std_logic_vector(11 downto 0) := X"3B6";
+  constant PMPADDR7  : std_logic_vector(11 downto 0) := X"3B7";
+  constant PMPADDR8  : std_logic_vector(11 downto 0) := X"3B8";
+  constant PMPADDR9  : std_logic_vector(11 downto 0) := X"3B9";
+  constant PMPADDR10 : std_logic_vector(11 downto 0) := X"3BA";
+  constant PMPADDR11 : std_logic_vector(11 downto 0) := X"3BB";
+  constant PMPADDR12 : std_logic_vector(11 downto 0) := X"3BC";
+  constant PMPADDR13 : std_logic_vector(11 downto 0) := X"3BD";
+  constant PMPADDR14 : std_logic_vector(11 downto 0) := X"3BE";
+  constant PMPADDR15 : std_logic_vector(11 downto 0) := X"3BF";
 
   -- Machine Counters/Timers
   constant MCYCLE        : std_logic_vector(11 downto 0) := X"B00";
   constant MINSTRET      : std_logic_vector(11 downto 0) := X"B02";
-  constant MHPMCOUNTER3  : std_logic_vector(11 downto 0) := X"B03";  -- until MHPMCOUNTER31='hB1F
+  constant MHPMCOUNTER3  : std_logic_vector(11 downto 0) := X"B03"; -- until MHPMCOUNTER31='hB1F
   constant MCYCLEH       : std_logic_vector(11 downto 0) := X"B80";
   constant MINSTRETH     : std_logic_vector(11 downto 0) := X"B82";
-  constant MHPMCOUNTER3H : std_logic_vector(11 downto 0) := X"B83";  -- until MHPMCOUNTER31H='hB9F
+  constant MHPMCOUNTER3H : std_logic_vector(11 downto 0) := X"B83"; -- until MHPMCOUNTER31H='hB9F
 
   -- Machine Counter Setup
-  constant MHPEVENT3 : std_logic_vector(11 downto 0) := X"323";  -- until MHPEVENT31 = 'h33f
+  constant MHPEVENT3 : std_logic_vector(11 downto 0) := X"323"; -- until MHPEVENT31 = 'h33f
 
   -- Debug
+  -- Define tselect and related encodings.
   constant TSELECT  : std_logic_vector(11 downto 0) := X"7A0";
   constant TDATA1   : std_logic_vector(11 downto 0) := X"7A1";
   constant TDATA2   : std_logic_vector(11 downto 0) := X"7A2";
@@ -612,6 +658,7 @@ package peripheral_dbg_pu_pkg is
   constant PRV_U : std_logic_vector(1 downto 0) := "00";
 
   -- Virtualisation
+  -- Define vm mbare and related encodings.
   constant VM_MBARE : std_logic_vector(3 downto 0) := "0000";
   constant VM_SV32  : std_logic_vector(3 downto 0) := "0001";
   constant VM_SV39  : std_logic_vector(3 downto 0) := "1000";
@@ -641,6 +688,7 @@ package peripheral_dbg_pu_pkg is
   -- Exception Causes
   constant EXCEPTION_SIZE : integer := 16;
 
+  -- Define cause misaligned instruction and related encodings.
   constant CAUSE_MISALIGNED_INSTRUCTION   : integer := 0;
   constant CAUSE_INSTRUCTION_ACCESS_FAULT : integer := 1;
   constant CAUSE_ILLEGAL_INSTRUCTION      : integer := 2;
@@ -657,6 +705,7 @@ package peripheral_dbg_pu_pkg is
   constant CAUSE_LOAD_PAGE_FAULT          : integer := 13;
   constant CAUSE_STORE_PAGE_FAULT         : integer := 15;
 
+  -- Define cause usint and related encodings.
   constant CAUSE_USINT : integer := 0;
   constant CAUSE_SSINT : integer := 1;
   constant CAUSE_HSINT : integer := 2;
@@ -670,11 +719,13 @@ package peripheral_dbg_pu_pkg is
   constant CAUSE_HEINT : integer := 10;
   constant CAUSE_MEINT : integer := 11;
 
+  -- Define mem type empty and related encodings.
   constant MEM_TYPE_EMPTY : std_logic_vector(1 downto 0) := "00";
   constant MEM_TYPE_MAIN  : std_logic_vector(1 downto 0) := "01";
   constant MEM_TYPE_IO    : std_logic_vector(1 downto 0) := "10";
   constant MEM_TYPE_TCM   : std_logic_vector(1 downto 0) := "11";
 
+  -- Define amo type none and related encodings.
   constant AMO_TYPE_NONE       : std_logic_vector(1 downto 0) := "00";
   constant AMO_TYPE_SWAP       : std_logic_vector(1 downto 0) := "01";
   constant AMO_TYPE_LOGICAL    : std_logic_vector(1 downto 0) := "10";
@@ -683,18 +734,20 @@ package peripheral_dbg_pu_pkg is
   -- AHB4 Lite Package
 
   -- HTRANS
+  -- Define htrans idle and related encodings.
   constant HTRANS_IDLE   : std_logic_vector(1 downto 0) := "00";
   constant HTRANS_BUSY   : std_logic_vector(1 downto 0) := "01";
   constant HTRANS_NONSEQ : std_logic_vector(1 downto 0) := "10";
   constant HTRANS_SEQ    : std_logic_vector(1 downto 0) := "11";
 
   -- HSIZE
+  -- Size the internal fields for hsize b8.
   constant HSIZE_B8    : std_logic_vector(2 downto 0) := "000";
   constant HSIZE_B16   : std_logic_vector(2 downto 0) := "001";
   constant HSIZE_B32   : std_logic_vector(2 downto 0) := "010";
   constant HSIZE_B64   : std_logic_vector(2 downto 0) := "011";
-  constant HSIZE_B128  : std_logic_vector(2 downto 0) := "100";  -- 4-word line
-  constant HSIZE_B256  : std_logic_vector(2 downto 0) := "101";  -- 8-word line
+  constant HSIZE_B128  : std_logic_vector(2 downto 0) := "100"; -- 4-word line
+  constant HSIZE_B256  : std_logic_vector(2 downto 0) := "101"; -- 8-word line
   constant HSIZE_B512  : std_logic_vector(2 downto 0) := "110";
   constant HSIZE_B1024 : std_logic_vector(2 downto 0) := "111";
   constant HSIZE_BYTE  : std_logic_vector(2 downto 0) := HSIZE_B8;
@@ -703,6 +756,7 @@ package peripheral_dbg_pu_pkg is
   constant HSIZE_DWORD : std_logic_vector(2 downto 0) := HSIZE_B64;
 
   -- HBURST
+  -- AHB burst mode encodings.
   constant HBURST_SINGLE : std_logic_vector(2 downto 0) := "000";
   constant HBURST_INCR   : std_logic_vector(2 downto 0) := "001";
   constant HBURST_WRAP4  : std_logic_vector(2 downto 0) := "010";
@@ -713,6 +767,7 @@ package peripheral_dbg_pu_pkg is
   constant HBURST_INCR16 : std_logic_vector(2 downto 0) := "111";
 
   -- HPROT
+  -- Define hprot opcode and related encodings.
   constant HPROT_OPCODE         : std_logic_vector(3 downto 0) := "0000";
   constant HPROT_DATA           : std_logic_vector(3 downto 0) := "0001";
   constant HPROT_USER           : std_logic_vector(3 downto 0) := "0000";
@@ -723,100 +778,245 @@ package peripheral_dbg_pu_pkg is
   constant HPROT_CACHEABLE      : std_logic_vector(3 downto 0) := "1000";
 
   -- HRESP
+  -- AHB response codes.
   constant HRESP_OKAY  : std_logic := '0';
   constant HRESP_ERROR : std_logic := '1';
 
   ------------------------------------------------------------------------------
   -- Types
   ------------------------------------------------------------------------------
-  type std_logic_matrix is array (natural range <>) of std_logic_vector;
-  type std_logic_3array is array (natural range <>) of std_logic_matrix;
-  type std_logic_4array is array (natural range <>) of std_logic_3array;
-  type std_logic_5array is array (natural range <>) of std_logic_4array;
-  type std_logic_6array is array (natural range <>) of std_logic_5array;
-  type std_logic_7array is array (natural range <>) of std_logic_6array;
-  type std_logic_8array is array (natural range <>) of std_logic_7array;
-  type std_logic_9array is array (natural range <>) of std_logic_8array;
+  -- Data representation for std logic matrix.
 
-  type xy_std_logic is array (natural range <>, natural range <>) of std_logic;
-  type xy_std_logic_vector is array (natural range <>, natural range <>) of std_logic_vector;
-  type xy_std_logic_matrix is array (natural range <>, natural range <>) of std_logic_matrix;
-  type xy_std_logic_3array is array (natural range <>, natural range <>) of std_logic_3array;
-  type xy_std_logic_4array is array (natural range <>, natural range <>) of std_logic_4array;
-  type xy_std_logic_5array is array (natural range <>, natural range <>) of std_logic_5array;
-  type xy_std_logic_6array is array (natural range <>, natural range <>) of std_logic_6array;
-  type xy_std_logic_7array is array (natural range <>, natural range <>) of std_logic_7array;
-  type xy_std_logic_8array is array (natural range <>, natural range <>) of std_logic_8array;
-  type xy_std_logic_9array is array (natural range <>, natural range <>) of std_logic_9array;
+  type std_logic_matrix_t is array (natural range <>) of std_logic_vector;
 
-  type xyz_std_logic is array (natural range <>, natural range <>, natural range <>) of std_logic;
-  type xyz_std_logic_vector is array (natural range <>, natural range <>, natural range <>) of std_logic_vector;
-  type xyz_std_logic_matrix is array (natural range <>, natural range <>, natural range <>) of std_logic_matrix;
-  type xyz_std_logic_3array is array (natural range <>, natural range <>, natural range <>) of std_logic_3array;
-  type xyz_std_logic_4array is array (natural range <>, natural range <>, natural range <>) of std_logic_4array;
-  type xyz_std_logic_5array is array (natural range <>, natural range <>, natural range <>) of std_logic_5array;
-  type xyz_std_logic_6array is array (natural range <>, natural range <>, natural range <>) of std_logic_6array;
-  type xyz_std_logic_7array is array (natural range <>, natural range <>, natural range <>) of std_logic_7array;
-  type xyz_std_logic_8array is array (natural range <>, natural range <>, natural range <>) of std_logic_8array;
-  type xyz_std_logic_9array is array (natural range <>, natural range <>, natural range <>) of std_logic_9array;
+  -- Data representation for std logic 3array.
 
-  function to_stdlogic (input          : boolean) return std_logic;
-  function reduce_or (reduce_or_in     : std_logic_vector) return std_logic;
-  function reduce_and (reduce_and_in   : std_logic_vector) return std_logic;
-  function reduce_nand (reduce_nand_in : std_logic_vector) return std_logic;
-  function reduce_nor (reduce_nor_in   : std_logic_vector) return std_logic;
+  type std_logic_3array_t is array (natural range <>) of std_logic_matrix_t;
+
+  -- Data representation for std logic 4array.
+
+  type std_logic_4array_t is array (natural range <>) of std_logic_3array_t;
+
+  -- Data representation for std logic 5array.
+
+  type std_logic_5array_t is array (natural range <>) of std_logic_4array_t;
+
+  -- Data representation for std logic 6array.
+
+  type std_logic_6array_t is array (natural range <>) of std_logic_5array_t;
+
+  -- Data representation for std logic 7array.
+
+  type std_logic_7array_t is array (natural range <>) of std_logic_6array_t;
+
+  -- Data representation for std logic 8array.
+
+  type std_logic_8array_t is array (natural range <>) of std_logic_7array_t;
+
+  -- Data representation for std logic 9array.
+
+  type std_logic_9array_t is array (natural range <>) of std_logic_8array_t;
+
+  -- Data representation for xy std logic.
+
+  type xy_std_logic_t is array (natural range <>, natural range <>) of std_logic;
+
+  -- Data representation for xy std logic vector.
+
+  type xy_std_logic_vector_t is array (natural range <>, natural range <>) of std_logic_vector;
+
+  -- Data representation for xy std logic matrix.
+
+  type xy_std_logic_matrix_t is array (natural range <>, natural range <>) of std_logic_matrix_t;
+
+  -- Data representation for xy std logic 3array.
+
+  type xy_std_logic_3array_t is array (natural range <>, natural range <>) of std_logic_3array_t;
+
+  -- Data representation for xy std logic 4array.
+
+  type xy_std_logic_4array_t is array (natural range <>, natural range <>) of std_logic_4array_t;
+
+  -- Data representation for xy std logic 5array.
+
+  type xy_std_logic_5array_t is array (natural range <>, natural range <>) of std_logic_5array_t;
+
+  -- Data representation for xy std logic 6array.
+
+  type xy_std_logic_6array_t is array (natural range <>, natural range <>) of std_logic_6array_t;
+
+  -- Data representation for xy std logic 7array.
+
+  type xy_std_logic_7array_t is array (natural range <>, natural range <>) of std_logic_7array_t;
+
+  -- Data representation for xy std logic 8array.
+
+  type xy_std_logic_8array_t is array (natural range <>, natural range <>) of std_logic_8array_t;
+
+  -- Data representation for xy std logic 9array.
+
+  type xy_std_logic_9array_t is array (natural range <>, natural range <>) of std_logic_9array_t;
+
+  -- Data representation for xyz std logic.
+
+  type xyz_std_logic_t is array (natural range <>, natural range <>, natural range <>) of std_logic;
+
+  -- Data representation for xyz std logic vector.
+
+  type xyz_std_logic_vector_t is array (natural range <>, natural range <>, natural range <>) of std_logic_vector;
+
+  -- Data representation for xyz std logic matrix.
+
+  type xyz_std_logic_matrix_t is array (natural range <>, natural range <>, natural range <>) of std_logic_matrix_t;
+
+  -- Data representation for xyz std logic 3array.
+
+  type xyz_std_logic_3array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_3array_t;
+
+  -- Data representation for xyz std logic 4array.
+
+  type xyz_std_logic_4array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_4array_t;
+
+  -- Data representation for xyz std logic 5array.
+
+  type xyz_std_logic_5array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_5array_t;
+
+  -- Data representation for xyz std logic 6array.
+
+  type xyz_std_logic_6array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_6array_t;
+
+  -- Data representation for xyz std logic 7array.
+
+  type xyz_std_logic_7array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_7array_t;
+
+  -- Data representation for xyz std logic 8array.
+
+  type xyz_std_logic_8array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_8array_t;
+
+  -- Data representation for xyz std logic 9array.
+
+  type xyz_std_logic_9array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_9array_t;
+
+  -- Compute the to stdlogic result.
+
+  function to_stdlogic (
+    -- Input to the logic conversion.
+    input          : boolean
+  ) return std_logic;
+  -- Compute the reduce or result.
+
+  function reduce_or (
+    -- Vector to reduce to a single logic value.
+    reduce_or_in     : std_logic_vector
+  ) return std_logic;
+  -- Compute the reduce and result.
+
+  function reduce_and (
+    -- Vector to reduce to a single logic value.
+    reduce_and_in   : std_logic_vector
+  ) return std_logic;
+  -- Compute the reduce nand result.
+
+  function reduce_nand (
+    -- Vector to reduce to a single logic value.
+    reduce_nand_in : std_logic_vector
+  ) return std_logic;
+  -- Compute the reduce nor result.
+
+  function reduce_nor (
+    -- Vector to reduce to a single logic value.
+    reduce_nor_in   : std_logic_vector
+  ) return std_logic;
 
 end peripheral_dbg_pu_pkg;
 
 package body peripheral_dbg_pu_pkg is
+
   ------------------------------------------------------------------------------
   -- Functions
   ------------------------------------------------------------------------------
+  -- Compute the to stdlogic result.
+
   function to_stdlogic (
+    -- Input to the logic conversion.
     input : boolean
-    ) return std_logic is
+  ) return std_logic is
   begin
+
     if input then
       return('1');
     else
       return('0');
     end if;
+
   end to_stdlogic;
 
+  -- Compute the reduce or result.
+
   function reduce_or (
+    -- Vector to reduce to a single logic value.
     reduce_or_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
+
+    -- Accumulate the bitwise reduction.
     variable reduce_or_out : std_logic := '0';
+
   begin
+
     for i in reduce_or_in'range loop
+
       reduce_or_out := reduce_or_out or reduce_or_in(i);
+
     end loop;
+
     return reduce_or_out;
+
   end reduce_or;
 
+  -- Compute the reduce and result.
+
   function reduce_and (
+    -- Vector to reduce to a single logic value.
     reduce_and_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
+
+    -- Accumulate the bitwise reduction.
     variable reduce_and_out : std_logic := '1';
+
   begin
+
     for i in reduce_and_in'range loop
+
       reduce_and_out := reduce_and_out and reduce_and_in(i);
+
     end loop;
+
     return reduce_and_out;
+
   end reduce_and;
 
+  -- Compute the reduce nand result.
+
   function reduce_nand (
+    -- Vector to reduce to a single logic value.
     reduce_nand_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
   begin
+
     return not reduce_and(reduce_nand_in);
+
   end reduce_nand;
 
+  -- Compute the reduce nor result.
+
   function reduce_nor (
+    -- Vector to reduce to a single logic value.
     reduce_nor_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
   begin
+
     return not reduce_or(reduce_nor_in);
+
   end reduce_nor;
 
 end peripheral_dbg_pu_pkg;

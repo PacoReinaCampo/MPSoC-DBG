@@ -46,12 +46,15 @@
 `define CMD_SCAN_CHAIN_FLIP_TMS 3
 `define CMD_STOP_SIMU 4
 
+// Translate server commands into timed JTAG pin transitions.
 module jtag_vpi #(
+  // VPI diagnostics and pin timing controls.
   parameter DEBUG_INFO      = 0,
   parameter TP              = 1,
   parameter TCK_HALF_PERIOD = 50,   // Clock half period (Clock period = 100 ns => 10 MHz)
   parameter CMD_DELAY       = 1000
 ) (
+  // JTAG pin drivers, serial return and startup controls.
   output reg tms,
   output reg tck,
   output reg tdi,
@@ -64,24 +67,29 @@ module jtag_vpi #(
   // Variables
   //////////////////////////////////////////////////////////////////////////////
 
-  integer        cmd;
-  integer        length;
-  integer        nb_bits;
+  // Server command and transfer length in bytes and bits.
+  integer cmd;
+  integer length;
+  integer nb_bits;
 
-  reg     [31:0] buffer_out[0:4095];  // Data storage from the jtag server
-  reg     [31:0] buffer_in [0:4095];  // Data storage to the jtag server
+  reg [31:0] buffer_out[0:4095];  // Data storage from the jtag server
+  reg [31:0] buffer_in [0:4095];  // Data storage to the jtag server
 
-  integer        flip_tms;
+  // Request a TAP state transition on the last scan bit.
+  integer flip_tms;
 
-  reg     [31:0] data_out;
-  reg     [31:0] data_in;
+  // Current transmit and receive words.
+  reg [31:0] data_out;
+  reg [31:0] data_in;
 
-  integer        debug;
+  // Local VPI diagnostic state.
+  integer debug;
 
   //////////////////////////////////////////////////////////////////////////////
   // Tasks
   //////////////////////////////////////////////////////////////////////////////
 
+  // Poll the VPI server and dispatch each scan or control request.
   task main;
     begin
       $display("JTAG debug module with VPI interface enabled\n");
@@ -147,7 +155,9 @@ module jtag_vpi #(
 
   // Generation of the TCK signal
   task gen_clk;
+    // Number of clock cycles to generate.
     input [31:0] number;
+    // Count completed test clock pulses.
     integer i;
 
     begin
@@ -180,13 +190,18 @@ module jtag_vpi #(
     end
   endtask
 
+  // Clock the supplied TMS pattern through the TAP controller.
   task do_tms_seq;
-    integer i, j;
+    // Byte and bit indices for the TMS sequence.
+    integer i;
+    integer j;
 
-    reg     [31:0] data;
+    // Current server word containing the TMS pattern.
+    reg [31:0] data;
 
-    integer        nb_bits_rem;
-    integer        nb_bits_in_this_byte;
+    // Track the current byte and the bits remaining to drive.
+    integer nb_bits_rem;
+    integer nb_bits_in_this_byte;
 
     begin
       if (DEBUG_INFO) begin
@@ -201,7 +216,7 @@ module jtag_vpi #(
         // nb_bits_rem bits. If not, we send the whole byte.
         nb_bits_in_this_byte = (i == (length - 1)) ? nb_bits_rem : 8;
 
-        data                 = buffer_out[i];
+        data = buffer_out[i];
         for (j = 0; j < nb_bits_in_this_byte; j = j + 1) begin
           tms <= #1 1'b0;
           if (data[j] == 1) begin
@@ -214,8 +229,10 @@ module jtag_vpi #(
     end
   endtask
 
+  // Shift the server payload and capture TDO into the return buffer.
   task do_scan_chain;
-    integer _bit;
+    // Track byte and bit positions, including a partial final byte.
+    integer bit_index;
     integer nb_bits_rem;
     integer nb_bits_in_this_byte;
     integer index;
@@ -234,18 +251,18 @@ module jtag_vpi #(
         // If not, we send the whole byte.
         nb_bits_in_this_byte = (index == (length - 1)) ? ((nb_bits_rem == 0) ? 8 : nb_bits_rem) : 8;
 
-        data_out             = buffer_out[index];
-        for (_bit = 0; _bit < nb_bits_in_this_byte; _bit = _bit + 1) begin
+        data_out = buffer_out[index];
+        for (bit_index = 0; bit_index < nb_bits_in_this_byte; bit_index = bit_index + 1) begin
           tdi <= 1'b0;
-          if (data_out[_bit] == 1'b1) begin
+          if (data_out[bit_index] == 1'b1) begin
             tdi <= 1'b1;
           end
           // On the last bit, set TMS to '1'
-          if (((_bit == (nb_bits_in_this_byte - 1)) && (index == (length - 1))) && (flip_tms == 1)) begin
+          if (((bit_index == (nb_bits_in_this_byte - 1)) && (index == (length - 1))) && (flip_tms == 1)) begin
             tms <= 1'b1;
           end
           #TCK_HALF_PERIOD tck <= 1;
-          data_in[_bit] <= tdo;
+          data_in[bit_index] <= tdo;
           #TCK_HALF_PERIOD tck <= 0;
         end
         buffer_in[index] = data_in;
@@ -263,10 +280,11 @@ module jtag_vpi #(
   assign tck_o = tck;
   assign tdi_o = tdi;
 
-  initial begin
-    tck      <= #TP 1'b0;
-    tdi      <= #TP 1'bz;
-    tms      <= #TP 1'b0;
+  // Initialize the scan pins and wait for the VPI enable conditions.
+  initial begin : p_vpi_start
+    tck <= #TP 1'b0;
+    tdi <= #TP 1'bz;
+    tms <= #TP 1'b0;
 
     data_out <= 32'h0;
     data_in  <= 32'h0;

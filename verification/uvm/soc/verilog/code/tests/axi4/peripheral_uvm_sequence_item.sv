@@ -39,17 +39,26 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Represent one randomized memory request and its response.
 class peripheral_uvm_sequence_item extends uvm_sequence_item;
   `uvm_object_utils(peripheral_uvm_sequence_item)
-  rand bit [31:0] addr;
-  rand bit [31:0] wdata [0:1];
-  int             nwords = 1;
+  rand bit [31:0] addr;  // Aligned memory address.
+  rand bit [31:0] wdata                            [0:1];  // Write payload indexed by word.
+  // Transfer length, direction and readback data.
+  int             nwords                                                                     = 1;
   bit             is_write;
-  bit      [31:0] rdata [0:1];
+  bit      [31:0] rdata                            [0:1];
 
-  constraint addr_c { addr[2:0] == 3'b000; addr inside {[32'h0000_0000:32'h0000_0100]}; }
+  // Keep bursts aligned and within the test memory.
+  constraint addr_c {
+    addr[2:0] == 3'b000;
+    addr inside {[32'h0000_0000 : 32'h0000_0100]};
+  }
 
-  function new(string name = "peripheral_uvm_sequence_item");
+  // Initialize the UVM object with its factory name.
+  function new(
+    input string name = "peripheral_uvm_sequence_item"  // Factory name.
+      );
     super.new(name);
   endfunction
 endclass

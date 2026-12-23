@@ -41,54 +41,61 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_pu_or1k_syncflop (
-  input  DEST_CLK,
-  input  D_SET,
-  input  D_RST,
-  input  RESET,
-  input  TOGGLE_IN,
-  output D_OUT
+  // Sample the incoming toggle with the destination clock.
+  input  dest_clk,
+  input  d_set,
+  input  d_rst,
+  input  reset,
+  input  toggle_in,
+  output d_out
 );
 
-  reg  sync1;
-  reg  sync2;
-  reg  syncprev;
-  reg  srflop;
+  // Successive clock samples for toggle detection.
+  reg sync1;
+  reg sync2;
+  reg syncprev;
+  reg srflop;
 
+  // Detect a transition between successive synchronizer samples.
   wire syncxor;
   wire srinput;
 
   assign syncxor = sync2 ^ syncprev;
-  assign srinput = syncxor | D_SET;
-  assign D_OUT   = srflop | syncxor;
+  assign srinput = syncxor | d_set;
+  assign d_out   = srflop | syncxor;
 
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  // Update sync1 on the rising edge of dest_clk.
+  always @(posedge dest_clk or posedge reset) begin : p_sync1
+    if (reset) begin
       sync1 <= 1'b0;
     end else begin
-      sync1 <= TOGGLE_IN;
+      sync1 <= toggle_in;
     end
   end
 
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  // Update sync2 on the rising edge of dest_clk.
+  always @(posedge dest_clk or posedge reset) begin : p_sync2
+    if (reset) begin
       sync2 <= 1'b0;
     end else begin
       sync2 <= sync1;
     end
   end
 
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  // Update syncprev on the rising edge of dest_clk.
+  always @(posedge dest_clk or posedge reset) begin : p_syncprev
+    if (reset) begin
       syncprev <= 1'b0;
     end else begin
       syncprev <= sync2;
     end
   end
 
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  // Update srflop on the rising edge of dest_clk.
+  always @(posedge dest_clk or posedge reset) begin : p_srflop
+    if (reset) begin
       srflop <= 1'b0;
-    end else if (D_RST) begin
+    end else if (d_rst) begin
       srflop <= 1'b0;
     end else if (srinput) begin
       srflop <= 1'b1;

@@ -42,22 +42,30 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
 
+-- Share pu riscv definitions across design units.
 package peripheral_dbg_pu_riscv_pkg is
 
-  function clog2 (n : natural) return natural;
-
+  -- Define DBG top datareg len.
   constant DBG_TOP_DATAREG_LEN : integer := 64;
 
   -- How many modules can be supported by the module id length
   constant DBG_TOP_MAX_MODULES : integer := 4;
 
+  -- Return the ceiling of the base-two logarithm.
+
+  function clog2 (
+    -- Integer input to the calculation.
+    n : natural
+  ) return natural;
+
   -- Length of the MODULE ID register
   constant DBG_TOP_MODULE_ID_LENGTH : integer := clog2(DBG_TOP_MAX_MODULES);
 
   -- Chains
+  -- Define DBG top busif debug module and related encodings.
   constant DBG_TOP_BUSIF_DEBUG_MODULE  : integer := 0;
   constant DBG_TOP_CPU_DEBUG_MODULE    : integer := 1;
   constant DBG_TOP_JSP_DEBUG_MODULE    : integer := 2;
@@ -77,7 +85,7 @@ package peripheral_dbg_pu_riscv_pkg is
 
   -- Register index definitions for module-internal registers
   -- Index 0 is the Status register, used for stall and reset
-  constant DBG_OR1K_INTREG_STATUS : std_logic_vector(DBG_OR1K_REGSELECT_LEN-1 downto 0) := "0";
+  constant DBG_OR1K_INTREG_STATUS : std_logic_vector(DBG_OR1K_REGSELECT_LEN - 1 downto 0) := "0";
 
   -- Valid commands/opcodes for the or1k debug module
   -- 0000        NOP
@@ -90,11 +98,13 @@ package peripheral_dbg_pu_riscv_pkg is
   -- 1010 - 1100 Reserved
   -- 1101        Internal register select
   -- 1110 - 1111 Reserved
+  -- Command codes decoded from the serial instruction.
   constant DBG_OR1K_CMD_BWRITE32 : std_logic_vector(3 downto 0) := X"3";
   constant DBG_OR1K_CMD_BREAD32  : std_logic_vector(3 downto 0) := X"7";
   constant DBG_OR1K_CMD_IREG_WR  : std_logic_vector(3 downto 0) := X"9";
   constant DBG_OR1K_CMD_IREG_SEL : std_logic_vector(3 downto 0) := X"d";
 
+  -- Define DBG JSP datareg len.
   constant DBG_JSP_DATAREG_LEN : integer := 64;
 
   -- AMBA4 AHB-Lite Interface
@@ -124,6 +134,7 @@ package peripheral_dbg_pu_riscv_pkg is
   -- 1010 - 1100 Reserved
   -- 1101  Internal register select
   -- 1110 - 1111 Reserved
+  -- Command codes decoded from the serial instruction.
   constant DBG_AHB_CMD_BWRITE8  : std_logic_vector(3 downto 0) := X"1";
   constant DBG_AHB_CMD_BWRITE16 : std_logic_vector(3 downto 0) := X"2";
   constant DBG_AHB_CMD_BWRITE32 : std_logic_vector(3 downto 0) := X"3";
@@ -135,12 +146,13 @@ package peripheral_dbg_pu_riscv_pkg is
   constant DBG_AHB_CMD_IREG_WR  : std_logic_vector(3 downto 0) := X"9";
   constant DBG_AHB_CMD_IREG_SEL : std_logic_vector(3 downto 0) := X"d";
 
--- AHB definitions
+  -- AHB definitions
   constant HTRANS_IDLE   : std_logic_vector(1 downto 0) := "00";
   constant HTRANS_BUSY   : std_logic_vector(1 downto 0) := "01";
   constant HTRANS_NONSEQ : std_logic_vector(1 downto 0) := "10";
   constant HTRANS_SEQ    : std_logic_vector(1 downto 0) := "11";
 
+  -- AHB burst mode encodings.
   constant HBURST_SINGLE : std_logic_vector(2 downto 0) := "000";
   constant HBURST_INCR   : std_logic_vector(2 downto 0) := "001";
   constant HBURST_WRAP4  : std_logic_vector(2 downto 0) := "010";
@@ -150,6 +162,7 @@ package peripheral_dbg_pu_riscv_pkg is
   constant HBURST_WRAP16 : std_logic_vector(2 downto 0) := "110";
   constant HBURST_INCR16 : std_logic_vector(2 downto 0) := "111";
 
+  -- Size the internal fields for hsize8.
   constant HSIZE8    : std_logic_vector(2 downto 0) := "000";
   constant HSIZE16   : std_logic_vector(2 downto 0) := "001";
   constant HSIZE32   : std_logic_vector(2 downto 0) := "010";
@@ -159,6 +172,7 @@ package peripheral_dbg_pu_riscv_pkg is
   constant HSIZE512  : std_logic_vector(2 downto 0) := "110";
   constant HSIZE1024 : std_logic_vector(2 downto 0) := "111";
 
+  -- Size the internal fields for hsize byte.
   constant HSIZE_BYTE   : std_logic_vector(2 downto 0) := "000";
   constant HSIZE_HWORD  : std_logic_vector(2 downto 0) := "001";
   constant HSIZE_WORD   : std_logic_vector(2 downto 0) := "010";
@@ -166,6 +180,7 @@ package peripheral_dbg_pu_riscv_pkg is
   constant HSIZE_4WLINE : std_logic_vector(2 downto 0) := "100";
   constant HSIZE_8WLINE : std_logic_vector(2 downto 0) := "101";
 
+  -- Define hprot opcode and related encodings.
   constant HPROT_OPCODE         : std_logic_vector(3 downto 0) := "0000";
   constant HPROT_DATA           : std_logic_vector(3 downto 0) := "0001";
   constant HPROT_USER           : std_logic_vector(3 downto 0) := "0000";
@@ -175,6 +190,7 @@ package peripheral_dbg_pu_riscv_pkg is
   constant HPROT_NON_CACHEABLE  : std_logic_vector(3 downto 0) := "0000";
   constant HPROT_CACHEABLE      : std_logic_vector(3 downto 0) := "1000";
 
+  -- AHB response codes.
   constant HRESP_OKAY : std_logic := '0';
   constant HRESP_ERR  : std_logic := '1';
 
@@ -205,6 +221,7 @@ package peripheral_dbg_pu_riscv_pkg is
   -- 1010 - 1100 Reserved
   -- 1101  Internal register select
   -- 1110 - 1111 Reserved
+  -- Command codes decoded from the serial instruction.
   constant DBG_WB_CMD_BWRITE8  : std_logic_vector(3 downto 0) := X"1";
   constant DBG_WB_CMD_BWRITE16 : std_logic_vector(3 downto 0) := X"2";
   constant DBG_WB_CMD_BWRITE32 : std_logic_vector(3 downto 0) := X"3";
@@ -240,130 +257,297 @@ package peripheral_dbg_pu_riscv_pkg is
   constant DBG_TL_NUM_INTREG     : integer   := 1;
   constant DBG_TL_INTREG_ERROR   : std_logic := '0';
 
+  -- Define TL op put full data and related encodings.
   constant TL_OP_PUT_FULL_DATA    : std_logic_vector(2 downto 0) := "000";
   constant TL_OP_PUT_PARTIAL_DATA : std_logic_vector(2 downto 0) := "001";
   constant TL_OP_GET              : std_logic_vector(2 downto 0) := "100";
   constant TL_OP_ACCESS_ACK       : std_logic_vector(2 downto 0) := "000";
   constant TL_OP_ACCESS_ACK_DATA  : std_logic_vector(2 downto 0) := "001";
 
+  -- Number of tiles along each axis.
   constant X : integer := 2;
   constant Y : integer := 2;
   constant Z : integer := 2;
 
+  -- Processor count within each tile.
   constant CORES_PER_TILE : integer := 4;
 
+  -- Size the internal fields for addr width.
   constant ADDR_WIDTH : integer := 32;
   constant DATA_WIDTH : integer := 32;
 
+  -- Size the internal fields for CPU addr width.
   constant CPU_ADDR_WIDTH : integer := 32;
   constant CPU_DATA_WIDTH : integer := 32;
 
+  -- Define datareg len.
   constant DATAREG_LEN : integer := 64;
 
   ------------------------------------------------------------------------------
   -- Types
   ------------------------------------------------------------------------------
-  type std_logic_matrix is array (natural range <>) of std_logic_vector;
-  type std_logic_3array is array (natural range <>) of std_logic_matrix;
-  type std_logic_4array is array (natural range <>) of std_logic_3array;
-  type std_logic_5array is array (natural range <>) of std_logic_4array;
-  type std_logic_6array is array (natural range <>) of std_logic_5array;
-  type std_logic_7array is array (natural range <>) of std_logic_6array;
-  type std_logic_8array is array (natural range <>) of std_logic_7array;
-  type std_logic_9array is array (natural range <>) of std_logic_8array;
+  -- Data representation for std logic matrix.
 
-  type xy_std_logic is array (natural range <>, natural range <>) of std_logic;
-  type xy_std_logic_vector is array (natural range <>, natural range <>) of std_logic_vector;
-  type xy_std_logic_matrix is array (natural range <>, natural range <>) of std_logic_matrix;
-  type xy_std_logic_3array is array (natural range <>, natural range <>) of std_logic_3array;
-  type xy_std_logic_4array is array (natural range <>, natural range <>) of std_logic_4array;
-  type xy_std_logic_5array is array (natural range <>, natural range <>) of std_logic_5array;
-  type xy_std_logic_6array is array (natural range <>, natural range <>) of std_logic_6array;
-  type xy_std_logic_7array is array (natural range <>, natural range <>) of std_logic_7array;
-  type xy_std_logic_8array is array (natural range <>, natural range <>) of std_logic_8array;
-  type xy_std_logic_9array is array (natural range <>, natural range <>) of std_logic_9array;
+  type std_logic_matrix_t is array (natural range <>) of std_logic_vector;
 
-  type xyz_std_logic is array (natural range <>, natural range <>, natural range <>) of std_logic;
-  type xyz_std_logic_vector is array (natural range <>, natural range <>, natural range <>) of std_logic_vector;
-  type xyz_std_logic_matrix is array (natural range <>, natural range <>, natural range <>) of std_logic_matrix;
-  type xyz_std_logic_3array is array (natural range <>, natural range <>, natural range <>) of std_logic_3array;
-  type xyz_std_logic_4array is array (natural range <>, natural range <>, natural range <>) of std_logic_4array;
-  type xyz_std_logic_5array is array (natural range <>, natural range <>, natural range <>) of std_logic_5array;
-  type xyz_std_logic_6array is array (natural range <>, natural range <>, natural range <>) of std_logic_6array;
-  type xyz_std_logic_7array is array (natural range <>, natural range <>, natural range <>) of std_logic_7array;
-  type xyz_std_logic_8array is array (natural range <>, natural range <>, natural range <>) of std_logic_8array;
-  type xyz_std_logic_9array is array (natural range <>, natural range <>, natural range <>) of std_logic_9array;
+  -- Data representation for std logic 3array.
 
-  function to_stdlogic (input        : boolean) return std_logic;
-  function reduce_or (reduce_or_in   : std_logic_vector) return std_logic;
-  function reduce_nor (reduce_nor_in : std_logic_vector) return std_logic;
-  function reduce_and (reduce_and_in : std_logic_vector) return std_logic;
-  function reduce_nand (reduce_nand_in : std_logic_vector) return std_logic;
+  type std_logic_3array_t is array (natural range <>) of std_logic_matrix_t;
+
+  -- Data representation for std logic 4array.
+
+  type std_logic_4array_t is array (natural range <>) of std_logic_3array_t;
+
+  -- Data representation for std logic 5array.
+
+  type std_logic_5array_t is array (natural range <>) of std_logic_4array_t;
+
+  -- Data representation for std logic 6array.
+
+  type std_logic_6array_t is array (natural range <>) of std_logic_5array_t;
+
+  -- Data representation for std logic 7array.
+
+  type std_logic_7array_t is array (natural range <>) of std_logic_6array_t;
+
+  -- Data representation for std logic 8array.
+
+  type std_logic_8array_t is array (natural range <>) of std_logic_7array_t;
+
+  -- Data representation for std logic 9array.
+
+  type std_logic_9array_t is array (natural range <>) of std_logic_8array_t;
+
+  -- Data representation for xy std logic.
+
+  type xy_std_logic_t is array (natural range <>, natural range <>) of std_logic;
+
+  -- Data representation for xy std logic vector.
+
+  type xy_std_logic_vector_t is array (natural range <>, natural range <>) of std_logic_vector;
+
+  -- Data representation for xy std logic matrix.
+
+  type xy_std_logic_matrix_t is array (natural range <>, natural range <>) of std_logic_matrix_t;
+
+  -- Data representation for xy std logic 3array.
+
+  type xy_std_logic_3array_t is array (natural range <>, natural range <>) of std_logic_3array_t;
+
+  -- Data representation for xy std logic 4array.
+
+  type xy_std_logic_4array_t is array (natural range <>, natural range <>) of std_logic_4array_t;
+
+  -- Data representation for xy std logic 5array.
+
+  type xy_std_logic_5array_t is array (natural range <>, natural range <>) of std_logic_5array_t;
+
+  -- Data representation for xy std logic 6array.
+
+  type xy_std_logic_6array_t is array (natural range <>, natural range <>) of std_logic_6array_t;
+
+  -- Data representation for xy std logic 7array.
+
+  type xy_std_logic_7array_t is array (natural range <>, natural range <>) of std_logic_7array_t;
+
+  -- Data representation for xy std logic 8array.
+
+  type xy_std_logic_8array_t is array (natural range <>, natural range <>) of std_logic_8array_t;
+
+  -- Data representation for xy std logic 9array.
+
+  type xy_std_logic_9array_t is array (natural range <>, natural range <>) of std_logic_9array_t;
+
+  -- Data representation for xyz std logic.
+
+  type xyz_std_logic_t is array (natural range <>, natural range <>, natural range <>) of std_logic;
+
+  -- Data representation for xyz std logic vector.
+
+  type xyz_std_logic_vector_t is array (natural range <>, natural range <>, natural range <>) of std_logic_vector;
+
+  -- Data representation for xyz std logic matrix.
+
+  type xyz_std_logic_matrix_t is array (natural range <>, natural range <>, natural range <>) of std_logic_matrix_t;
+
+  -- Data representation for xyz std logic 3array.
+
+  type xyz_std_logic_3array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_3array_t;
+
+  -- Data representation for xyz std logic 4array.
+
+  type xyz_std_logic_4array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_4array_t;
+
+  -- Data representation for xyz std logic 5array.
+
+  type xyz_std_logic_5array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_5array_t;
+
+  -- Data representation for xyz std logic 6array.
+
+  type xyz_std_logic_6array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_6array_t;
+
+  -- Data representation for xyz std logic 7array.
+
+  type xyz_std_logic_7array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_7array_t;
+
+  -- Data representation for xyz std logic 8array.
+
+  type xyz_std_logic_8array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_8array_t;
+
+  -- Data representation for xyz std logic 9array.
+
+  type xyz_std_logic_9array_t is array (natural range <>, natural range <>, natural range <>) of std_logic_9array_t;
+
+  -- Compute the to stdlogic result.
+
+  function to_stdlogic (
+    -- Input to the logic conversion.
+    input        : boolean
+  ) return std_logic;
+  -- Compute the reduce or result.
+
+  function reduce_or (
+    -- Vector to reduce to a single logic value.
+    reduce_or_in   : std_logic_vector
+  ) return std_logic;
+  -- Compute the reduce nor result.
+
+  function reduce_nor (
+    -- Vector to reduce to a single logic value.
+    reduce_nor_in : std_logic_vector
+  ) return std_logic;
+  -- Compute the reduce and result.
+
+  function reduce_and (
+    -- Vector to reduce to a single logic value.
+    reduce_and_in : std_logic_vector
+  ) return std_logic;
+  -- Compute the reduce nand result.
+
+  function reduce_nand (
+    -- Vector to reduce to a single logic value.
+    reduce_nand_in : std_logic_vector
+  ) return std_logic;
+
 end peripheral_dbg_pu_riscv_pkg;
 
 package body peripheral_dbg_pu_riscv_pkg is
+
   ------------------------------------------------------------------------------
   -- Functions
   ------------------------------------------------------------------------------
-  function clog2 (n : natural) return natural is
+  -- Return the ceiling of the base-two logarithm.
+
+  function clog2 (
+    -- Integer input to the calculation.
+    n : natural
+  ) return natural is
+
+    -- Accumulate the return value.
     variable res : natural := 0;
     variable val : natural := n;
+
   begin
+
     if val <= 1 then
       return 0;
     end if;
+
     val := val - 1;
+
     while val > 0 loop
+
       res := res + 1;
       val := val / 2;
+
     end loop;
+
     return res;
+
   end function clog2;
 
+  -- Compute the to stdlogic result.
+
   function to_stdlogic (
+    -- Input to the logic conversion.
     input : boolean
-    ) return std_logic is
+  ) return std_logic is
   begin
+
     if input then
       return('1');
     else
       return('0');
     end if;
+
   end function to_stdlogic;
 
+  -- Compute the reduce or result.
+
   function reduce_or (
+    -- Vector to reduce to a single logic value.
     reduce_or_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
+
+    -- Accumulate the bitwise reduction.
     variable reduce_or_out : std_logic := '0';
+
   begin
+
     for i in reduce_or_in'range loop
+
       reduce_or_out := reduce_or_out or reduce_or_in(i);
+
     end loop;
+
     return reduce_or_out;
+
   end reduce_or;
 
+  -- Compute the reduce nor result.
+
   function reduce_nor (
+    -- Vector to reduce to a single logic value.
     reduce_nor_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
   begin
+
     return not reduce_or(reduce_nor_in);
+
   end reduce_nor;
 
+  -- Compute the reduce and result.
+
   function reduce_and (
+    -- Vector to reduce to a single logic value.
     reduce_and_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
+
+    -- Accumulate the bitwise reduction.
     variable reduce_and_out : std_logic := '1';
+
   begin
+
     for i in reduce_and_in'range loop
+
       reduce_and_out := reduce_and_out and reduce_and_in(i);
+
     end loop;
+
     return reduce_and_out;
+
   end reduce_and;
 
+  -- Compute the reduce nand result.
+
   function reduce_nand (
+    -- Vector to reduce to a single logic value.
     reduce_nand_in : std_logic_vector
-    ) return std_logic is
+  ) return std_logic is
   begin
+
     return not reduce_and(reduce_nand_in);
+
   end reduce_nand;
+
 end peripheral_dbg_pu_riscv_pkg;

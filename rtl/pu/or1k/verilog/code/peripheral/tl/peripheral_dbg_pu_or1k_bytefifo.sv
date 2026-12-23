@@ -41,29 +41,40 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_pu_or1k_bytefifo (
-  input            CLK,
-  input            RST,
-  input      [7:0] DATA_IN,
-  output reg [7:0] DATA_OUT,
-  input            PUSH_POPn,
-  input            EN,
-  output     [3:0] BYTES_AVAIL,
-  output     [3:0] BYTES_FREE
+  // A high push control writes a byte. A low level removes the oldest byte when enabled.
+  input            clk,
+  input            rst,
+  input      [7:0] data_in,
+  output reg [7:0] data_out,
+  input            push_pop_n,
+  input            en,
+  output     [3:0] bytes_avail,
+  output     [3:0] bytes_free
 );
 
-  reg  [7:0] reg0, reg1, reg2, reg3, reg4, reg5, reg6, reg7;
-  reg  [3:0] counter;
+  // Byte storage ordered from newest to oldest.
+  reg [7:0] reg0;
+  reg [7:0] reg1;
+  reg [7:0] reg2;
+  reg [7:0] reg3;
+  reg [7:0] reg4;
+  reg [7:0] reg5;
+  reg [7:0] reg6;
+  reg [7:0] reg7;
+  reg [3:0] counter;
 
-  wire       push_ok;
-  wire       pop_ok;
+  // Block writes when full and reads when empty.
+  wire push_ok;
+  wire pop_ok;
 
-  assign BYTES_AVAIL = counter;
-  assign BYTES_FREE  = 4'h8 - BYTES_AVAIL;
+  assign bytes_avail = counter;
+  assign bytes_free  = 4'h8 - bytes_avail;
   assign push_ok     = !(counter == 4'h8);
   assign pop_ok      = !(counter == 4'h0);
 
-  always @(posedge CLK or posedge RST) begin
-    if (RST) begin
+  // Update reg0, reg1 on the rising edge of clk.
+  always @(posedge clk or posedge rst) begin : p_reg0
+    if (rst) begin
       reg0 <= 8'h0;
       reg1 <= 8'h0;
       reg2 <= 8'h0;
@@ -72,8 +83,8 @@ module peripheral_dbg_pu_or1k_bytefifo (
       reg5 <= 8'h0;
       reg6 <= 8'h0;
       reg7 <= 8'h0;
-    end else if (EN & PUSH_POPn & push_ok) begin
-      reg0 <= DATA_IN;
+    end else if (en & push_pop_n & push_ok) begin
+      reg0 <= data_in;
       reg1 <= reg0;
       reg2 <= reg1;
       reg3 <= reg2;
@@ -84,27 +95,29 @@ module peripheral_dbg_pu_or1k_bytefifo (
     end
   end
 
-  always @(posedge CLK or posedge RST) begin
-    if (RST) begin
+  // Update counter on the rising edge of clk.
+  always @(posedge clk or posedge rst) begin : p_counter
+    if (rst) begin
       counter <= 4'h0;
-    end else if (EN & PUSH_POPn & push_ok) begin
+    end else if (en & push_pop_n & push_ok) begin
       counter <= counter + 4'h1;
-    end else if (EN & (~PUSH_POPn) & pop_ok) begin
+    end else if (en & (~push_pop_n) & pop_ok) begin
       counter <= counter - 4'h1;
     end
   end
 
-  always @(*) begin
+  // Read the oldest queued byte according to FIFO occupancy.
+  always @(*) begin : p_data_out
     case (counter)
-      4'h1:    DATA_OUT = reg0;
-      4'h2:    DATA_OUT = reg1;
-      4'h3:    DATA_OUT = reg2;
-      4'h4:    DATA_OUT = reg3;
-      4'h5:    DATA_OUT = reg4;
-      4'h6:    DATA_OUT = reg5;
-      4'h7:    DATA_OUT = reg6;
-      4'h8:    DATA_OUT = reg7;
-      default: DATA_OUT = 8'h00;
+      4'h1:    data_out = reg0;
+      4'h2:    data_out = reg1;
+      4'h3:    data_out = reg2;
+      4'h4:    data_out = reg3;
+      4'h5:    data_out = reg4;
+      4'h6:    data_out = reg5;
+      4'h7:    data_out = reg6;
+      4'h8:    data_out = reg7;
+      default: data_out = 8'h00;
     endcase
   end
 endmodule

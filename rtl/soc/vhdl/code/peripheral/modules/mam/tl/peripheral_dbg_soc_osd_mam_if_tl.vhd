@@ -39,62 +39,76 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_pkg.all;
+
+-- Transfer memory requests and data between debug packets and the bus.
 
 entity peripheral_dbg_soc_osd_mam_if_tl is
   generic (
+    -- Processor data width and associated bus dimensions in bits.
     XLEN : integer := 32;
     PLEN : integer := 32
   );
   port (
-    clk_i          : in  std_logic;
-    rst_i          : in  std_logic;
+    -- Clock and reset connections for the transfer logic.
+    clk_i : in    std_logic;
+    rst_i : in    std_logic;
 
-    req_valid      : in  std_logic;
-    req_ready      : out std_logic;
-    req_we         : in  std_logic;
-    req_addr       : in  std_logic_vector(PLEN-1 downto 0);
-    req_burst      : in  std_logic;
-    req_beats      : in  std_logic_vector(12 downto 0);
+    -- Flow control and payload for the transfer handshake.
+    req_valid : in    std_logic;
+    req_ready : out   std_logic;
+    req_we    : in    std_logic;
+    req_addr  : in    std_logic_vector(PLEN - 1 downto 0);
+    req_burst : in    std_logic;
+    req_beats : in    std_logic_vector(12 downto 0);
 
-    write_valid    : in  std_logic;
-    write_data     : in  std_logic_vector(XLEN-1 downto 0);
-    write_strb     : in  std_logic_vector(XLEN/8-1 downto 0);
-    write_ready    : out std_logic;
+    -- Flow control and payload for the transfer handshake.
+    write_valid : in    std_logic;
+    write_data  : in    std_logic_vector(XLEN - 1 downto 0);
+    write_strb  : in    std_logic_vector(XLEN / 8 - 1 downto 0);
+    write_ready : out   std_logic;
 
-    read_valid     : out std_logic;
-    read_data      : out std_logic_vector(XLEN-1 downto 0);
-    read_ready     : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    read_valid : out   std_logic;
+    read_data  : out   std_logic_vector(XLEN - 1 downto 0);
+    read_ready : in    std_logic;
 
-    tl_a_opcode_o  : out std_logic_vector(2 downto 0);
-    tl_a_param_o   : out std_logic_vector(2 downto 0);
-    tl_a_size_o    : out std_logic_vector(2 downto 0);
-    tl_a_source_o  : out std_logic_vector(3 downto 0);
-    tl_a_address_o : out std_logic_vector(PLEN-1 downto 0);
-    tl_a_mask_o    : out std_logic_vector(XLEN/8-1 downto 0);
-    tl_a_data_o    : out std_logic_vector(XLEN-1 downto 0);
-    tl_a_corrupt_o : out std_logic;
-    tl_a_valid_o   : out std_logic;
-    tl_a_ready_i   : in  std_logic;
+    -- Flow control and payload for the transfer handshake.
+    tl_a_opcode_o  : out   std_logic_vector(2 downto 0);
+    tl_a_param_o   : out   std_logic_vector(2 downto 0);
+    tl_a_size_o    : out   std_logic_vector(2 downto 0);
+    tl_a_source_o  : out   std_logic_vector(3 downto 0);
+    tl_a_address_o : out   std_logic_vector(PLEN - 1 downto 0);
+    tl_a_mask_o    : out   std_logic_vector(XLEN / 8 - 1 downto 0);
+    tl_a_data_o    : out   std_logic_vector(XLEN - 1 downto 0);
+    tl_a_corrupt_o : out   std_logic;
+    tl_a_valid_o   : out   std_logic;
+    tl_a_ready_i   : in    std_logic;
 
-    tl_d_opcode_i  : in  std_logic_vector(2 downto 0);
-    tl_d_param_i   : in  std_logic_vector(1 downto 0);
-    tl_d_size_i    : in  std_logic_vector(2 downto 0);
-    tl_d_source_i  : in  std_logic_vector(3 downto 0);
-    tl_d_sink_i    : in  std_logic;
-    tl_d_denied_i  : in  std_logic;
-    tl_d_data_i    : in  std_logic_vector(XLEN-1 downto 0);
-    tl_d_corrupt_i : in  std_logic;
-    tl_d_valid_i   : in  std_logic;
-    tl_d_ready_o   : out std_logic
+    -- Flow control and payload for the transfer handshake.
+    tl_d_opcode_i  : in    std_logic_vector(2 downto 0);
+    tl_d_param_i   : in    std_logic_vector(1 downto 0);
+    tl_d_size_i    : in    std_logic_vector(2 downto 0);
+    tl_d_source_i  : in    std_logic_vector(3 downto 0);
+    tl_d_sink_i    : in    std_logic;
+    tl_d_denied_i  : in    std_logic;
+    tl_d_data_i    : in    std_logic_vector(XLEN - 1 downto 0);
+    tl_d_corrupt_i : in    std_logic;
+    tl_d_valid_i   : in    std_logic;
+    tl_d_ready_o   : out   std_logic
   );
 end entity peripheral_dbg_soc_osd_mam_if_tl;
 
+-- Implement the soc OSD mam if TL datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_mam_if_tl is
 
+  -- Define sw.
   constant SW : integer := XLEN / 8;
+
+  -- Data representation for state.
 
   type state_t is (
     STATE_IDLE,
@@ -104,19 +118,22 @@ architecture rtl of peripheral_dbg_soc_osd_mam_if_tl is
     STATE_RWAIT
   );
 
+  -- Latch the request address and associated transfer fields.
   signal state     : state_t;
   signal we_reg    : std_logic;
   signal burst_reg : std_logic;
-  signal addr_reg  : std_logic_vector(PLEN-1 downto 0);
-  signal wdata_reg : std_logic_vector(XLEN-1 downto 0);
-  signal wstrb_reg : std_logic_vector(SW-1 downto 0);
-  signal rdata_reg : std_logic_vector(XLEN-1 downto 0);
+  signal addr_reg  : std_logic_vector(PLEN - 1 downto 0);
+  signal wdata_reg : std_logic_vector(XLEN - 1 downto 0);
+  signal wstrb_reg : std_logic_vector(SW - 1 downto 0);
+  signal rdata_reg : std_logic_vector(XLEN - 1 downto 0);
   signal beats_reg : unsigned(12 downto 0);
 
 begin
 
+  -- Update state, we_reg on the rising edge of clk_i.
   p_seq : process (clk_i)
   begin
+
     if rising_edge(clk_i) then
       if rst_i = '1' then
         state     <= STATE_IDLE;
@@ -128,8 +145,11 @@ begin
         rdata_reg <= (others => '0');
         beats_reg <= (others => '0');
       else
+
         case state is
+
           when STATE_IDLE =>
+
             if req_valid = '1' then
               we_reg    <= req_we;
               burst_reg <= req_burst;
@@ -158,6 +178,7 @@ begin
             end if;
 
           when STATE_WWAIT =>
+
             if write_valid = '1' then
               wdata_reg <= write_data;
               if burst_reg = '1' then
@@ -169,11 +190,13 @@ begin
             end if;
 
           when STATE_REQ =>
+
             if tl_a_ready_i = '1' then
               state <= STATE_RESP;
             end if;
 
           when STATE_RESP =>
+
             if tl_d_valid_i = '1' then
               if we_reg = '1' then
                 if beats_reg <= 1 then
@@ -196,6 +219,7 @@ begin
             end if;
 
           when STATE_RWAIT =>
+
             if read_ready = '1' then
               if beats_reg <= 1 then
                 state <= STATE_IDLE;
@@ -205,17 +229,20 @@ begin
                 state     <= STATE_REQ;
               end if;
             end if;
+
         end case;
+
       end if;
     end if;
+
   end process p_seq;
 
-  req_ready      <= '1' when state = STATE_IDLE else '0';
-  write_ready    <= '1' when ((state = STATE_IDLE) and (req_valid = '1') and (req_we = '1')) or
-                             (state = STATE_WWAIT) or
-                             ((state = STATE_RESP) and (tl_d_valid_i = '1') and (we_reg = '1') and (beats_reg > 1)) else '0';
-  read_valid     <= '1' when state = STATE_RWAIT else '0';
-  read_data      <= rdata_reg;
+  req_ready   <= '1' when state = STATE_IDLE else '0';
+  write_ready <= '1' when ((state = STATE_IDLE) and (req_valid = '1') and (req_we = '1')) or
+                   (state = STATE_WWAIT) or
+                   ((state = STATE_RESP) and (tl_d_valid_i = '1') and (we_reg = '1') and (beats_reg > 1)) else '0';
+  read_valid  <= '1' when state = STATE_RWAIT else '0';
+  read_data   <= rdata_reg;
 
   tl_a_opcode_o  <= "000" when (we_reg = '1') and (reduce_and(wstrb_reg) = '1') else
                     "001" when (we_reg = '1') else

@@ -39,36 +39,46 @@
 //   Stefan Wallentowitz <stefan@wallentowitz.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug packets through the ring.
 module peripheral_dbg_soc_ring_router_gateway_demux #(
+  // Width and value of the local subnet identifier.
   parameter SUBNET_BITS  = 6,
   parameter LOCAL_SUBNET = 0
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Module identifier used to address debug packets.
   input [15:0] id,
 
-  input  dii_flit in_ring,
-  output dii_flit out_local,
-  output dii_flit out_ext,
-  output dii_flit out_ring,
+  // Interface connections for in_ring through out_ring.
+  input  dii_flit_t in_ring,
+  output dii_flit_t out_local,
+  output dii_flit_t out_ext,
+  output dii_flit_t out_ring,
 
+  // Interface connections for in_ring_ready.
   output reg in_ring_ready,
 
+  // Interface connections for out_local_ready through out_ring_ready.
   input out_local_ready,
   input out_ext_ready,
   input out_ring_ready
 );
 
-  reg   worm;
-  reg   worm_local;
-  reg   worm_ext;
+  // Working values for worm through worm_ext.
+  reg worm;
+  reg worm_local;
+  reg worm_ext;
 
+  // Distinguish local addresses from forwarded traffic.
   logic is_local;
   logic is_ext;
 
+  // Working values for switch_local through switch_ext.
   logic switch_local;
   logic switch_ext;
 
@@ -79,10 +89,11 @@ module peripheral_dbg_soc_ring_router_gateway_demux #(
   assign out_ring.data  = in_ring.data;
   assign out_ring.last  = in_ring.last;
 
-  assign is_local       = (in_ring.data[15:0] == id);
-  assign is_ext         = (in_ring.data[15:16-SUBNET_BITS] != LOCAL_SUBNET);
+  assign is_local = (in_ring.data[15:0] == id);
+  assign is_ext   = (in_ring.data[15:16-SUBNET_BITS] != LOCAL_SUBNET);
 
-  always_ff @(posedge clk) begin
+  // Update worm, worm_local on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_worm
     if (rst) begin
       worm       <= 0;
       worm_local <= 1'bx;
@@ -104,7 +115,8 @@ module peripheral_dbg_soc_ring_router_gateway_demux #(
   assign switch_local = worm ? worm_local : is_local;
   assign switch_ext   = worm ? worm_ext : is_ext;
 
-  always_comb begin
+  // Compute out_local, out_ext from the current inputs.
+  always_comb begin : p_out_local
     out_local.valid = 1'b0;
     out_ext.valid   = 1'b0;
     out_ring.valid  = 1'b0;

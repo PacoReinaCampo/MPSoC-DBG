@@ -39,24 +39,35 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Group the transaction driver and monitor with their stimulus source.
 class peripheral_uvm_agent extends uvm_agent;
   `uvm_component_utils(peripheral_uvm_agent)
+  // Stimulus components and their transaction connections.
   peripheral_uvm_sequencer sequencer;
   peripheral_uvm_driver    driver;
   peripheral_uvm_monitor   monitor;
 
-  function new(string name = "peripheral_uvm_agent", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_agent",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
   endfunction
 
-  function void build_phase(uvm_phase phase);
+  // Configure the component before connecting the transaction paths.
+  function void build_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.build_phase(phase);
     sequencer = peripheral_uvm_sequencer::type_id::create("sequencer", this);
     driver    = peripheral_uvm_driver::type_id::create("driver", this);
     monitor   = peripheral_uvm_monitor::type_id::create("monitor", this);
   endfunction
 
-  function void connect_phase(uvm_phase phase);
+  // Link the transaction endpoints created during the build phase.
+  function void connect_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.connect_phase(phase);
     driver.seq_item_port.connect(sequencer.seq_item_export);
     driver.ap.connect(monitor.drv_imp);

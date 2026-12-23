@@ -39,29 +39,38 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+
+-- Count clock cycles for trace timestamps.
 
 entity peripheral_dbg_soc_osd_timestamp is
   generic (
+    -- Number of bits in each stored or transferred word.
     WIDTH : integer := 32
   );
   port (
-    clk       : in  std_logic;
-    rst       : in  std_logic;
-    enable    : in  std_logic;
-    timestamp : out std_logic_vector(WIDTH-1 downto 0)
+    -- Clock and reset connections for the transfer logic.
+    clk       : in    std_logic;
+    rst       : in    std_logic;
+    enable    : in    std_logic;
+    timestamp : out   std_logic_vector(WIDTH - 1 downto 0)
   );
 end entity peripheral_dbg_soc_osd_timestamp;
 
+-- Implement the soc OSD timestamp datapath and control.
+
 architecture rtl of peripheral_dbg_soc_osd_timestamp is
 
-  signal cnt : unsigned(WIDTH-1 downto 0);
+  -- Internal signals for cnt.
+  signal cnt : unsigned(WIDTH - 1 downto 0);
 
 begin
 
+  -- Update cnt on the rising edge of clk.
   p_ts : process (clk)
   begin
+
     if rising_edge(clk) then
       if (rst = '1') then
         cnt <= (others => '0');
@@ -69,7 +78,8 @@ begin
         cnt <= cnt + 1;
       end if;
     end if;
-  end process;
+
+  end process p_ts;
 
   timestamp <= std_logic_vector(cnt);
 

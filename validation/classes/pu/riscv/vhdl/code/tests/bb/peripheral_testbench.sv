@@ -51,70 +51,131 @@
 `include "peripheral_environment.sv"
 `include "peripheral_test.sv"
 
+// Exercise the BB memory path through the processor JTAG interface.
 module peripheral_testbench;
-  localparam X = 1, Y = 1, Z = 1, CORES_PER_TILE = 1;
-  localparam ADDR_WIDTH = 32, DATA_WIDTH = 32, CPU_ADDR_WIDTH = 32, CPU_DATA_WIDTH = 32, DATAREG_LEN = 64;
+  // Processor grid dimensions and interface widths.
+  localparam X = 1;
+  localparam Y = 1;
+  localparam Z = 1;
+  localparam CORES_PER_TILE = 1;
+  localparam ADDR_WIDTH = 32;
+  localparam DATA_WIDTH = 32;
+  localparam CPU_ADDR_WIDTH = 32;
+  localparam CPU_DATA_WIDTH = 32;
+  localparam DATAREG_LEN = 64;
 
+  // Clock shared by the test and the design.
   bit sys_clock;
-  always #10 sys_clock = ~sys_clock;
 
-  peripheral_design_if vif (sys_clock);
+  // Expose the clock and test pins through the shared interface.
+  peripheral_design_if u_vif (sys_clock);
 
-  wire sys_reset = vif.sys_reset;
-  wire jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr;
-  wire dbg_if_tdo, dbg_if_select;
-  wire [31:0] bb_addr, bb_din, bb_dout;
-  wire        bb_en;
-  wire [ 3:0] bb_we;
+  // Reset driven through the shared interface.
+  wire                                                                sys_reset = u_vif.sys_reset;
+  // TAP pins, scan control and debug data path.
+  wire                                                                jtag_tap_tdo;
+  wire                                                                jtag_tap_shift_dr;
+  wire                                                                jtag_tap_pause_dr;
+  wire                                                                jtag_tap_update_dr;
+  wire                                                                jtag_tap_capture_dr;
+  wire                                                                dbg_if_tdo;
+  wire                                                                dbg_if_select;
+  // Memory bus signals between the debug unit and the test RAM.
+  wire  [ 31:0]                                                       bb_addr;
+  wire  [ 31:0]                                                       bb_din;
+  wire  [ 31:0]                                                       bb_dout;
+  wire                                                                bb_en;
+  wire  [  3:0]                                                       bb_we;
+  // Processor debug connections and response signals.
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_ADDR_WIDTH-1:0] cpu_addr_o;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_DATA_WIDTH-1:0] cpu_data_i;
   logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0][CPU_DATA_WIDTH-1:0] cpu_data_o;
-  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_bp_i, cpu_stall_o, cpu_stb_o, cpu_we_o, cpu_ack_i;
-  assign cpu_data_i = '0; assign cpu_bp_i = '0; assign cpu_ack_i = '1;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_bp_i;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_stall_o;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_stb_o;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_we_o;
+  logic [X-1:0][Y-1:0][Z-1:0][CORES_PER_TILE-1:0]                     cpu_ack_i;
+  assign cpu_data_i = '0;
+  assign cpu_bp_i   = '0;
+  assign cpu_ack_i  = '1;
 
+  // Generate the system clock with a fixed half period.
+  always begin : p_system_clock
+    #10 sys_clock = ~sys_clock;
+  end
+
+  // Decode JTAG scans and route the selected data register to TDO.
   tap_top u_tap (
-    .tdo_pad_o(vif.tdo_pad_o), .tms_pad_i(vif.tms_pad_i), .tck_pad_i(vif.tck_pad_i),
-    .trst_pad_i(sys_reset), .tdi_pad_i(vif.tdi_pad_i), .tdo_padoe_o(),
-    .tdo_o(jtag_tap_tdo),
-    .shift_dr_o(jtag_tap_shift_dr), .pause_dr_o(jtag_tap_pause_dr),
-    .update_dr_o(jtag_tap_update_dr), .capture_dr_o(jtag_tap_capture_dr),
-    .extest_select_o(), .sample_preload_select_o(), .mbist_select_o(),
-    .debug_select_o(dbg_if_select),
-    .bs_chain_tdi_i(1'b0), .mbist_tdi_i(1'b0), .debug_tdi_i(dbg_if_tdo)
+    .tdo_pad_o              (u_vif.tdo_pad_o),
+    .tms_pad_i              (u_vif.tms_pad_i),
+    .tck_pad_i              (u_vif.tck_pad_i),
+    .trst_pad_i             (sys_reset),
+    .tdi_pad_i              (u_vif.tdi_pad_i),
+    .tdo_padoe_o            (),
+    .tdo_o                  (jtag_tap_tdo),
+    .shift_dr_o             (jtag_tap_shift_dr),
+    .pause_dr_o             (jtag_tap_pause_dr),
+    .update_dr_o            (jtag_tap_update_dr),
+    .capture_dr_o           (jtag_tap_capture_dr),
+    .extest_select_o        (),
+    .sample_preload_select_o(),
+    .mbist_select_o         (),
+    .debug_select_o         (dbg_if_select),
+    .bs_chain_tdi_i         (1'b0),
+    .mbist_tdi_i            (1'b0),
+    .debug_tdi_i            (dbg_if_tdo)
   );
 
+  // Route TAP traffic to the processor debug unit.
   peripheral_dbg_pu_riscv_top_bb #(
-    .X(X), .Y(Y), .Z(Z), .CORES_PER_TILE(CORES_PER_TILE),
-    .ADDR_WIDTH(ADDR_WIDTH), .DATA_WIDTH(DATA_WIDTH),
-    .CPU_ADDR_WIDTH(CPU_ADDR_WIDTH), .CPU_DATA_WIDTH(CPU_DATA_WIDTH),
-    .DATAREG_LEN(DATAREG_LEN)
+    .X             (X),
+    .Y             (Y),
+    .Z             (Z),
+    .CORES_PER_TILE(CORES_PER_TILE),
+    .ADDR_WIDTH    (ADDR_WIDTH),
+    .DATA_WIDTH    (DATA_WIDTH),
+    .CPU_ADDR_WIDTH(CPU_ADDR_WIDTH),
+    .CPU_DATA_WIDTH(CPU_DATA_WIDTH),
+    .DATAREG_LEN   (DATAREG_LEN)
   ) u_dut (
-    .tck_i(vif.tck_pad_i), .tdi_i(jtag_tap_tdo), .tdo_o(dbg_if_tdo),
-    .tlr_i(sys_reset), .shift_dr_i(jtag_tap_shift_dr), .pause_dr_i(jtag_tap_pause_dr),
-    .update_dr_i(jtag_tap_update_dr), .capture_dr_i(jtag_tap_capture_dr),
+    .tck_i         (u_vif.tck_pad_i),
+    .tdi_i         (jtag_tap_tdo),
+    .tdo_o         (dbg_if_tdo),
+    .tlr_i         (sys_reset),
+    .shift_dr_i    (jtag_tap_shift_dr),
+    .pause_dr_i    (jtag_tap_pause_dr),
+    .update_dr_i   (jtag_tap_update_dr),
+    .capture_dr_i  (jtag_tap_capture_dr),
     .debug_select_i(dbg_if_select),
-    .bb_clk_i     (sys_clock),
-    .bb_rst_i     (sys_reset),
-    .bb_addr_o    (bb_addr),
-    .bb_din_o     (bb_din),
-    .bb_en_o      (bb_en),
-    .bb_we_o      (bb_we),
-    .bb_dout_i    (bb_dout),
-    .bb_jsp_clk_i (sys_clock),
-    .bb_jsp_rst_i (sys_reset),
-    .bb_jsp_addr_i(3'h0),
-    .bb_jsp_din_i (8'h0),
-    .bb_jsp_en_i  (1'b0),
-    .bb_jsp_we_i  (1'b0),
-    .bb_jsp_dout_o(),
-    .jsp_int_o    (),
-    .cpu_clk_i(sys_clock), .cpu_rstn_i(~sys_reset),
-    .cpu_addr_o(cpu_addr_o), .cpu_data_i(cpu_data_i), .cpu_data_o(cpu_data_o),
-    .cpu_bp_i(cpu_bp_i), .cpu_stall_o(cpu_stall_o), .cpu_stb_o(cpu_stb_o),
-    .cpu_we_o(cpu_we_o), .cpu_ack_i(cpu_ack_i)
+    .bb_clk_i      (sys_clock),
+    .bb_rst_i      (sys_reset),
+    .bb_addr_o     (bb_addr),
+    .bb_din_o      (bb_din),
+    .bb_en_o       (bb_en),
+    .bb_we_o       (bb_we),
+    .bb_dout_i     (bb_dout),
+    .bb_jsp_clk_i  (sys_clock),
+    .bb_jsp_rst_i  (sys_reset),
+    .bb_jsp_addr_i (3'h0),
+    .bb_jsp_din_i  (8'h0),
+    .bb_jsp_en_i   (1'b0),
+    .bb_jsp_we_i   (1'b0),
+    .bb_jsp_dout_o (),
+    .jsp_int_o     (),
+    .cpu_clk_i     (sys_clock),
+    .cpu_rstn_i    (~sys_reset),
+    .cpu_addr_o    (cpu_addr_o),
+    .cpu_data_i    (cpu_data_i),
+    .cpu_data_o    (cpu_data_o),
+    .cpu_bp_i      (cpu_bp_i),
+    .cpu_stall_o   (cpu_stall_o),
+    .cpu_stb_o     (cpu_stb_o),
+    .cpu_we_o      (cpu_we_o),
+    .cpu_ack_i     (cpu_ack_i)
   );
 
-  peripheral_dbg_ram_b3_bb ram (
+  // Terminate bus transfers in the simulated memory.
+  peripheral_dbg_ram_b3_bb u_ram (
     .bb_clk_i (sys_clock),
     .bb_rst_i (sys_reset),
     .bb_addr_i(bb_addr),
@@ -124,5 +185,6 @@ module peripheral_testbench;
     .bb_dout_o(bb_dout)
   );
 
-  peripheral_test u_test (vif);
+  // Start the class-based stimulus on this interface.
+  peripheral_test u_test (u_vif);
 endmodule

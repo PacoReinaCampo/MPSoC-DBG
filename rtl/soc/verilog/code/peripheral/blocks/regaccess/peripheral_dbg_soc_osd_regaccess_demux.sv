@@ -38,55 +38,78 @@
 //   Philipp Wagner <philipp.wagner@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Route debug register requests and responses.
 module peripheral_dbg_soc_osd_regaccess_demux (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input dii_flit in,
+  // Interface connections for in.
+  input dii_flit_t in,
 
-  output dii_flit out_reg,
-  output dii_flit out_bypass,
+  // Interface connections for out_reg through out_bypass.
+  output dii_flit_t out_reg,
+  output dii_flit_t out_bypass,
 
+  // Interface connections for in_ready.
   output logic in_ready,
 
+  // Interface connections for out_reg_ready through out_bypass_ready.
   input out_reg_ready,
   input out_bypass_ready
 );
 
+  // Data representation for bufdata.
   typedef struct packed {
+    // Record fields for data and associated status.
     logic [15:0] data;
     logic        last;
     logic        valid;
-  } bufdata;
+  } bufdata_t;
 
-  bufdata       buf_reg              [3];
+  // Interconnect for buf_reg.
+  bufdata_t buf_reg[3];
 
-  logic   [2:0] buf_reg_is_regaccess;
-  logic   [2:0] buf_reg_is_bypass;
+  // Tag buffered packets for register access or bypass.
+  logic [2:0] buf_reg_is_regaccess;
+  logic [2:0] buf_reg_is_bypass;
 
-  logic do_tag, mark_bypass, mark_regaccess;
+  // Classify each packet for bypass or register access.
+  logic do_tag;
+  logic mark_bypass;
+  logic mark_regaccess;
 
-  logic pkg_is_bypass, pkg_is_regaccess;
+  // Retain the selected path until the packet ends.
+  logic pkg_is_bypass;
+  logic pkg_is_regaccess;
 
-  logic keep_1, keep_2;
+  // Working values for keep_1 through keep_2.
+  logic keep_1;
+  logic keep_2;
 
+  // Detect the absence of a tagged entry.
   logic no_buf_entry_is_tagged;
 
-  assign do_tag         = buf_reg[2].valid & buf_reg[1].valid & buf_reg[0].valid & (!buf_reg_is_regaccess[2] & !buf_reg_is_bypass[2]) & (!buf_reg_is_regaccess[1] & !buf_reg_is_bypass[1]) & (!buf_reg_is_regaccess[0] & !buf_reg_is_bypass[0]);
+  assign do_tag = buf_reg[2].valid & buf_reg[1].valid & buf_reg[0].valid &
+    (!buf_reg_is_regaccess[2] & !buf_reg_is_bypass[2]) & (!buf_reg_is_regaccess[1] & !buf_reg_is_bypass[1]) &
+    (!buf_reg_is_regaccess[0] & !buf_reg_is_bypass[0]);
 
   assign mark_bypass    = do_tag & (buf_reg[0].data[15:14] != 2'b00);
   assign mark_regaccess = do_tag & (buf_reg[0].data[15:14] == 2'b00);
 
-  always_ff @(posedge clk) begin
+  // Update pkg_is_bypass, pkg_is_regaccess on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_pkg_is_bypass
     if (rst) begin
       pkg_is_bypass    <= 0;
       pkg_is_regaccess <= 0;
     end else begin
-      pkg_is_bypass    <= (pkg_is_bypass | mark_bypass) & !(in.last & in.valid & in_ready) & !(buf_reg[0].last & buf_reg[0].valid);
+      pkg_is_bypass <=
+        (pkg_is_bypass | mark_bypass) & !(in.last & in.valid & in_ready) & !(buf_reg[0].last & buf_reg[0].valid);
 
-      pkg_is_regaccess <= (pkg_is_regaccess | mark_regaccess) & !(in.last & in.valid & in_ready) & !(buf_reg[0].last & buf_reg[0].valid);
+      pkg_is_regaccess <=
+        (pkg_is_regaccess | mark_regaccess) & !(in.last & in.valid & in_ready) & !(buf_reg[0].last & buf_reg[0].valid);
     end
   end
 
@@ -94,7 +117,8 @@ module peripheral_dbg_soc_osd_regaccess_demux (
 
   assign keep_2 = !do_tag & buf_reg[2].valid & !(buf_reg_is_bypass[2] | buf_reg_is_regaccess[2]);
 
-  always_ff @(posedge clk) begin
+  // Update buf_reg, buf_reg_is_regaccess on the rising edge of clk.
+  always_ff @(posedge clk) begin : p_buf_reg
     if (rst) begin
       buf_reg[0].valid        <= 0;
       buf_reg_is_regaccess[0] <= 0;
@@ -142,15 +166,16 @@ module peripheral_dbg_soc_osd_regaccess_demux (
   end
 
   // Output data
-  assign out_reg.data           = buf_reg[2].data;
-  assign out_reg.last           = buf_reg[2].last;
-  assign out_reg.valid          = buf_reg[2].valid & (buf_reg_is_regaccess[2] | mark_regaccess);
+  assign out_reg.data  = buf_reg[2].data;
+  assign out_reg.last  = buf_reg[2].last;
+  assign out_reg.valid = buf_reg[2].valid & (buf_reg_is_regaccess[2] | mark_regaccess);
 
-  assign out_bypass.data        = buf_reg[2].data;
-  assign out_bypass.last        = buf_reg[2].last;
-  assign out_bypass.valid       = buf_reg[2].valid & (buf_reg_is_bypass[2] | mark_bypass);
+  assign out_bypass.data  = buf_reg[2].data;
+  assign out_bypass.last  = buf_reg[2].last;
+  assign out_bypass.valid = buf_reg[2].valid & (buf_reg_is_bypass[2] | mark_bypass);
 
   assign no_buf_entry_is_tagged = ~do_tag & ~((|buf_reg_is_regaccess) | (|buf_reg_is_bypass));
 
-  assign in_ready               = (out_bypass_ready & out_reg_ready) | (out_bypass_ready & (buf_reg_is_bypass[2] | mark_bypass)) | (out_reg_ready & (buf_reg_is_regaccess[2] | mark_regaccess)) | no_buf_entry_is_tagged;
+  assign in_ready = (out_bypass_ready & out_reg_ready) | (out_bypass_ready & (buf_reg_is_bypass[2] | mark_bypass)) |
+    (out_reg_ready & (buf_reg_is_regaccess[2] | mark_regaccess)) | no_buf_entry_is_tagged;
 endmodule

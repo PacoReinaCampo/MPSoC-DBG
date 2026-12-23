@@ -39,32 +39,46 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Reset the interface and launch the transaction test.
 class peripheral_uvm_test extends uvm_test;
   `uvm_component_utils(peripheral_uvm_test)
+  // Test environment and stimulus handles.
   virtual peripheral_design_if vif;
   peripheral_uvm_environment   environment;
   peripheral_uvm_sequence      base_sequence;
 
-  function new(string name = "peripheral_uvm_test", uvm_component parent = null);
+  // Register the component name and parent with UVM.
+  function new(input string name = "peripheral_uvm_test",  // Factory name.
+               input uvm_component parent = null  // Parent component.
+                 );
     super.new(name, parent);
   endfunction
 
-  function void build_phase(uvm_phase phase);
+  // Configure the component before connecting the transaction paths.
+  function void build_phase(
+    input uvm_phase phase  // Current phase.
+      );
     super.build_phase(phase);
     if (!uvm_config_db#(virtual peripheral_design_if)::get(this, "", "vif", vif))
       `uvm_fatal(get_type_name(), "Virtual interface not set")
     environment = peripheral_uvm_environment::type_id::create("environment", this);
   endfunction
 
-  task run_phase(uvm_phase phase);
+  // Run the sequence while the test holds a phase objection.
+  task run_phase(
+    input uvm_phase phase  // Current phase.
+      );
     phase.raise_objection(this);
-    vif.rst = 1'b1; vif.mam_in = '0; vif.mam_out_ready = 1'b0;
-    vif.uart_in = '0; vif.uart_out_ready = 1'b0;
+    vif.rst            = 1'b1;
+    vif.mam_in         = '0;
+    vif.mam_out_ready  = 1'b0;
+    vif.uart_in        = '0;
+    vif.uart_out_ready = 1'b0;
     repeat (5) @(posedge vif.clk);
     vif.rst = 1'b0;
     repeat (2) @(posedge vif.clk);
-    base_sequence = peripheral_uvm_sequence::type_id::create("base_sequence");
-    base_sequence.count = 4;
+    base_sequence                       = peripheral_uvm_sequence::type_id::create("base_sequence");
+    base_sequence.count                 = 4;
     environment.scoreboard.expected_cnt = 2 * base_sequence.count;
     base_sequence.start(environment.agent.sequencer);
     repeat (10) @(posedge vif.clk);

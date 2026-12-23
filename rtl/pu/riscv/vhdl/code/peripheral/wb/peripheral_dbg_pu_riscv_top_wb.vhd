@@ -40,12 +40,15 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Select the active debug chain and route its serial response.
 
 entity peripheral_dbg_pu_riscv_top_wb is
   generic (
+    -- Tile dimensions, cores per tile and processor interface widths.
     X              : integer := 2;
     Y              : integer := 2;
     Z              : integer := 2;
@@ -58,97 +61,103 @@ entity peripheral_dbg_pu_riscv_top_wb is
   );
   port (
     -- JTAG signals
-    tck_i          : in  std_logic;
-    tdi_i          : in  std_logic;
-    tdo_o          : out std_logic;
+    tck_i : in    std_logic;
+    tdi_i : in    std_logic;
+    tdo_o : out   std_logic;
 
     -- TAP states
-    tlr_i          : in  std_logic;
-    shift_dr_i     : in  std_logic;
-    pause_dr_i     : in  std_logic;
-    update_dr_i    : in  std_logic;
-    capture_dr_i   : in  std_logic;
+    tlr_i        : in    std_logic;
+    shift_dr_i   : in    std_logic;
+    pause_dr_i   : in    std_logic;
+    update_dr_i  : in    std_logic;
+    capture_dr_i : in    std_logic;
 
     -- Instructions
-    debug_select_i : in  std_logic;
+    -- Select the debug data register during a JTAG scan.
+    debug_select_i : in    std_logic;
 
     -- WishBone Bus Interface Master Interface
-    wb_clk_i         : in  std_logic;
-    wb_cyc_o         : out std_logic;
-    wb_stb_o         : out std_logic;
-    wb_cti_o         : out std_logic_vector(2 downto 0);
-    wb_bte_o         : out std_logic_vector(1 downto 0);
-    wb_we_o          : out std_logic;
-    wb_adr_o         : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    wb_sel_o         : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-    wb_dat_o         : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    wb_dat_i         : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-    wb_ack_i         : in  std_logic;
-    wb_err_i         : in  std_logic;
+    wb_clk_i : in    std_logic;
+    wb_cyc_o : out   std_logic;
+    wb_stb_o : out   std_logic;
+    wb_cti_o : out   std_logic_vector(2 downto 0);
+    wb_bte_o : out   std_logic_vector(1 downto 0);
+    wb_we_o  : out   std_logic;
+    wb_adr_o : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    wb_sel_o : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+    wb_dat_o : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    wb_dat_i : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+    wb_ack_i : in    std_logic;
+    wb_err_i : in    std_logic;
 
     -- WishBone Bus Interface JSP Slave Interface
-    wb_jsp_clk_i     : in  std_logic;
-    wb_jsp_rst_i     : in  std_logic;
-    wb_jsp_cyc_i     : in  std_logic;
-    wb_jsp_stb_i     : in  std_logic;
-    wb_jsp_we_i      : in  std_logic;
-    wb_jsp_adr_i     : in  std_logic_vector(2 downto 0);
-    wb_jsp_dat_o     : out std_logic_vector(7 downto 0);
-    wb_jsp_dat_i     : in  std_logic_vector(7 downto 0);
-    wb_jsp_ack_o     : out std_logic;
-    wb_jsp_err_o     : out std_logic;
-    jsp_int_o        : out std_logic;
+    wb_jsp_clk_i : in    std_logic;
+    wb_jsp_rst_i : in    std_logic;
+    wb_jsp_cyc_i : in    std_logic;
+    wb_jsp_stb_i : in    std_logic;
+    wb_jsp_we_i  : in    std_logic;
+    wb_jsp_adr_i : in    std_logic_vector(2 downto 0);
+    wb_jsp_dat_o : out   std_logic_vector(7 downto 0);
+    wb_jsp_dat_i : in    std_logic_vector(7 downto 0);
+    wb_jsp_ack_o : out   std_logic;
+    wb_jsp_err_o : out   std_logic;
+    jsp_int_o    : out   std_logic;
 
     -- CPU/Thread debug ports
-    cpu_clk_i      : in  std_logic;
-    cpu_rstn_i     : in  std_logic;
-    cpu_addr_o     : out xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_ADDR_WIDTH-1 downto 0);
-    cpu_data_i     : in  xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0);
-    cpu_data_o     : out xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0);
-    cpu_bp_i       : in  xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-    cpu_stall_o    : out xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-    cpu_stb_o      : out xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-    cpu_we_o       : out xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-    cpu_ack_i      : in  xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)
+    cpu_clk_i   : in    std_logic;
+    cpu_rstn_i  : in    std_logic;
+    cpu_addr_o  : out   xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_ADDR_WIDTH - 1 downto 0);
+    cpu_data_i  : in    xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_DATA_WIDTH - 1 downto 0);
+    cpu_data_o  : out   xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_DATA_WIDTH - 1 downto 0);
+    cpu_bp_i    : in    xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+    cpu_stall_o : out   xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+    cpu_stb_o   : out   xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+    cpu_we_o    : out   xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+    cpu_ack_i   : in    xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)
   );
 end entity peripheral_dbg_pu_riscv_top_wb;
+
+-- Implement the riscv top WB datapath and control.
 
 architecture rtl of peripheral_dbg_pu_riscv_top_wb is
 
   component peripheral_dbg_pu_riscv_module_wb is
     generic (
+      -- Address width and transfer field sizes in bits.
       ADDR_WIDTH      : integer := 32;
       DATA_WIDTH      : integer := 32;
       DBG_DATAREG_LEN : integer := 64
     );
     port (
-      tck_i           : in  std_logic;
-      module_tdo_o    : out std_logic;
-      tdi_i           : in  std_logic;
-      tlr_i           : in  std_logic;
-      capture_dr_i    : in  std_logic;
-      shift_dr_i      : in  std_logic;
-      update_dr_i     : in  std_logic;
-      data_register_i : in  std_logic_vector(DBG_DATAREG_LEN-1 downto 0);
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-      wb_clk_i         : in  std_logic;
-      wb_cyc_o         : out std_logic;
-      wb_stb_o         : out std_logic;
-      wb_cti_o         : out std_logic_vector(2 downto 0);
-      wb_bte_o         : out std_logic_vector(1 downto 0);
-      wb_we_o          : out std_logic;
-      wb_adr_o         : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-      wb_sel_o         : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-      wb_dat_o         : out std_logic_vector(DATA_WIDTH-1 downto 0);
-      wb_dat_i         : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-      wb_ack_i         : in  std_logic;
-      wb_err_i         : in  std_logic
+      -- JTAG timing and serial transfer controls.
+      tck_i           : in    std_logic;
+      module_tdo_o    : out   std_logic;
+      tdi_i           : in    std_logic;
+      tlr_i           : in    std_logic;
+      capture_dr_i    : in    std_logic;
+      shift_dr_i      : in    std_logic;
+      update_dr_i     : in    std_logic;
+      data_register_i : in    std_logic_vector(DBG_DATAREG_LEN - 1 downto 0);
+      module_select_i : in    std_logic;
+      top_inhibit_o   : out   std_logic;
+      wb_clk_i        : in    std_logic;
+      wb_cyc_o        : out   std_logic;
+      wb_stb_o        : out   std_logic;
+      wb_cti_o        : out   std_logic_vector(2 downto 0);
+      wb_bte_o        : out   std_logic_vector(1 downto 0);
+      wb_we_o         : out   std_logic;
+      wb_adr_o        : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+      wb_sel_o        : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+      wb_dat_o        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+      wb_dat_i        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+      wb_ack_i        : in    std_logic;
+      wb_err_i        : in    std_logic
     );
   end component;
 
   component peripheral_dbg_pu_riscv_module is
     generic (
+      -- Tile dimensions, cores per tile and processor interface widths.
       X                    : integer := 2;
       Y                    : integer := 2;
       Z                    : integer := 2;
@@ -158,76 +167,82 @@ architecture rtl of peripheral_dbg_pu_riscv_top_wb is
       DBG_OR1K_DATAREG_LEN : integer := 64
     );
     port (
-      tck_i           : in  std_logic;
-      module_tdo_o    : out std_logic;
-      tdi_i           : in  std_logic;
-      tlr_i           : in  std_logic;
-      capture_dr_i    : in  std_logic;
-      shift_dr_i      : in  std_logic;
-      update_dr_i     : in  std_logic;
-      data_register_i : in  std_logic_vector(DBG_OR1K_DATAREG_LEN-1 downto 0);
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-      cpu_clk_i       : in  std_logic;
-      cpu_rstn_i      : in  std_logic;
-      cpu_addr_o      : out xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_ADDR_WIDTH-1 downto 0);
-      cpu_data_i      : in  xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0);
-      cpu_data_o      : out xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0);
-      cpu_bp_i        : in  xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-      cpu_stall_o     : out xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-      cpu_stb_o       : out xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-      cpu_we_o        : out xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-      cpu_ack_i       : in  xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)
+      -- Clock and reset connections for the serial debug path.
+      tck_i           : in    std_logic;
+      module_tdo_o    : out   std_logic;
+      tdi_i           : in    std_logic;
+      tlr_i           : in    std_logic;
+      capture_dr_i    : in    std_logic;
+      shift_dr_i      : in    std_logic;
+      update_dr_i     : in    std_logic;
+      data_register_i : in    std_logic_vector(DBG_OR1K_DATAREG_LEN - 1 downto 0);
+      module_select_i : in    std_logic;
+      top_inhibit_o   : out   std_logic;
+      cpu_clk_i       : in    std_logic;
+      cpu_rstn_i      : in    std_logic;
+      cpu_addr_o      : out   xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_ADDR_WIDTH - 1 downto 0);
+      cpu_data_i      : in    xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_DATA_WIDTH - 1 downto 0);
+      cpu_data_o      : out   xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_DATA_WIDTH - 1 downto 0);
+      cpu_bp_i        : in    xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+      cpu_stall_o     : out   xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+      cpu_stb_o       : out   xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+      cpu_we_o        : out   xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+      cpu_ack_i       : in    xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)
     );
   end component;
 
   component peripheral_dbg_pu_riscv_jsp_module_wb is
     generic (
+      -- Width of the JTAG serial port shift register in bits.
       DBG_JSP_DATAREG_LEN : integer := 64
     );
     port (
-      rst_i           : in  std_logic;
-      tck_i           : in  std_logic;
-      tdi_i           : in  std_logic;
-      module_tdo_o    : out std_logic;
-      capture_dr_i    : in  std_logic;
-      shift_dr_i      : in  std_logic;
-      update_dr_i     : in  std_logic;
-      data_register_i : in  std_logic_vector(DBG_JSP_DATAREG_LEN-1 downto 0);
-      module_select_i : in  std_logic;
-      top_inhibit_o   : out std_logic;
-      wb_clk_i         : in  std_logic;
-      wb_rst_i         : in  std_logic;
-      wb_cyc_i         : in  std_logic;
-      wb_stb_i         : in  std_logic;
-      wb_we_i          : in  std_logic;
-      wb_adr_i         : in  std_logic_vector(2 downto 0);
-      wb_dat_o         : out std_logic_vector(7 downto 0);
-      wb_dat_i         : in  std_logic_vector(7 downto 0);
-      wb_ack_o         : out std_logic;
-      wb_err_o         : out std_logic;
-      int_o            : out std_logic
+      -- Clock and reset connections for the serial debug path.
+      rst_i           : in    std_logic;
+      tck_i           : in    std_logic;
+      tdi_i           : in    std_logic;
+      module_tdo_o    : out   std_logic;
+      capture_dr_i    : in    std_logic;
+      shift_dr_i      : in    std_logic;
+      update_dr_i     : in    std_logic;
+      data_register_i : in    std_logic_vector(DBG_JSP_DATAREG_LEN - 1 downto 0);
+      module_select_i : in    std_logic;
+      top_inhibit_o   : out   std_logic;
+      wb_clk_i        : in    std_logic;
+      wb_rst_i        : in    std_logic;
+      wb_cyc_i        : in    std_logic;
+      wb_stb_i        : in    std_logic;
+      wb_we_i         : in    std_logic;
+      wb_adr_i        : in    std_logic_vector(2 downto 0);
+      wb_dat_o        : out   std_logic_vector(7 downto 0);
+      wb_dat_i        : in    std_logic_vector(7 downto 0);
+      wb_ack_o        : out   std_logic;
+      wb_err_o        : out   std_logic;
+      int_o           : out   std_logic
     );
   end component;
 
+  -- Serial return paths and control for the enabled debug chains.
   signal tdo_busif       : std_logic;
   signal tdo_cpu         : std_logic;
   signal tdo_jsp         : std_logic;
-  signal input_shift_reg : std_logic_vector(DBG_TOP_DATAREG_LEN-1 downto 0);
-  signal module_id_reg   : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH-1 downto 0);
+  signal input_shift_reg : std_logic_vector(DBG_TOP_DATAREG_LEN - 1 downto 0);
+  signal module_id_reg   : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH - 1 downto 0);
   signal select_cmd      : std_logic;
-  signal module_id_in    : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH-1 downto 0);
-  signal module_selects  : std_logic_vector(DBG_TOP_MAX_MODULES-1 downto 0);
+  signal module_id_in    : std_logic_vector(DBG_TOP_MODULE_ID_LENGTH - 1 downto 0);
+  signal module_selects  : std_logic_vector(DBG_TOP_MAX_MODULES - 1 downto 0);
   signal select_inhibit  : std_logic;
-  signal module_inhibit  : std_logic_vector(DBG_TOP_MAX_MODULES-1 downto 0);
+  signal module_inhibit  : std_logic_vector(DBG_TOP_MAX_MODULES - 1 downto 0);
 
 begin
 
-  select_cmd   <= input_shift_reg(DBG_TOP_DATAREG_LEN-1);
-  module_id_in <= input_shift_reg(DBG_TOP_DATAREG_LEN-2 downto DBG_TOP_DATAREG_LEN-1-DBG_TOP_MODULE_ID_LENGTH);
+  select_cmd   <= input_shift_reg(DBG_TOP_DATAREG_LEN - 1);
+  module_id_in <= input_shift_reg(DBG_TOP_DATAREG_LEN - 2 downto DBG_TOP_DATAREG_LEN - 1 - DBG_TOP_MODULE_ID_LENGTH);
 
+  -- Update module_id_reg on the rising edge of tck_i.
   p_mod_id : process (tck_i, tlr_i)
   begin
+
     if (tlr_i = '1') then
       module_id_reg <= (others => '0');
     elsif rising_edge(tck_i) then
@@ -235,26 +250,34 @@ begin
         module_id_reg <= module_id_in;
       end if;
     end if;
-  end process;
 
+  end process p_mod_id;
+
+  -- Compute module_selects from the current inputs.
   p_mod_sel : process (module_id_reg)
   begin
-    module_selects                                    <= (others => '0');
-    module_selects(to_integer(unsigned(module_id_reg))) <= '1';
-  end process;
 
+    module_selects                                      <= (others => '0');
+    module_selects(to_integer(unsigned(module_id_reg))) <= '1';
+
+  end process p_mod_sel;
+
+  -- Update input_shift_reg on the rising edge of tck_i.
   p_shift : process (tck_i, tlr_i)
   begin
+
     if (tlr_i = '1') then
       input_shift_reg <= (others => '0');
     elsif rising_edge(tck_i) then
       if (debug_select_i = '1' and shift_dr_i = '1') then
-        input_shift_reg <= tdi_i & input_shift_reg(DBG_TOP_DATAREG_LEN-1 downto 1);
+        input_shift_reg <= tdi_i & input_shift_reg(DBG_TOP_DATAREG_LEN - 1 downto 1);
       end if;
     end if;
-  end process;
 
-  i_dbg_wb : peripheral_dbg_pu_riscv_module_wb
+  end process p_shift;
+
+  -- Connect the DBG WB interface.
+  u_dbg_wb : peripheral_dbg_pu_riscv_module_wb
     generic map (
       ADDR_WIDTH      => ADDR_WIDTH,
       DATA_WIDTH      => DATA_WIDTH,
@@ -268,24 +291,25 @@ begin
       capture_dr_i    => capture_dr_i,
       shift_dr_i      => shift_dr_i,
       update_dr_i     => update_dr_i,
-      data_register_i => input_shift_reg(DBG_TOP_DATAREG_LEN-1 downto DBG_TOP_DATAREG_LEN-DATAREG_LEN),
+      data_register_i => input_shift_reg(DBG_TOP_DATAREG_LEN - 1 downto DBG_TOP_DATAREG_LEN - DATAREG_LEN),
       module_select_i => module_selects(DBG_TOP_BUSIF_DEBUG_MODULE),
       top_inhibit_o   => module_inhibit(DBG_TOP_BUSIF_DEBUG_MODULE),
-      wb_clk_i         => wb_clk_i,
-      wb_cyc_o         => wb_cyc_o,
-      wb_stb_o         => wb_stb_o,
-      wb_cti_o         => wb_cti_o,
-      wb_bte_o         => wb_bte_o,
-      wb_we_o          => wb_we_o,
-      wb_adr_o         => wb_adr_o,
-      wb_sel_o         => wb_sel_o,
-      wb_dat_o         => wb_dat_o,
-      wb_dat_i         => wb_dat_i,
-      wb_ack_i         => wb_ack_i,
-      wb_err_i         => wb_err_i
+      wb_clk_i        => wb_clk_i,
+      wb_cyc_o        => wb_cyc_o,
+      wb_stb_o        => wb_stb_o,
+      wb_cti_o        => wb_cti_o,
+      wb_bte_o        => wb_bte_o,
+      wb_we_o         => wb_we_o,
+      wb_adr_o        => wb_adr_o,
+      wb_sel_o        => wb_sel_o,
+      wb_dat_o        => wb_dat_o,
+      wb_dat_i        => wb_dat_i,
+      wb_ack_i        => wb_ack_i,
+      wb_err_i        => wb_err_i
     );
 
-  i_dbg_cpu_or1k : peripheral_dbg_pu_riscv_module
+  -- Connect the processor debug interface.
+  u_dbg_cpu_or1k : peripheral_dbg_pu_riscv_module
     generic map (
       X                    => X,
       Y                    => Y,
@@ -303,7 +327,7 @@ begin
       capture_dr_i    => capture_dr_i,
       shift_dr_i      => shift_dr_i,
       update_dr_i     => update_dr_i,
-      data_register_i => input_shift_reg(DBG_TOP_DATAREG_LEN-1 downto DBG_TOP_DATAREG_LEN-DBG_OR1K_DATAREG_LEN),
+      data_register_i => input_shift_reg(DBG_TOP_DATAREG_LEN - 1 downto DBG_TOP_DATAREG_LEN - DBG_OR1K_DATAREG_LEN),
       module_select_i => module_selects(DBG_TOP_CPU_DEBUG_MODULE),
       top_inhibit_o   => module_inhibit(DBG_TOP_CPU_DEBUG_MODULE),
       cpu_rstn_i      => cpu_rstn_i,
@@ -318,7 +342,8 @@ begin
       cpu_ack_i       => cpu_ack_i
     );
 
-  i_dbg_jsp : peripheral_dbg_pu_riscv_jsp_module_wb
+  -- Connect the serial port debug interface.
+  u_dbg_jsp : peripheral_dbg_pu_riscv_jsp_module_wb
     generic map (
       DBG_JSP_DATAREG_LEN => DBG_JSP_DATAREG_LEN
     )
@@ -330,33 +355,41 @@ begin
       capture_dr_i    => capture_dr_i,
       shift_dr_i      => shift_dr_i,
       update_dr_i     => update_dr_i,
-      data_register_i => input_shift_reg(DBG_TOP_DATAREG_LEN-1 downto DBG_TOP_DATAREG_LEN-DBG_JSP_DATAREG_LEN),
+      data_register_i => input_shift_reg(DBG_TOP_DATAREG_LEN - 1 downto DBG_TOP_DATAREG_LEN - DBG_JSP_DATAREG_LEN),
       module_select_i => module_selects(DBG_TOP_JSP_DEBUG_MODULE),
       top_inhibit_o   => module_inhibit(DBG_TOP_JSP_DEBUG_MODULE),
-      wb_clk_i         => wb_jsp_clk_i,
-      wb_rst_i         => wb_jsp_rst_i,
-      wb_cyc_i         => wb_jsp_cyc_i,
-      wb_stb_i         => wb_jsp_stb_i,
-      wb_we_i          => wb_jsp_we_i,
-      wb_adr_i         => wb_jsp_adr_i,
-      wb_dat_o         => wb_jsp_dat_o,
-      wb_dat_i         => wb_jsp_dat_i,
-      wb_ack_o         => wb_jsp_ack_o,
-      wb_err_o         => wb_jsp_err_o,
-      int_o            => jsp_int_o
+      wb_clk_i        => wb_jsp_clk_i,
+      wb_rst_i        => wb_jsp_rst_i,
+      wb_cyc_i        => wb_jsp_cyc_i,
+      wb_stb_i        => wb_jsp_stb_i,
+      wb_we_i         => wb_jsp_we_i,
+      wb_adr_i        => wb_jsp_adr_i,
+      wb_dat_o        => wb_jsp_dat_o,
+      wb_dat_i        => wb_jsp_dat_i,
+      wb_ack_o        => wb_jsp_ack_o,
+      wb_err_o        => wb_jsp_err_o,
+      int_o           => jsp_int_o
     );
 
   module_inhibit(DBG_TOP_RESERVED_DBG_MODULE) <= '0';
-  select_inhibit <= reduce_or(module_inhibit);
+  select_inhibit                              <= reduce_or(module_inhibit);
 
+  -- Evaluate the TDO mux logic.
   p_tdo_mux : process (module_id_reg, tdo_busif, tdo_cpu, tdo_jsp)
   begin
+
     case to_integer(unsigned(module_id_reg)) is
+
       when DBG_TOP_BUSIF_DEBUG_MODULE => tdo_o <= tdo_busif;
-      when DBG_TOP_CPU_DEBUG_MODULE   => tdo_o <= tdo_cpu;
-      when DBG_TOP_JSP_DEBUG_MODULE   => tdo_o <= tdo_jsp;
-      when others                     => tdo_o <= '0';
+
+      when DBG_TOP_CPU_DEBUG_MODULE => tdo_o <= tdo_cpu;
+
+      when DBG_TOP_JSP_DEBUG_MODULE => tdo_o <= tdo_jsp;
+
+      when others => tdo_o <= '0';
+
     end case;
-  end process;
+
+  end process p_tdo_mux;
 
 end architecture rtl;

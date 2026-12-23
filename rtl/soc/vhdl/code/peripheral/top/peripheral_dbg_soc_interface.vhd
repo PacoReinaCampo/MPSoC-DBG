@@ -40,11 +40,14 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use work.peripheral_dbg_soc_dii_channel.all;
+  use ieee.std_logic_1164.all;
+  use work.peripheral_dbg_soc_dii_channel_pkg.all;
+
+-- Interconnect host and debug modules.
 
 entity peripheral_dbg_soc_interface is
   generic (
+    -- Vendor and system identification fields for discovery.
     SYSTEM_VENDOR_ID         : integer := 0;
     SYSTEM_DEVICE_ID         : integer := 0;
     NUM_MODULES              : integer := 0;
@@ -54,104 +57,118 @@ entity peripheral_dbg_soc_interface is
     DEBUG_ROUTER_BUFFER_SIZE : integer := 4
   );
   port (
-    clk            : in  std_logic;
-    rst            : in  std_logic;
-    glip_in_data   : in  std_logic_vector(15 downto 0);
-    glip_in_valid  : in  std_logic;
-    glip_in_ready  : out std_logic;
-    glip_out_data  : out std_logic_vector(15 downto 0);
-    glip_out_valid : out std_logic;
-    glip_out_ready : in  std_logic;
-    ring_out       : out dii_flit_vector(1 downto 0);
-    ring_in        : in  dii_flit_vector(1 downto 0);
-    ring_out_ready : in  std_logic_vector(1 downto 0);
-    ring_in_ready  : out std_logic_vector(1 downto 0);
-    sys_rst        : out std_logic;
-    cpu_rst        : out std_logic
+    -- Clock and reset connections for the transfer logic.
+    clk            : in    std_logic;
+    rst            : in    std_logic;
+    glip_in_data   : in    std_logic_vector(15 downto 0);
+    glip_in_valid  : in    std_logic;
+    glip_in_ready  : out   std_logic;
+    glip_out_data  : out   std_logic_vector(15 downto 0);
+    glip_out_valid : out   std_logic;
+    glip_out_ready : in    std_logic;
+    ring_out       : out   dii_flit_vector_t(1 downto 0);
+    ring_in        : in    dii_flit_vector_t(1 downto 0);
+    ring_out_ready : in    std_logic_vector(1 downto 0);
+    ring_in_ready  : out   std_logic_vector(1 downto 0);
+    sys_rst        : out   std_logic;
+    cpu_rst        : out   std_logic
   );
 end entity peripheral_dbg_soc_interface;
+
+-- Implement the soc interface datapath and control.
 
 architecture rtl of peripheral_dbg_soc_interface is
 
   component peripheral_dbg_soc_ring_router_gateway is
     generic (
+      -- Buffer capacity in debug flits.
       BUFFER_SIZE  : integer := 4;
       SUBNET_BITS  : integer := 6;
       LOCAL_SUBNET : integer := 0
     );
     port (
-      clk             : in  std_logic;
-      rst             : in  std_logic;
-      id              : in  std_logic_vector(15 downto 0);
-      ring_in0        : in  dii_flit;
-      ring_in0_ready  : out std_logic;
-      ring_in1        : in  dii_flit;
-      ring_in1_ready  : out std_logic;
-      ring_out0       : out dii_flit;
-      ring_out0_ready : in  std_logic;
-      ring_out1       : out dii_flit;
-      ring_out1_ready : in  std_logic;
-      local_in        : in  dii_flit;
-      local_in_ready  : out std_logic;
-      local_out       : out dii_flit;
-      local_out_ready : in  std_logic;
-      ext_in          : in  dii_flit;
-      ext_in_ready    : out std_logic;
-      ext_out         : out dii_flit;
-      ext_out_ready   : in  std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk             : in    std_logic;
+      rst             : in    std_logic;
+      id              : in    std_logic_vector(15 downto 0);
+      ring_in0        : in    dii_flit_t;
+      ring_in0_ready  : out   std_logic;
+      ring_in1        : in    dii_flit_t;
+      ring_in1_ready  : out   std_logic;
+      ring_out0       : out   dii_flit_t;
+      ring_out0_ready : in    std_logic;
+      ring_out1       : out   dii_flit_t;
+      ring_out1_ready : in    std_logic;
+      local_in        : in    dii_flit_t;
+      local_in_ready  : out   std_logic;
+      local_out       : out   dii_flit_t;
+      local_out_ready : in    std_logic;
+      ext_in          : in    dii_flit_t;
+      ext_in_ready    : out   std_logic;
+      ext_out         : out   dii_flit_t;
+      ext_out_ready   : in    std_logic
     );
   end component;
 
   component peripheral_dbg_soc_osd_him is
-    generic (MAX_PKT_LEN : integer := 12);
+    generic (
+      -- Maximum packet length in debug flits.
+      MAX_PKT_LEN : integer := 12
+    );
     port (
-      clk            : in  std_logic;
-      rst            : in  std_logic;
-      glip_in_data   : in  std_logic_vector(15 downto 0);
-      glip_in_valid  : in  std_logic;
-      glip_in_ready  : out std_logic;
-      glip_out_data  : out std_logic_vector(15 downto 0);
-      glip_out_valid : out std_logic;
-      glip_out_ready : in  std_logic;
-      dii_out        : out dii_flit;
-      dii_out_ready  : in  std_logic;
-      dii_in         : in  dii_flit;
-      dii_in_ready   : out std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk            : in    std_logic;
+      rst            : in    std_logic;
+      glip_in_data   : in    std_logic_vector(15 downto 0);
+      glip_in_valid  : in    std_logic;
+      glip_in_ready  : out   std_logic;
+      glip_out_data  : out   std_logic_vector(15 downto 0);
+      glip_out_valid : out   std_logic;
+      glip_out_ready : in    std_logic;
+      dii_out        : out   dii_flit_t;
+      dii_out_ready  : in    std_logic;
+      dii_in         : in    dii_flit_t;
+      dii_in_ready   : out   std_logic
     );
   end component;
 
   component peripheral_dbg_soc_osd_scm is
     generic (
+      -- Vendor and system identification fields for discovery.
       SYSTEM_VENDOR_ID : integer := 0;
       SYSTEM_DEVICE_ID : integer := 0;
       NUM_MOD          : integer := 0;
       MAX_PKT_LEN      : integer := 12
     );
     port (
-      clk             : in  std_logic;
-      rst             : in  std_logic;
-      id              : in  std_logic_vector(15 downto 0);
-      debug_in        : in  dii_flit;
-      debug_in_ready  : out std_logic;
-      debug_out       : out dii_flit;
-      debug_out_ready : in  std_logic;
-      sys_rst         : out std_logic;
-      cpu_rst         : out std_logic
+      -- Clock and reset connections for the transfer logic.
+      clk             : in    std_logic;
+      rst             : in    std_logic;
+      id              : in    std_logic_vector(15 downto 0);
+      debug_in        : in    dii_flit_t;
+      debug_in_ready  : out   std_logic;
+      debug_out       : out   dii_flit_t;
+      debug_out_ready : in    std_logic;
+      sys_rst         : out   std_logic;
+      cpu_rst         : out   std_logic
     );
   end component;
 
-  signal him_debug_in        : dii_flit;
-  signal him_debug_out       : dii_flit;
+  -- Debug interconnect flits and backpressure.
+  signal him_debug_in        : dii_flit_t;
+  signal him_debug_out       : dii_flit_t;
   signal him_debug_in_ready  : std_logic;
   signal him_debug_out_ready : std_logic;
 
-  signal scm_debug_in        : dii_flit;
-  signal scm_debug_out       : dii_flit;
+  -- Debug interconnect flits and backpressure.
+  signal scm_debug_in        : dii_flit_t;
+  signal scm_debug_out       : dii_flit_t;
   signal scm_debug_in_ready  : std_logic;
   signal scm_debug_out_ready : std_logic;
 
 begin
 
+  -- Connect the gateway interface.
   u_gateway : peripheral_dbg_soc_ring_router_gateway
     generic map (
       BUFFER_SIZE  => DEBUG_ROUTER_BUFFER_SIZE,
@@ -180,6 +197,7 @@ begin
       ext_out_ready   => him_debug_in_ready
     );
 
+  -- Connect the him interface.
   u_him : peripheral_dbg_soc_osd_him
     generic map (MAX_PKT_LEN => MAX_PKT_LEN)
     port map (
@@ -197,6 +215,7 @@ begin
       dii_in_ready   => him_debug_in_ready
     );
 
+  -- Connect the scm interface.
   u_scm : peripheral_dbg_soc_osd_scm
     generic map (
       SYSTEM_VENDOR_ID => SYSTEM_VENDOR_ID,

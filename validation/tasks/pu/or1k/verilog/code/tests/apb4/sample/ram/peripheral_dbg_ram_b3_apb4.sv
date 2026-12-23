@@ -39,11 +39,14 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Model a word-addressed APB4 memory for debug transactions.
 module peripheral_dbg_ram_b3_apb4 #(
+  // Word width, address width and memory depth.
   parameter DW        = 32,
   parameter AW        = 32,
   parameter MEM_WORDS = 256
 ) (
+  // Clock, reset and memory bus signals.
   input               apb4_pclk_i,
   input               apb4_presetn_i,
   input               apb4_psel_i,
@@ -57,21 +60,25 @@ module peripheral_dbg_ram_b3_apb4 #(
   output              apb4_pready_o,
   output              apb4_pslverr_o
 );
-  reg [DW-1:0] mem [0:MEM_WORDS-1];
-  wire [7:0] idx = apb4_paddr_i[9:2];
-  integer i;
+  // Memory words and access state.
+  reg     [DW-1:0] mem                     [0:MEM_WORDS-1];
+  // Use byte address bits 9 through 2 as the word index.
+  wire    [   7:0] idx = apb4_paddr_i[9:2];
+  // Word index for reset initialization.
+  integer          i;
 
   assign apb4_pready_o  = 1'b1;
   assign apb4_pslverr_o = 1'b0;
 
-  always @(posedge apb4_pclk_i or negedge apb4_presetn_i) begin
+  // Service selected transfers and clear memory on active-low reset.
+  always @(posedge apb4_pclk_i or negedge apb4_presetn_i) begin : p_memory_access
     if (!apb4_presetn_i) begin
       apb4_prdata_o <= 32'h0;
       for (i = 0; i < MEM_WORDS; i = i + 1) mem[i] = 32'h0;
     end else if (apb4_psel_i) begin
       if (apb4_pwrite_i && apb4_penable_i) begin
-        if (apb4_pstrb_i[0]) mem[idx][ 7: 0] <= apb4_pwdata_i[ 7: 0];
-        if (apb4_pstrb_i[1]) mem[idx][15: 8] <= apb4_pwdata_i[15: 8];
+        if (apb4_pstrb_i[0]) mem[idx][7:0] <= apb4_pwdata_i[7:0];
+        if (apb4_pstrb_i[1]) mem[idx][15:8] <= apb4_pwdata_i[15:8];
         if (apb4_pstrb_i[2]) mem[idx][23:16] <= apb4_pwdata_i[23:16];
         if (apb4_pstrb_i[3]) mem[idx][31:24] <= apb4_pwdata_i[31:24];
       end else if (!apb4_pwrite_i) begin

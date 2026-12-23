@@ -39,17 +39,21 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Reset the interface and launch the transaction test.
 module peripheral_test (
+  // Shared clock, reset and stimulus pins.
   peripheral_design_if vif
 );
+  // Test environment and stimulus handles.
   peripheral_environment environment;
 
-  initial begin
-    environment = new(vif);
-    vif.rst           = 1'b1;
-    vif.mam_in        = '0;
-    vif.mam_out_ready = 1'b0;
-    vif.uart_in       = '0;
+  // Apply reset before starting the transaction environment.
+  initial begin : p_run_test
+    environment        = new(vif);
+    vif.rst            = 1'b1;
+    vif.mam_in         = '0;
+    vif.mam_out_ready  = 1'b0;
+    vif.uart_in        = '0;
     vif.uart_out_ready = 1'b0;
     repeat (5) @(posedge vif.clk);
     vif.rst = 1'b0;

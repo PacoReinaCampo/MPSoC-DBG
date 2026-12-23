@@ -40,56 +40,68 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+
+-- Transfer debug requests and return responses across clock domains.
 
 entity peripheral_dbg_pu_riscv_apb4_biu is
   generic (
+    -- Byte order and bus widths for aligning debug transfers.
     LITTLE_ENDIAN : std_logic := '1';
     ADDR_WIDTH    : integer   := 32;
     DATA_WIDTH    : integer   := 32
   );
   port (
     -- Debug interface signals
-    biu_clk       : in  std_logic;
-    biu_rst       : in  std_logic;
-    biu_di        : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-    biu_do        : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    biu_addr      : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-    biu_strb      : in  std_logic;
-    biu_rw        : in  std_logic;
-    biu_rdy       : out std_logic;
-    biu_err       : out std_logic;
-    biu_word_size : in  std_logic_vector(3 downto 0);
+    biu_clk       : in    std_logic;
+    biu_rst       : in    std_logic;
+    biu_di        : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+    biu_do        : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    biu_addr      : in    std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    biu_strb      : in    std_logic;
+    biu_rw        : in    std_logic;
+    biu_rdy       : out   std_logic;
+    biu_err       : out   std_logic;
+    biu_word_size : in    std_logic_vector(3 downto 0);
 
     -- AMBA4 APB4 Bus Interface Master signals
-    PCLK             : in  std_logic;
-    PRESETn          : in  std_logic;
-    PSEL             : out std_logic;
-    PENABLE          : out std_logic;
-    PADDR            : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-    PWRITE           : out std_logic;
-    PWDATA           : out std_logic_vector(DATA_WIDTH-1 downto 0);
-    PSTRB            : out std_logic_vector(DATA_WIDTH/8-1 downto 0);
-    PPROT            : out std_logic_vector(2 downto 0);
-    PRDATA           : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-    PREADY           : in  std_logic;
-    PSLVERR          : in  std_logic
+    pclk     : in    std_logic;
+    preset_n : in    std_logic;
+    psel     : out   std_logic;
+    penable  : out   std_logic;
+    paddr    : out   std_logic_vector(ADDR_WIDTH - 1 downto 0);
+    pwrite   : out   std_logic;
+    pwdata   : out   std_logic_vector(DATA_WIDTH - 1 downto 0);
+    pstrb    : out   std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+    pprot    : out   std_logic_vector(2 downto 0);
+    prdata   : in    std_logic_vector(DATA_WIDTH - 1 downto 0);
+    pready   : in    std_logic;
+    pslverr  : in    std_logic
   );
 end entity peripheral_dbg_pu_riscv_apb4_biu;
 
+-- Implement the riscv APB4 BIU datapath and control.
+
 architecture rtl of peripheral_dbg_pu_riscv_apb4_biu is
 
-  signal addr_reg       : std_logic_vector(ADDR_WIDTH-1 downto 0);
-  signal wdata_reg      : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal strb_reg       : std_logic_vector(DATA_WIDTH/8-1 downto 0);
-  signal size_reg       : std_logic_vector(3 downto 0);
-  signal wr_reg         : std_logic;
-  signal str_sync       : std_logic;
-  signal rdy_sync       : std_logic;
-  signal biu_rdy_int    : std_logic;
+  -- State encodings for the transfer sequencer.
+  constant STATE_IDLE   : std_logic_vector(1 downto 0) := "00";
+  constant STATE_SETUP  : std_logic_vector(1 downto 0) := "01";
+  constant STATE_ACCESS : std_logic_vector(1 downto 0) := "10";
 
+  -- Latch the request address and associated transfer fields.
+  signal addr_reg    : std_logic_vector(ADDR_WIDTH - 1 downto 0);
+  signal wdata_reg   : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal strb_reg    : std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+  signal size_reg    : std_logic_vector(3 downto 0);
+  signal wr_reg      : std_logic;
+  signal str_sync    : std_logic;
+  signal rdy_sync    : std_logic;
+  signal biu_rdy_int : std_logic;
+
+  -- Synchronize request and completion events between clock domains.
   signal bus_rst_sync   : std_logic_vector(1 downto 0);
   signal bus_rst        : std_logic;
   signal rdy_sync_tff1  : std_logic;
@@ -99,64 +111,90 @@ architecture rtl of peripheral_dbg_pu_riscv_apb4_biu is
   signal str_sync_bff2  : std_logic;
   signal str_sync_bff2q : std_logic;
 
-  signal start_toggle   : std_logic;
-  signal xfer_ack       : std_logic;
-  signal xfer_err       : std_logic;
-  signal bus_rdata_in   : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal be_dec         : std_logic_vector(DATA_WIDTH/8-1 downto 0);
-  signal wdata_aligned  : std_logic_vector(DATA_WIDTH-1 downto 0);
-  signal rdata_aligned  : std_logic_vector(DATA_WIDTH-1 downto 0);
-
-  constant STATE_IDLE   : std_logic_vector(1 downto 0) := "00";
-  constant STATE_SETUP  : std_logic_vector(1 downto 0) := "01";
-  constant STATE_ACCESS : std_logic_vector(1 downto 0) := "10";
-  signal apb_state : std_logic_vector(1 downto 0);
+  -- A change in the synchronized request launches a bus transaction.
+  signal start_toggle  : std_logic;
+  signal xfer_ack      : std_logic;
+  signal xfer_err      : std_logic;
+  signal bus_rdata_in  : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal be_dec        : std_logic_vector(DATA_WIDTH / 8 - 1 downto 0);
+  signal wdata_aligned : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal rdata_aligned : std_logic_vector(DATA_WIDTH - 1 downto 0);
+  signal apb_state     : std_logic_vector(1 downto 0);
 
 begin
 
+  -- Select byte lanes for a 32-bit bus.
+
   gen_align32 : if (DATA_WIDTH = 32) generate
+    -- Compute wdata_aligned, be_dec from the current inputs.
     p_align_in32 : process (biu_word_size, biu_addr, biu_di)
     begin
+
       case biu_word_size is
+
         when X"1" =>
+
           wdata_aligned <= biu_di(31 downto 24) & biu_di(31 downto 24) & biu_di(31 downto 24) & biu_di(31 downto 24);
+
           if (LITTLE_ENDIAN = '1') then
             be_dec <= std_logic_vector(shift_left(to_unsigned(1, 4), to_integer(unsigned(biu_addr(1 downto 0)))));
           else
             be_dec <= std_logic_vector(shift_right(to_unsigned(8, 4), to_integer(unsigned(biu_addr(1 downto 0)))));
           end if;
+
         when X"2" =>
+
           wdata_aligned <= biu_di(31 downto 16) & biu_di(31 downto 16);
+
           if (LITTLE_ENDIAN = '1') then
             if (biu_addr(1) = '1') then be_dec <= "1100"; else be_dec <= "0011"; end if;
           else
             if (biu_addr(1) = '1') then be_dec <= "0011"; else be_dec <= "1100"; end if;
           end if;
+
         when others =>
+
           wdata_aligned <= biu_di;
           be_dec        <= (others => '1');
-      end case;
-    end process;
 
+      end case;
+
+    end process p_align_in32;
+
+    -- Evaluate the align out32 logic.
     p_align_out32 : process (size_reg, addr_reg, bus_rdata_in)
     begin
+
       case size_reg is
+
         when X"1" =>
+
           case addr_reg(1 downto 0) is
+
             when "00" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in( 7 downto  0);
               else                          rdata_aligned <= X"000000" & bus_rdata_in(31 downto 24); end if;
+
             when "01" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in(15 downto  8);
               else                          rdata_aligned <= X"000000" & bus_rdata_in(23 downto 16); end if;
+
             when "10" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in(23 downto 16);
               else                          rdata_aligned <= X"000000" & bus_rdata_in(15 downto  8); end if;
+
             when others =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000" & bus_rdata_in(31 downto 24);
               else                          rdata_aligned <= X"000000" & bus_rdata_in( 7 downto  0); end if;
+
           end case;
+
         when X"2" =>
+
           if (addr_reg(1) = '0') then
             if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"0000" & bus_rdata_in(15 downto  0);
             else                          rdata_aligned <= X"0000" & bus_rdata_in(31 downto 16); end if;
@@ -164,90 +202,146 @@ begin
             if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"0000" & bus_rdata_in(31 downto 16);
             else                          rdata_aligned <= X"0000" & bus_rdata_in(15 downto  0); end if;
           end if;
+
         when others =>
+
           rdata_aligned <= bus_rdata_in;
+
       end case;
-    end process;
-  end generate;
+
+    end process p_align_out32;
+
+  end generate gen_align32;
+
+  -- Select byte lanes for a 64-bit bus.
 
   gen_align64 : if (DATA_WIDTH = 64) generate
+    -- Compute wdata_aligned, be_dec from the current inputs.
     p_align_in64 : process (biu_word_size, biu_addr, biu_di)
     begin
+
       case biu_word_size is
+
         when X"1" =>
+
           wdata_aligned <= biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56) &
                            biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56) & biu_di(63 downto 56);
+
           if (LITTLE_ENDIAN = '1') then
             be_dec <= std_logic_vector(shift_left(to_unsigned(1, 8), to_integer(unsigned(biu_addr(2 downto 0)))));
           else
             be_dec <= std_logic_vector(shift_right(to_unsigned(128, 8), to_integer(unsigned(biu_addr(2 downto 0)))));
           end if;
+
         when X"2" =>
+
           wdata_aligned <= biu_di(63 downto 48) & biu_di(63 downto 48) & biu_di(63 downto 48) & biu_di(63 downto 48);
+
           if (LITTLE_ENDIAN = '1') then
             be_dec <= std_logic_vector(shift_left(to_unsigned(3, 8), 2 * to_integer(unsigned(biu_addr(2 downto 1)))));
           else
             be_dec <= std_logic_vector(shift_right(to_unsigned(192, 8), 2 * to_integer(unsigned(biu_addr(2 downto 1)))));
           end if;
+
         when X"4" =>
+
           wdata_aligned <= biu_di(63 downto 32) & biu_di(63 downto 32);
+
           if (LITTLE_ENDIAN = '1') then
             if (biu_addr(2) = '1') then be_dec <= X"F0"; else be_dec <= X"0F"; end if;
           else
             if (biu_addr(2) = '1') then be_dec <= X"0F"; else be_dec <= X"F0"; end if;
           end if;
+
         when others =>
+
           wdata_aligned <= biu_di;
           be_dec        <= (others => '1');
-      end case;
-    end process;
 
+      end case;
+
+    end process p_align_in64;
+
+    -- Evaluate the align out64 logic.
     p_align_out64 : process (size_reg, addr_reg, bus_rdata_in)
     begin
+
       case size_reg is
+
         when X"1" =>
+
           case addr_reg(2 downto 0) is
+
             when "000" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in( 7 downto  0);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(63 downto 56); end if;
+
             when "001" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(15 downto  8);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(55 downto 48); end if;
+
             when "010" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(23 downto 16);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(47 downto 40); end if;
+
             when "011" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(31 downto 24);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(39 downto 32); end if;
+
             when "100" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(39 downto 32);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(31 downto 24); end if;
+
             when "101" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(47 downto 40);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(23 downto 16); end if;
+
             when "110" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(55 downto 48);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in(15 downto  8); end if;
+
             when others =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000000000" & bus_rdata_in(63 downto 56);
               else                          rdata_aligned <= X"00000000000000" & bus_rdata_in( 7 downto  0); end if;
+
           end case;
+
         when X"2" =>
+
           case addr_reg(2 downto 1) is
+
             when "00" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(15 downto  0);
               else                          rdata_aligned <= X"000000000000" & bus_rdata_in(63 downto 48); end if;
+
             when "01" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(31 downto 16);
               else                          rdata_aligned <= X"000000000000" & bus_rdata_in(47 downto 32); end if;
+
             when "10" =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(47 downto 32);
               else                          rdata_aligned <= X"000000000000" & bus_rdata_in(31 downto 16); end if;
+
             when others =>
+
               if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"000000000000" & bus_rdata_in(63 downto 48);
               else                          rdata_aligned <= X"000000000000" & bus_rdata_in(15 downto  0); end if;
+
           end case;
+
         when X"4" =>
+
           if (addr_reg(2) = '0') then
             if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000" & bus_rdata_in(31 downto  0);
             else                          rdata_aligned <= X"00000000" & bus_rdata_in(63 downto 32); end if;
@@ -255,14 +349,21 @@ begin
             if (LITTLE_ENDIAN = '1') then rdata_aligned <= X"00000000" & bus_rdata_in(63 downto 32);
             else                          rdata_aligned <= X"00000000" & bus_rdata_in(31 downto  0); end if;
           end if;
-        when others =>
-          rdata_aligned <= bus_rdata_in;
-      end case;
-    end process;
-  end generate;
 
+        when others =>
+
+          rdata_aligned <= bus_rdata_in;
+
+      end case;
+
+    end process p_align_out64;
+
+  end generate gen_align64;
+
+  -- Update addr_reg, wdata_reg on the rising edge of biu_clk.
   p_tck : process (biu_clk, biu_rst)
   begin
+
     if (biu_rst = '1') then
       addr_reg       <= (others => '0');
       wdata_reg      <= (others => '0');
@@ -290,23 +391,29 @@ begin
         biu_rdy_int <= '1';
       end if;
     end if;
-  end process;
+
+  end process p_tck;
 
   biu_rdy <= biu_rdy_int;
 
-  p_rst_sync : process (PCLK, biu_rst)
+  -- Update bus_rst_sync on the rising edge of pclk.
+  p_rst_sync : process (pclk, biu_rst)
   begin
+
     if (biu_rst = '1') then
       bus_rst_sync <= "11";
-    elsif rising_edge(PCLK) then
+    elsif rising_edge(pclk) then
       bus_rst_sync <= '0' & bus_rst_sync(1);
     end if;
-  end process;
 
-  bus_rst <= (not PRESETn) or bus_rst_sync(0);
+  end process p_rst_sync;
 
-  p_apb : process (PCLK, bus_rst)
+  bus_rst <= (not preset_n) or bus_rst_sync(0);
+
+  -- Update str_sync_bff1, str_sync_bff2 on the rising edge of pclk.
+  p_apb : process (pclk, bus_rst)
   begin
+
     if (bus_rst = '1') then
       str_sync_bff1  <= '0';
       str_sync_bff2  <= '0';
@@ -315,7 +422,7 @@ begin
       biu_do         <= (others => '0');
       rdy_sync       <= '0';
       apb_state      <= STATE_IDLE;
-    elsif rising_edge(PCLK) then
+    elsif rising_edge(pclk) then
       str_sync_bff1  <= str_sync;
       str_sync_bff2  <= str_sync_bff1;
       str_sync_bff2q <= str_sync_bff2;
@@ -327,29 +434,40 @@ begin
       end if;
 
       case apb_state is
+
         when STATE_IDLE =>
+
           if (start_toggle = '1') then apb_state <= STATE_SETUP; end if;
+
         when STATE_SETUP =>
+
           apb_state <= STATE_ACCESS;
+
         when STATE_ACCESS =>
-          if (PREADY = '1') then apb_state <= STATE_IDLE; end if;
+
+          if (pready = '1') then apb_state <= STATE_IDLE; end if;
+
         when others =>
+
           apb_state <= STATE_IDLE;
+
       end case;
+
     end if;
-  end process;
+
+  end process p_apb;
 
   start_toggle <= '1' when (str_sync_bff2 /= str_sync_bff2q) else '0';
-  xfer_ack     <= '1' when (apb_state = STATE_ACCESS and PREADY = '1') else '0';
-  xfer_err     <= PSLVERR;
-  bus_rdata_in <= PRDATA;
+  xfer_ack     <= '1' when (apb_state = STATE_ACCESS and pready = '1') else '0';
+  xfer_err     <= pslverr;
+  bus_rdata_in <= prdata;
 
-  PSEL    <= '1' when (apb_state = STATE_SETUP or apb_state = STATE_ACCESS) else '0';
-  PENABLE <= '1' when (apb_state = STATE_ACCESS) else '0';
-  PADDR   <= addr_reg;
-  PWRITE  <= wr_reg;
-  PWDATA  <= wdata_reg;
-  PSTRB   <= strb_reg when (wr_reg = '1') else (others => '0');
-  PPROT   <= "000";
+  psel    <= '1' when (apb_state = STATE_SETUP or apb_state = STATE_ACCESS) else '0';
+  penable <= '1' when (apb_state = STATE_ACCESS) else '0';
+  paddr   <= addr_reg;
+  pwrite  <= wr_reg;
+  pwdata  <= wdata_reg;
+  pstrb   <= strb_reg when (wr_reg = '1') else (others => '0');
+  pprot   <= "000";
 
 end architecture rtl;

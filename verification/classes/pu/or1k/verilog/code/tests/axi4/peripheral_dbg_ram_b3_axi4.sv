@@ -39,11 +39,14 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Model a word-addressed AXI4 memory for debug transactions.
 module peripheral_dbg_ram_b3_axi4 #(
+  // Word width, address width and memory depth.
   parameter DW        = 32,
   parameter AW        = 32,
   parameter MEM_WORDS = 256
 ) (
+  // Clock, reset and memory bus signals.
   input               axi4_aclk_i,
   input               axi4_aresetn_i,
   input      [   3:0] axi4_awid_i,
@@ -84,15 +87,18 @@ module peripheral_dbg_ram_b3_axi4 #(
   output reg          axi4_rvalid_o,
   input               axi4_rready_i
 );
-  reg [DW-1:0] mem [0:MEM_WORDS-1];
-  reg          aw_seen, w_seen;
-  reg [7:0]    w_idx;
-  reg [3:0]    w_id;
-  reg [DW-1:0] w_dat;
-  reg [3:0]    w_strb;
-  integer i;
+  // Memory words and access state.
+  reg     [DW-1:0] mem     [0:MEM_WORDS-1];
+  reg              aw_seen;
+  reg              w_seen;
+  reg     [   7:0] w_idx;
+  reg     [   3:0] w_id;
+  reg     [DW-1:0] w_dat;
+  reg     [   3:0] w_strb;
+  integer          i;
 
-  always @(posedge axi4_aclk_i or negedge axi4_aresetn_i) begin
+  // Accept write addresses and data independently and hold responses until ready.
+  always @(posedge axi4_aclk_i or negedge axi4_aresetn_i) begin : p_memory_access
     if (!axi4_aresetn_i) begin
       axi4_awready_o <= 1'b1;
       axi4_wready_o  <= 1'b1;
@@ -116,8 +122,8 @@ module peripheral_dbg_ram_b3_axi4 #(
       if (axi4_bvalid_o && axi4_bready_i) axi4_bvalid_o <= 1'b0;
 
       if (axi4_awvalid_i && axi4_awready_o && axi4_wvalid_i && axi4_wready_o) begin
-        if (axi4_wstrb_i[0]) mem[axi4_awaddr_i[9:2]][ 7: 0] <= axi4_wdata_i[ 7: 0];
-        if (axi4_wstrb_i[1]) mem[axi4_awaddr_i[9:2]][15: 8] <= axi4_wdata_i[15: 8];
+        if (axi4_wstrb_i[0]) mem[axi4_awaddr_i[9:2]][7:0] <= axi4_wdata_i[7:0];
+        if (axi4_wstrb_i[1]) mem[axi4_awaddr_i[9:2]][15:8] <= axi4_wdata_i[15:8];
         if (axi4_wstrb_i[2]) mem[axi4_awaddr_i[9:2]][23:16] <= axi4_wdata_i[23:16];
         if (axi4_wstrb_i[3]) mem[axi4_awaddr_i[9:2]][31:24] <= axi4_wdata_i[31:24];
         axi4_bid_o    <= axi4_awid_i;
@@ -134,12 +140,15 @@ module peripheral_dbg_ram_b3_axi4 #(
           w_dat  <= axi4_wdata_i;
           w_strb <= axi4_wstrb_i;
         end
-        if ((aw_seen || (axi4_awvalid_i && axi4_awready_o)) &&
-            (w_seen  || (axi4_wvalid_i  && axi4_wready_o))) begin
-          if ((w_seen ? w_strb[0] : axi4_wstrb_i[0])) mem[aw_seen ? w_idx : axi4_awaddr_i[9:2]][ 7: 0] <= w_seen ? w_dat[ 7: 0] : axi4_wdata_i[ 7: 0];
-          if ((w_seen ? w_strb[1] : axi4_wstrb_i[1])) mem[aw_seen ? w_idx : axi4_awaddr_i[9:2]][15: 8] <= w_seen ? w_dat[15: 8] : axi4_wdata_i[15: 8];
-          if ((w_seen ? w_strb[2] : axi4_wstrb_i[2])) mem[aw_seen ? w_idx : axi4_awaddr_i[9:2]][23:16] <= w_seen ? w_dat[23:16] : axi4_wdata_i[23:16];
-          if ((w_seen ? w_strb[3] : axi4_wstrb_i[3])) mem[aw_seen ? w_idx : axi4_awaddr_i[9:2]][31:24] <= w_seen ? w_dat[31:24] : axi4_wdata_i[31:24];
+        if ((aw_seen || (axi4_awvalid_i && axi4_awready_o)) && (w_seen || (axi4_wvalid_i && axi4_wready_o))) begin
+          if ((w_seen ? w_strb[0] : axi4_wstrb_i[0]))
+            mem[aw_seen?w_idx : axi4_awaddr_i[9:2]][7:0] <= w_seen ? w_dat[7:0] : axi4_wdata_i[7:0];
+          if ((w_seen ? w_strb[1] : axi4_wstrb_i[1]))
+            mem[aw_seen?w_idx : axi4_awaddr_i[9:2]][15:8] <= w_seen ? w_dat[15:8] : axi4_wdata_i[15:8];
+          if ((w_seen ? w_strb[2] : axi4_wstrb_i[2]))
+            mem[aw_seen?w_idx : axi4_awaddr_i[9:2]][23:16] <= w_seen ? w_dat[23:16] : axi4_wdata_i[23:16];
+          if ((w_seen ? w_strb[3] : axi4_wstrb_i[3]))
+            mem[aw_seen?w_idx : axi4_awaddr_i[9:2]][31:24] <= w_seen ? w_dat[31:24] : axi4_wdata_i[31:24];
           axi4_bid_o    <= aw_seen ? w_id : axi4_awid_i;
           axi4_bresp_o  <= 2'b00;
           axi4_bvalid_o <= 1'b1;

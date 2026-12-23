@@ -42,21 +42,24 @@
 
 // Top module
 module peripheral_dbg_pu_riscv_syncflop (
-  input RESET,  // asynchronous reset
+  input reset,  // asynchronous reset
 
-  input  DEST_CLK,   // destination clock domain clock
-  input  D_SET,      // synchronously set output to '1' (synchronous to dest.clock domain)
-  input  D_RST,      // synchronously reset output to '0' (synch. to dest.clock domain)
-  input  TOGGLE_IN,  // toggle data from source clock domain
-  output D_OUT       // output (synch. to dest.clock domain)
+  input  dest_clk,   // destination clock domain clock
+  input  d_set,      // synchronously set output to '1' (synchronous to dest.clock domain)
+  input  d_rst,      // synchronously reset output to '0' (synch. to dest.clock domain)
+  input  toggle_in,  // toggle data from source clock domain
+  output d_out       // output (synch. to dest.clock domain)
 );
 
   //////////////////////////////////////////////////////////////////////////////
   // Variables
   //////////////////////////////////////////////////////////////////////////////
 
-  reg sync1, sync2, syncprev;
-  reg  srflop;
+  // Successive clock samples for toggle detection.
+  reg sync1;
+  reg sync2;
+  reg syncprev;
+  reg srflop;
 
   // Combinatorial assignments
   wire toggle;
@@ -69,17 +72,17 @@ module peripheral_dbg_pu_riscv_syncflop (
   // Synchronise toggle signal to destination clock domain
 
   // First synchronisation stage
-  always @(posedge DEST_CLK, posedge RESET) begin
-    if (RESET) begin
+  always @(posedge dest_clk, posedge reset) begin : p_sync1
+    if (reset) begin
       sync1 <= 1'b0;
     end else begin
-      sync1 <= TOGGLE_IN;
+      sync1 <= toggle_in;
     end
   end
 
   // Second synchronisation stage
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  always @(posedge dest_clk or posedge reset) begin : p_sync2
+    if (reset) begin
       sync2 <= 1'b0;
     end else begin
       sync2 <= sync1;
@@ -89,8 +92,8 @@ module peripheral_dbg_pu_riscv_syncflop (
   // Detect toggle
 
   // Previous synchronized value
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  always @(posedge dest_clk or posedge reset) begin : p_syncprev
+    if (reset) begin
       syncprev <= 1'b0;
     end else begin
       syncprev <= sync2;
@@ -99,15 +102,15 @@ module peripheral_dbg_pu_riscv_syncflop (
 
   // Combinatorial assignments
   assign toggle  = sync2 ^ syncprev;
-  assign srinput = toggle | D_SET;
+  assign srinput = toggle | d_set;
 
-  assign D_OUT   = toggle | srflop;
+  assign d_out = toggle | srflop;
 
   // Set/Reset FF (holds detected toggles)
-  always @(posedge DEST_CLK or posedge RESET) begin
-    if (RESET) begin
+  always @(posedge dest_clk or posedge reset) begin : p_srflop
+    if (reset) begin
       srflop <= 1'b0;
-    end else if (D_RST) begin
+    end else if (d_rst) begin
       srflop <= 1'b0;
     end else if (srinput) begin
       srflop <= 1'b1;

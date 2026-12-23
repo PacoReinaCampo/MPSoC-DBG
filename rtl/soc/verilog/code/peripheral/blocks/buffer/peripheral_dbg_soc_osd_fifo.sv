@@ -40,39 +40,46 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_soc_osd_fifo #(
+  // Number of bits in each stored or transferred word.
   parameter WIDTH = 16,
   parameter DEPTH = 8
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
+  // Flow control and payload for the transfer handshake.
   input  [WIDTH-1:0] in_data,
   input              in_valid,
   output             in_ready,
 
+  // Flow control and payload for the transfer handshake.
   output [WIDTH-1:0] out_data,
   output             out_valid,
   input              out_ready
 );
 
   // Signals for fifo
-  reg  [WIDTH-1:0] fifo_data      [0:DEPTH-1];  // actual fifo
-  reg  [WIDTH-1:0] nxt_fifo_data  [0:DEPTH-1];
+  reg [WIDTH-1:0] fifo_data    [0:DEPTH-1];  // actual fifo
+  reg [WIDTH-1:0] nxt_fifo_data[0:DEPTH-1];
 
-  reg  [  DEPTH:0] fifo_write_ptr;
+  // One-hot position of the next free FIFO slot.
+  reg [DEPTH:0] fifo_write_ptr;
 
-  wire             pop;
-  wire             push;
+  // Consume and enqueue only on a completed handshake.
+  wire pop;
+  wire push;
 
-  assign pop       = out_valid & out_ready;
-  assign push      = in_valid & in_ready;
+  assign pop  = out_valid & out_ready;
+  assign push = in_valid & in_ready;
 
   assign out_data  = fifo_data[0];
   assign out_valid = !fifo_write_ptr[0];
 
-  assign in_ready  = !fifo_write_ptr[DEPTH];
+  assign in_ready = !fifo_write_ptr[DEPTH];
 
-  always @(posedge clk) begin
+  // Update fifo_write_ptr on the rising edge of clk.
+  always @(posedge clk) begin : p_fifo_write_ptr
     if (rst) begin
       fifo_write_ptr <= {{DEPTH{1'b0}}, 1'b1};
     end else if (push & !pop) begin
@@ -82,7 +89,9 @@ module peripheral_dbg_soc_osd_fifo #(
     end
   end
 
-  always @(*) begin : shift_register_comb
+  // Compute nxt_fifo_data from the current inputs.
+  always @(*) begin : p_shift_register_comb
+    // Index the elements in the transfer loop.
     integer i;
     for (i = 0; i < DEPTH; i = i + 1) begin
       if (pop) begin
@@ -101,7 +110,9 @@ module peripheral_dbg_soc_osd_fifo #(
     end
   end
 
-  always @(posedge clk) begin : shift_register_seq
+  // Update fifo_data on the rising edge of clk.
+  always @(posedge clk) begin : p_shift_register_seq
+    // Index the elements in the transfer loop.
     integer i;
     for (i = 0; i < DEPTH; i = i + 1) begin
       fifo_data[i] <= nxt_fifo_data[i];

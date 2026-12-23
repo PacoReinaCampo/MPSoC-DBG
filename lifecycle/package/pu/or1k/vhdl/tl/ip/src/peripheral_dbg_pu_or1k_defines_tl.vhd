@@ -41,10 +41,11 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
 
-package peripheral_dbg_pu_or1k_defines_tl is
+-- Share pu or1k defines TL definitions across design units.
+package peripheral_dbg_pu_or1k_defines_tl_pkg is
 
   -- Endian-ness of the TileLink Bus Interface (false = BIG endian, default for OR1200)
   constant DBG_TL_LITTLE_ENDIAN : boolean := false;
@@ -66,4 +67,4 @@ package peripheral_dbg_pu_or1k_defines_tl is
   constant DBG_TL_CMD_IREG_WR  : std_logic_vector(3 downto 0) := X"9";
   constant DBG_TL_CMD_IREG_SEL : std_logic_vector(3 downto 0) := X"d";
 
-end package peripheral_dbg_pu_or1k_defines_tl;
+end package peripheral_dbg_pu_or1k_defines_tl_pkg;

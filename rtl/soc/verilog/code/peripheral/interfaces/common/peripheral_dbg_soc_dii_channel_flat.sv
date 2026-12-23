@@ -40,9 +40,11 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 interface peripheral_dbg_soc_dii_channel_flat #(
+  // Number of debug channels in the ring.
   parameter N = 1
 );
 
+  // Flow control and payload for the transfer handshake.
   logic [N*16-1:0] data;
   logic [N   -1:0] first;
   logic [N   -1:0] last;

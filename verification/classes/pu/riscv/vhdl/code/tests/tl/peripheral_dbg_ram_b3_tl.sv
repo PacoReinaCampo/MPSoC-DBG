@@ -39,11 +39,14 @@
 // Author(s):
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
+// Model a word-addressed TL memory for debug transactions.
 module peripheral_dbg_ram_b3_tl #(
+  // Word width, address width and memory depth.
   parameter DW        = 32,
   parameter AW        = 32,
   parameter MEM_WORDS = 256
 ) (
+  // Clock, reset and memory bus signals.
   input               tl_clk_i,
   input               tl_rst_i,
   input      [   2:0] tl_a_opcode_i,
@@ -67,13 +70,17 @@ module peripheral_dbg_ram_b3_tl #(
   output reg          tl_d_valid_o,
   input               tl_d_ready_i
 );
-  reg [DW-1:0] mem [0:MEM_WORDS-1];
-  wire [7:0] idx = tl_a_address_i[9:2];
-  integer i;
+  // Memory words and access state.
+  reg     [DW-1:0] mem                       [0:MEM_WORDS-1];
+  // Use byte address bits 9 through 2 as the word index.
+  wire    [   7:0] idx = tl_a_address_i[9:2];
+  // Word index for reset initialization.
+  integer          i;
 
   assign tl_a_ready_o = !tl_d_valid_o;
 
-  always @(posedge tl_clk_i) begin
+  // Latch the request metadata and return the memory response.
+  always @(posedge tl_clk_i) begin : p_memory_access
     if (tl_rst_i) begin
       tl_d_opcode_o  <= 3'd0;
       tl_d_param_o   <= 2'd0;
@@ -97,14 +104,14 @@ module peripheral_dbg_ram_b3_tl #(
         tl_d_corrupt_o <= 1'b0;
         tl_d_valid_o   <= 1'b1;
         if (tl_a_opcode_i == 3'd0 || tl_a_opcode_i == 3'd1) begin
-          if (tl_a_mask_i[0]) mem[idx][ 7: 0] <= tl_a_data_i[ 7: 0];
-          if (tl_a_mask_i[1]) mem[idx][15: 8] <= tl_a_data_i[15: 8];
+          if (tl_a_mask_i[0]) mem[idx][7:0] <= tl_a_data_i[7:0];
+          if (tl_a_mask_i[1]) mem[idx][15:8] <= tl_a_data_i[15:8];
           if (tl_a_mask_i[2]) mem[idx][23:16] <= tl_a_data_i[23:16];
           if (tl_a_mask_i[3]) mem[idx][31:24] <= tl_a_data_i[31:24];
-          tl_d_opcode_o <= 3'd0; // AccessAck
+          tl_d_opcode_o <= 3'd0;  // AccessAck
           tl_d_data_o   <= 32'h0;
         end else begin
-          tl_d_opcode_o <= 3'd1; // AccessAckData
+          tl_d_opcode_o <= 3'd1;  // AccessAckData
           tl_d_data_o   <= mem[idx];
         end
       end

@@ -38,48 +38,61 @@
 //   Stefan Wallentowitz <stefan.wallentowitz@tum.de>
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
-import peripheral_dbg_soc_dii_channel::dii_flit;
+import peripheral_dbg_soc_dii_channel_pkg::dii_flit_t;
 
+// Bridge the host stream and debug interconnect.
 module peripheral_dbg_soc_osd_him #(
+  // Maximum packet length in debug flits.
   parameter MAX_PKT_LEN = 12
 ) (
+  // Clock and reset connections for the transfer logic.
   input clk,
   input rst,
 
-  input         [15:0] glip_in_data,
-  input                glip_in_valid,
-  output logic         glip_in_ready,
+  // Flow control and payload for the transfer handshake.
+  input        [15:0] glip_in_data,
+  input               glip_in_valid,
+  output logic        glip_in_ready,
 
-  output logic  [15:0] glip_out_data,
-  output logic         glip_out_valid,
-  input                glip_out_ready,
+  // Flow control and payload for the transfer handshake.
+  output logic [15:0] glip_out_data,
+  output logic        glip_out_valid,
+  input               glip_out_ready,
 
-  output dii_flit dii_out,
-  input           dii_out_ready,
-  input  dii_flit dii_in,
-  output          dii_in_ready
+  // Interface connections for dii_out through dii_in_ready.
+  output dii_flit_t dii_out,
+  input             dii_out_ready,
+  input  dii_flit_t dii_in,
+  output            dii_in_ready
 );
 
+  // Size the internal fields for buf size.
   localparam BUF_SIZE = MAX_PKT_LEN;
 
-  dii_flit        dii_ingress;
+  // Flits entering the debug interconnect.
+  dii_flit_t dii_ingress;
 
-  logic           dii_ingress_ready;
+  // Advertise space for the next incoming flit.
+  logic dii_ingress_ready;
 
-  logic           ingress_active;
+  // Track an incoming packet in progress.
+  logic ingress_active;
 
-  logic    [ 4:0] ingress_size;
+  // Length of the incoming packet.
+  logic [4:0] ingress_size;
 
-  logic    [15:0] ingress_data;
+  // Incoming packet payload.
+  logic [15:0] ingress_data;
 
-  assign ingress_data      = glip_in_data;
+  assign ingress_data = glip_in_data;
 
   assign glip_in_ready     = !ingress_active | dii_ingress_ready;
   assign dii_ingress.data  = ingress_data;
   assign dii_ingress.valid = ingress_active & glip_in_valid;
   assign dii_ingress.last  = ingress_active & (ingress_size == 0);
 
-  always @(posedge clk) begin
+  // Update ingress_active, ingress_size on the rising edge of clk.
+  always @(posedge clk) begin : p_ingress_active
     if (rst) begin
       ingress_active <= 0;
     end else begin
@@ -99,6 +112,7 @@ module peripheral_dbg_soc_osd_him #(
     end
   end
 
+  // Connect the ingress buffer interface.
   peripheral_dbg_soc_dii_buffer #(
     .BUF_SIZE  (BUF_SIZE),
     .FULLPACKET(1)
@@ -111,17 +125,23 @@ module peripheral_dbg_soc_osd_him #(
     .flit_out_ready(dii_out_ready)
   );
 
-  dii_flit                      dii_egress;
+  // Flits leaving the debug interconnect.
+  dii_flit_t dii_egress;
 
-  logic                         dii_egress_ready;
+  // Allow the next outgoing flit.
+  logic dii_egress_ready;
 
-  logic    [$clog2(BUF_SIZE):0] egress_packet_size;
+  // Length of the outgoing packet.
+  logic [$clog2(BUF_SIZE):0] egress_packet_size;
 
-  logic                         egress_active;
+  // Track an outgoing packet in progress.
+  logic egress_active;
 
-  logic    [              15:0] egress_data;
+  // Outgoing packet payload.
+  logic [15:0] egress_data;
 
-  always @(*) begin
+  // Compute egress_data from the current inputs.
+  always @(*) begin : p_egress_data
     if (!egress_active) begin
       egress_data                     = 0;
       egress_data[$clog2(BUF_SIZE):0] = egress_packet_size;
@@ -130,13 +150,15 @@ module peripheral_dbg_soc_osd_him #(
     end
   end
 
-  always @(*) begin
+  // Compute glip_out_data, glip_out_valid from the current inputs.
+  always @(*) begin : p_glip_out_data
     glip_out_data    = egress_data;
     glip_out_valid   = dii_egress.valid;
     dii_egress_ready = egress_active & glip_out_ready;
   end
 
-  always @(posedge clk) begin
+  // Update egress_active on the rising edge of clk.
+  always @(posedge clk) begin : p_egress_active
     if (rst) begin
       egress_active <= 0;
     end else begin
@@ -152,6 +174,7 @@ module peripheral_dbg_soc_osd_him #(
     end
   end
 
+  // Connect the egress buffer interface.
   peripheral_dbg_soc_dii_buffer #(
     .BUF_SIZE  (BUF_SIZE),
     .FULLPACKET(1)

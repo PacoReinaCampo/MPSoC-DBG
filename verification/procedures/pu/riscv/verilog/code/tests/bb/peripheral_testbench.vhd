@@ -40,16 +40,22 @@
 --   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use std.env.all;
-use work.peripheral_dbg_pu_riscv_pkg.all;
-use work.peripheral_procedures_model_pkg.all;
+  use ieee.std_logic_1164.all;
+  use ieee.numeric_std.all;
+  use std.env.all;
+  use work.peripheral_dbg_pu_riscv_pkg.all;
+  use work.peripheral_procedures_model_pkg.all;
+
+-- Verify JTAG debug accesses using the BB memory model.
 
 entity peripheral_procedures_testbench is
 end entity peripheral_procedures_testbench;
 
+-- Drive reset, generate the system clock and check the JTAG debug path.
+
 architecture test of peripheral_procedures_testbench is
+
+  -- Single-core topology and bus widths used to elaborate the debug block.
   constant X              : integer := 1;
   constant Y              : integer := 1;
   constant Z              : integer := 1;
@@ -60,88 +66,144 @@ architecture test of peripheral_procedures_testbench is
   constant CPU_DATA_WIDTH : integer := 32;
   constant DATAREG_LEN    : integer := 64;
 
+  -- System clock and reset signals.
   signal sys_clock  : std_logic := '0';
   signal sys_reset  : std_logic := '1';
   signal sys_resetn : std_logic;
-  signal tck_pad_i  : std_logic := '0';
-  signal tms_pad_i  : std_logic := '1';
-  signal tdi_pad_i  : std_logic := '0';
-  signal tdo_pad_o  : std_logic;
 
-  signal jtag_tap_tdo, jtag_tap_shift_dr, jtag_tap_pause_dr, jtag_tap_update_dr, jtag_tap_capture_dr : std_logic;
-  signal dbg_if_tdo, dbg_if_select : std_logic;
-  signal bb_addr, bb_din, bb_dout : std_logic_vector(31 downto 0);
-  signal bb_en                    : std_logic;
-  signal bb_we                    : std_logic_vector(3 downto 0);
-  signal cpu_addr_o  : xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_ADDR_WIDTH-1 downto 0);
-  signal cpu_data_i  : xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0) := (others => (others => (others => (others => (others => '0')))));
-  signal cpu_data_o  : xyz_std_logic_matrix(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0)(CPU_DATA_WIDTH-1 downto 0);
-  signal cpu_bp_i    : xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0) := (others => (others => (others => (others => '0'))));
-  signal cpu_stall_o : xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-  signal cpu_stb_o   : xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-  signal cpu_we_o    : xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0);
-  signal cpu_ack_i   : xyz_std_logic_vector(X-1 downto 0, Y-1 downto 0, Z-1 downto 0)(CORES_PER_TILE-1 downto 0) := (others => (others => (others => (others => '1'))));
+  -- Scan clock, mode and serial data at the test access port.
+  signal tck_pad_i : std_logic := '0';
+  signal tms_pad_i : std_logic := '1';
+  signal tdi_pad_i : std_logic := '0';
+  signal tdo_pad_o : std_logic;
+
+  -- Internal data register controls and debug scan path.
+  signal jtag_tap_tdo        : std_logic;
+  signal jtag_tap_shift_dr   : std_logic;
+  signal jtag_tap_pause_dr   : std_logic;
+  signal jtag_tap_update_dr  : std_logic;
+  signal jtag_tap_capture_dr : std_logic;
+  signal dbg_if_tdo          : std_logic;
+  signal dbg_if_select       : std_logic;
+
+  -- BB memory requests and responses.
+  signal bb_addr : std_logic_vector(31 downto 0);
+  signal bb_din  : std_logic_vector(31 downto 0);
+  signal bb_dout : std_logic_vector(31 downto 0);
+  signal bb_en   : std_logic;
+  signal bb_we   : std_logic_vector(3 downto 0);
+
+  -- Per-core debug signals indexed by tile and core.
+  signal cpu_addr_o  : xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_ADDR_WIDTH - 1 downto 0);
+  signal cpu_data_i  : xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_DATA_WIDTH - 1 downto 0) := (others => (others => (others => (others => (others => '0')))));
+  signal cpu_data_o  : xyz_std_logic_matrix_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)(CPU_DATA_WIDTH - 1 downto 0);
+  signal cpu_bp_i    : xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)                              := (others => (others => (others => (others => '0'))));
+  signal cpu_stall_o : xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+  signal cpu_stb_o   : xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+  signal cpu_we_o    : xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0);
+  signal cpu_ack_i   : xyz_std_logic_vector_t(X - 1 downto 0, Y - 1 downto 0, Z - 1 downto 0)(CORES_PER_TILE - 1 downto 0)                              := (others => (others => (others => (others => '1'))));
+
 begin
+
   sys_clock  <= not sys_clock after 10 ns;
   sys_resetn <= not sys_reset;
 
+  -- Decode the JTAG stimulus and route serial debug data to TDO.
   u_tap : entity work.tap_top
     port map (
-      tms_pad_i => tms_pad_i, tck_pad_i => tck_pad_i, trst_pad_i => sys_reset,
-      tdi_pad_i => tdi_pad_i, tdo_pad_o => tdo_pad_o, tdo_padoe_o => open,
-      shift_dr_o => jtag_tap_shift_dr, pause_dr_o => jtag_tap_pause_dr,
-      update_dr_o => jtag_tap_update_dr, capture_dr_o => jtag_tap_capture_dr,
-      tlr_o => open,
-      extest_select_o => open, sample_preload_select_o => open, mbist_select_o => open,
-      debug_select_o => dbg_if_select, tdo_o => jtag_tap_tdo,
-      debug_tdi_i => dbg_if_tdo, bs_chain_tdi_i => '0', mbist_tdi_i => '0'
+      tms_pad_i               => tms_pad_i,
+      tck_pad_i               => tck_pad_i,
+      trst_pad_i              => sys_reset,
+      tdi_pad_i               => tdi_pad_i,
+      tdo_pad_o               => tdo_pad_o,
+      tdo_padoe_o             => open,
+      shift_dr_o              => jtag_tap_shift_dr,
+      pause_dr_o              => jtag_tap_pause_dr,
+      update_dr_o             => jtag_tap_update_dr,
+      capture_dr_o            => jtag_tap_capture_dr,
+      tlr_o                   => open,
+      extest_select_o         => open,
+      sample_preload_select_o => open,
+      mbist_select_o          => open,
+      debug_select_o          => dbg_if_select,
+      tdo_o                   => jtag_tap_tdo,
+      debug_tdi_i             => dbg_if_tdo,
+      bs_chain_tdi_i          => '0',
+      mbist_tdi_i             => '0'
     );
 
+  -- Connect the debug interface to the TAP, CPU signals and memory bus.
   u_dut : entity work.peripheral_dbg_pu_riscv_top_bb
     generic map (
-      X => X, Y => Y, Z => Z, CORES_PER_TILE => CORES_PER_TILE,
-      ADDR_WIDTH => ADDR_WIDTH, DATA_WIDTH => DATA_WIDTH,
-      CPU_ADDR_WIDTH => CPU_ADDR_WIDTH, CPU_DATA_WIDTH => CPU_DATA_WIDTH,
-      DATAREG_LEN => DATAREG_LEN
+      X              => X,
+      Y              => Y,
+      Z              => Z,
+      CORES_PER_TILE => CORES_PER_TILE,
+      ADDR_WIDTH     => ADDR_WIDTH,
+      DATA_WIDTH     => DATA_WIDTH,
+      CPU_ADDR_WIDTH => CPU_ADDR_WIDTH,
+      CPU_DATA_WIDTH => CPU_DATA_WIDTH,
+      DATAREG_LEN    => DATAREG_LEN
     )
     port map (
-      tck_i => tck_pad_i, tdi_i => jtag_tap_tdo, tdo_o => dbg_if_tdo,
-      tlr_i => sys_reset, shift_dr_i => jtag_tap_shift_dr, pause_dr_i => jtag_tap_pause_dr,
-      update_dr_i => jtag_tap_update_dr, capture_dr_i => jtag_tap_capture_dr,
+      tck_i          => tck_pad_i,
+      tdi_i          => jtag_tap_tdo,
+      tdo_o          => dbg_if_tdo,
+      tlr_i          => sys_reset,
+      shift_dr_i     => jtag_tap_shift_dr,
+      pause_dr_i     => jtag_tap_pause_dr,
+      update_dr_i    => jtag_tap_update_dr,
+      capture_dr_i   => jtag_tap_capture_dr,
       debug_select_i => dbg_if_select,
-      bb_clk_i      => sys_clock,
-      bb_rst_i      => sys_reset,
-      bb_addr_o     => bb_addr,
-      bb_din_o      => bb_din,
-      bb_en_o       => bb_en,
-      bb_we_o       => bb_we,
-      bb_dout_i     => bb_dout,
-      bb_jsp_clk_i  => sys_clock,
-      bb_jsp_rst_i  => sys_reset,
-      bb_jsp_addr_i => "000",
-      bb_jsp_din_i  => X"00",
-      bb_jsp_en_i   => '0',
-      bb_jsp_we_i   => '0',
-      bb_jsp_dout_o => open,
-      jsp_int_o     => open,
-      cpu_clk_i => sys_clock, cpu_rstn_i => sys_resetn,
-      cpu_addr_o => cpu_addr_o, cpu_data_i => cpu_data_i, cpu_data_o => cpu_data_o,
-      cpu_bp_i => cpu_bp_i, cpu_stall_o => cpu_stall_o, cpu_stb_o => cpu_stb_o,
-      cpu_we_o => cpu_we_o, cpu_ack_i => cpu_ack_i
+      bb_clk_i       => sys_clock,
+      bb_rst_i       => sys_reset,
+      bb_addr_o      => bb_addr,
+      bb_din_o       => bb_din,
+      bb_en_o        => bb_en,
+      bb_we_o        => bb_we,
+      bb_dout_i      => bb_dout,
+      bb_jsp_clk_i   => sys_clock,
+      bb_jsp_rst_i   => sys_reset,
+      bb_jsp_addr_i  => "000",
+      bb_jsp_din_i   => X"00",
+      bb_jsp_en_i    => '0',
+      bb_jsp_we_i    => '0',
+      bb_jsp_dout_o  => open,
+      jsp_int_o      => open,
+      cpu_clk_i      => sys_clock,
+      cpu_rstn_i     => sys_resetn,
+      cpu_addr_o     => cpu_addr_o,
+      cpu_data_i     => cpu_data_i,
+      cpu_data_o     => cpu_data_o,
+      cpu_bp_i       => cpu_bp_i,
+      cpu_stall_o    => cpu_stall_o,
+      cpu_stb_o      => cpu_stb_o,
+      cpu_we_o       => cpu_we_o,
+      cpu_ack_i      => cpu_ack_i
     );
 
+  -- Provide the readback target for debug writes.
   u_ram : entity work.peripheral_dbg_ram_b3_bb
     port map (
-      bb_clk_i => sys_clock, bb_rst_i => sys_reset,
-      bb_addr_i => bb_addr, bb_din_i => bb_din,
-      bb_en_i => bb_en, bb_we_i => bb_we, bb_dout_o => bb_dout
+      bb_clk_i  => sys_clock,
+      bb_rst_i  => sys_reset,
+      bb_addr_i => bb_addr,
+      bb_din_i  => bb_din,
+      bb_en_i   => bb_en,
+      bb_we_i   => bb_we,
+      bb_dout_o => bb_dout
     );
 
-  stimulus : process
+  -- Check burst and single-word transfers using fixed readback patterns.
+  p_stimulus : process
+
+    -- Reference words, readback data and checksum status.
     variable wr_buf : word4_t;
     variable rd_buf : word4_t;
     variable crc_ok : std_logic;
+
   begin
+
     sys_reset <= '1';
     wait for 200 ns;
     sys_reset <= '0';
@@ -151,25 +213,38 @@ begin
 
     wr_buf := (X"12345678", X"9ABCDEF0", X"A5A55A5A", X"DEADBEEF");
     adbg_burst_write32(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o, X"00000010", wr_buf, 4, crc_ok);
-    assert crc_ok = '1' report "Write CRC error" severity failure;
+    -- The target must accept the transmitted checksum.
+    a_write_crc : assert crc_ok = '1'
+      report "Write CRC error" severity failure;
     wait for 400 ns;
 
     adbg_burst_read32(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o, X"00000010", rd_buf, 4, crc_ok);
-    assert crc_ok = '1' report "Read CRC error" severity failure;
+    -- The returned checksum must match the received data.
+    a_read_crc : assert crc_ok = '1'
+      report "Read CRC error" severity failure;
+
     for i in 0 to 3 loop
+
       check_word("riscv/bb burst", rd_buf(i), wr_buf(i));
+
     end loop;
 
     wr_buf(0) := X"CAFE1234";
     adbg_burst_write32(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o, X"00000040", wr_buf, 1, crc_ok);
-    assert crc_ok = '1' report "Single write CRC error" severity failure;
+    -- The target must accept the transmitted checksum.
+    a_single_write_crc : assert crc_ok = '1'
+      report "Single write CRC error" severity failure;
     wait for 400 ns;
 
     adbg_burst_read32(tms_pad_i, tdi_pad_i, tck_pad_i, tdo_pad_o, X"00000040", rd_buf, 1, crc_ok);
-    assert crc_ok = '1' report "Single read CRC error" severity failure;
+    -- The returned checksum must match the received data.
+    a_single_read_crc : assert crc_ok = '1'
+      report "Single read CRC error" severity failure;
     check_word("riscv/bb single", rd_buf(0), wr_buf(0));
 
     report "PASS [procedures/pu/riscv/bb]: 4-word burst + single R/W + CRC32 verified";
     stop;
-  end process;
+
+  end process p_stimulus;
+
 end architecture test;

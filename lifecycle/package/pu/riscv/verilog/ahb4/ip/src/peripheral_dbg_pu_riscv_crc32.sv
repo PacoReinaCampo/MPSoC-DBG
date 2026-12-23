@@ -40,6 +40,7 @@
 //   Paco Reina Campo <pacoreinacampo@queenfield.tech>
 
 module peripheral_dbg_pu_riscv_crc32 (
+  // Serial CRC inputs and comparison results.
   input         rstn,
   input         clk,
   input         data,
@@ -54,7 +55,9 @@ module peripheral_dbg_pu_riscv_crc32 (
   // Variables
   //////////////////////////////////////////////////////////////////////////////
 
+  // Running cyclic redundancy check value.
   reg  [31:0] crc;
+  // CRC feedback and serial input terms.
   wire [31:0] new_crc;
 
   //////////////////////////////////////////////////////////////////////////////
@@ -97,7 +100,8 @@ module peripheral_dbg_pu_riscv_crc32 (
   assign new_crc[30] = crc[31] ^ data ^ crc[0];
   assign new_crc[31] = data ^ crc[0];
 
-  always @(posedge clk or negedge rstn) begin
+  // Update crc on the rising edge of clk.
+  always @(posedge clk or negedge rstn) begin : p_crc
     if (!rstn) begin
       crc[31:0] <= 32'hffffffff;
     end else if (clr) begin
